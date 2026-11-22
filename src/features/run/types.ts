@@ -28,6 +28,17 @@ export type RoutineRunState = {
    * and a repeat leaves it running.
    */
   arrival: number;
+  /** Each step with reps' reps in this run, by step index; they start at its target reps. */
+  reps: Record<number, number>;
+  /** The steps whose reps are confirmed (✓), by index. */
+  confirmed: Record<number, boolean>;
+  /**
+   * The step just left without confirming its reps: they wait in the next
+   * step's lower-left corner until confirmed (or until the run moves on again).
+   */
+  carryIndex: number | null;
+  /** A timed step's countdown is paused. */
+  paused: boolean;
 };
 
 export type RunAction =
@@ -37,6 +48,13 @@ export type RunAction =
   | { type: 'REPEAT' }
   | { type: 'PREVIOUS'; arrival: number }
   | { type: 'RESTART' }
+  // Previous more than 2 s into a timed step: the same step, arrived at again.
+  | { type: 'RESTART_TIMER'; arrival: number }
+  | { type: 'SET_REPS'; index: number; reps: number }
+  | { type: 'CONFIRM_REPS'; index: number }
+  | { type: 'REOPEN_REPS'; index: number }
+  | { type: 'PAUSE' }
+  | { type: 'RESUME' }
   | { type: 'RECOGNIZED_PHRASE'; phrase: string }
   | { type: 'VOICE_UNAVAILABLE' }
   | { type: 'PLAYBACK_UNAVAILABLE' }

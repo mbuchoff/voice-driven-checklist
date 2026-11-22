@@ -1,4 +1,4 @@
-import { initialRunState, runReducer } from './runReducer';
+import { allRepsConfirmed, confirmedRepsToSave, initialRunState, runReducer } from './runReducer';
 import type { RoutineRunSnapshot, RoutineRunState } from './types';
 
 const snapshot: RoutineRunSnapshot = {
@@ -323,5 +323,138 @@ describe('runReducer DISCARD_RUN', () => {
       expect(runReducer(moved, { type: 'PREVIOUS', arrival: arrived.arrival })).toBe(moved);
       expect(next(moved).currentStepIndex).toBe(2);
     });
+  });
+});
+
+describe('reps during a run', () => {
+  const morning: RoutineRunSnapshot = {
+    routineId: 'r-1',
+    routineTitle: 'Morning reset',
+    steps: [
+      { id: 'kettle', text: 'Fill the kettle', order: 0, timerSeconds: null, targetReps: null },
+      { id: 'squats', text: 'Squats', order: 1, timerSeconds: 45, targetReps: 15 },
+      { id: 'lunges', text: 'Lunges', order: 2, timerSeconds: 40, targetReps: 12 },
+      { id: 'blinds', text: 'Open the blinds', order: 3, timerSeconds: null, targetReps: null },
+    ],
+  };
+  const begin = () => initialRunState(morning, { voiceControlAvailable: true, spokenPlaybackAvailable: true });
+  const go = (state: RoutineRunState, n: number) => {
+    let s = state;
+    for (let i = 0; i < n; i++) s = next(s);
+    return s;
+  };
+
+  it('starts each step\'s reps at its target reps, none confirmed', () => {
+    const state = begin();
+    expect(state.reps).toEqual({ 1: 15, 2: 12 });
+    expect(state.confirmed).toEqual({});
+    expect(state.carryIndex).toBeNull();
+    expect(state.paused).toBe(false);
+  });
+
+  it('sets a step\'s reps from 0 to 999 without confirming them', () => {
+    let state = go(begin(), 1);
+    state = runReducer(state, { type: 'SET_REPS', index: 1, reps: 18 });
+    expect(state.reps[1]).toBe(18);
+    expect(state.confirmed[1]).toBeFalsy();
+    expect(runReducer(state, { type: 'SET_REPS', index: 1, reps: -3 }).reps[1]).toBe(0);
+    expect(runReducer(state, { type: 'SET_REPS', index: 1, reps: 1200 }).reps[1]).toBe(999);
+  });
+
+  it('confirms and reopens a step\'s reps', () => {
+    let state = runReducer(go(begin(), 1), { type: 'CONFIRM_REPS', index: 1 });
+    expect(state.confirmed[1]).toBe(true);
+    state = runReducer(state, { type: 'REOPEN_REPS', index: 1 });
+    expect(state.confirmed[1]).toBe(false);
+  });
+
+  it('carries unconfirmed reps to the next step\'s corner, and drops them from the corner when confirmed', () => {
+    let state = go(begin(), 2);
+    expect(state.currentStepIndex).toBe(2);
+    expect(state.carryIndex).toBe(1);
+
+    state = runReducer(state, { type: 'CONFIRM_REPS', index: 1 });
+    expect(state.carryIndex).toBeNull();
+    expect(state.confirmed[1]).toBe(true);
+  });
+
+  it('carries nothing from a step whose reps were confirmed, or from a step without reps', () => {
+    let state = go(begin(), 1);
+    expect(state.carryIndex).toBeNull();
+    state = runReducer(state, { type: 'CONFIRM_REPS', index: 1 });
+    expect(next(state).carryIndex).toBeNull();
+  });
+
+  // Only the step just left waits in the corner; moving on again leaves it for "All done".
+  it('keeps only the step just left in the corner, and none after going back', () => {
+    let state = go(begin(), 3);
+    expect(state.carryIndex).toBe(2);
+    expect(state.confirmed[1]).toBeFalsy();
+    expect(previous(state).carryIndex).toBeNull();
+  });
+
+  it('pauses and resumes a timed step, and arriving at a step resumes', () => {
+    let state = go(begin(), 1);
+    state = runReducer(state, { type: 'PAUSE' });
+    expect(state.paused).toBe(true);
+    expect(runReducer(state, { type: 'RESUME' }).paused).toBe(false);
+    expect(next(state).paused).toBe(false);
+  });
+
+  it('ignores pause on a step without a timer', () => {
+    expect(runReducer(begin(), { type: 'PAUSE' }).paused).toBe(false);
+  });
+
+  // Previous more than 2 s into a timed step: the same step, arrived at again.
+  it('restarts a step\'s timer as a new arrival on the same step, keeping pause and reps', () => {
+    let state = runReducer(go(begin(), 1), { type: 'PAUSE' });
+    state = runReducer(state, { type: 'SET_REPS', index: 1, reps: 9 });
+    const restarted = runReducer(state, { type: 'RESTART_TIMER', arrival: state.arrival });
+    expect(restarted.currentStepIndex).toBe(1);
+    expect(restarted.arrival).toBe(state.arrival + 1);
+    expect(restarted.playbackTick).toBe(state.playbackTick + 1);
+    expect(restarted.paused).toBe(true);
+    expect(restarted.reps[1]).toBe(9);
+    expect(runReducer(restarted, { type: 'RESTART_TIMER', arrival: state.arrival })).toBe(restarted);
+  });
+
+  it('lets reps be set and confirmed on "All done"', () => {
+    let state = go(begin(), 4);
+    expect(state.status).toBe('completed');
+    state = runReducer(state, { type: 'SET_REPS', index: 2, reps: 10 });
+    state = runReducer(state, { type: 'CONFIRM_REPS', index: 2 });
+    expect(state.reps[2]).toBe(10);
+    expect(state.confirmed[2]).toBe(true);
+  });
+});
+
+describe('what a finished run saves', () => {
+  const morning: RoutineRunSnapshot = {
+    routineId: 'r-1',
+    routineTitle: 'Morning reset',
+    steps: [
+      { id: 'squats', text: 'Squats', order: 0, timerSeconds: 45, targetReps: 15 },
+      { id: 'blinds', text: 'Open the blinds', order: 1, timerSeconds: null, targetReps: null },
+      { id: 'pushups', text: 'Push-ups', order: 2, timerSeconds: null, targetReps: 10 },
+    ],
+  };
+
+  it('is ready only once every step with reps is confirmed', () => {
+    let state = initialRunState(morning, { voiceControlAvailable: false, spokenPlaybackAvailable: false });
+    expect(allRepsConfirmed(state)).toBe(false);
+    state = runReducer(state, { type: 'CONFIRM_REPS', index: 0 });
+    expect(allRepsConfirmed(state)).toBe(false);
+    state = runReducer(state, { type: 'SET_REPS', index: 2, reps: 0 });
+    state = runReducer(state, { type: 'CONFIRM_REPS', index: 2 });
+    expect(allRepsConfirmed(state)).toBe(true);
+    expect(confirmedRepsToSave(state)).toEqual([
+      { stepId: 'squats', reps: 15 },
+      { stepId: 'pushups', reps: 0 },
+    ]);
+  });
+
+  it('is ready at once for a routine without steps with reps', () => {
+    expect(allRepsConfirmed(start())).toBe(true);
+    expect(confirmedRepsToSave(start())).toEqual([]);
   });
 });

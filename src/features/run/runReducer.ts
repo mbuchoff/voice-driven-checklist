@@ -1,9 +1,41 @@
+import type { ConfirmedReps } from '@/src/features/routines/repository';
+import { TARGET_REPS_MAX } from '@/src/features/routines/validation';
+
 import type {
   RoutineRunSnapshot,
   RoutineRunState,
   RunAction,
   RunStatus,
 } from './types';
+
+/** Each step with reps starts the run at its target reps. */
+function startingReps(snapshot: RoutineRunSnapshot): Record<number, number> {
+  const reps: Record<number, number> = {};
+  snapshot.steps.forEach((step, index) => {
+    if (step.targetReps != null) reps[index] = step.targetReps;
+  });
+  return reps;
+}
+
+/** Every step with reps has its reps confirmed: "All done" can save and leave. */
+export function allRepsConfirmed(state: RoutineRunState): boolean {
+  return Object.keys(state.reps).every((index) => state.confirmed[Number(index)]);
+}
+
+/** What a finished run saves: each step with reps' confirmed reps, by step identity. */
+export function confirmedRepsToSave(state: RoutineRunState): ConfirmedReps[] {
+  const steps = state.snapshot?.steps ?? [];
+  return Object.keys(state.reps)
+    .map(Number)
+    .filter((index) => state.confirmed[index] && steps[index])
+    .sort((a, b) => a - b)
+    .map((index) => ({ stepId: steps[index].id, reps: state.reps[index] }));
+}
+
+/** The step has reps that aren't confirmed. */
+function waitingReps(state: RoutineRunState, index: number): boolean {
+  return state.reps[index] != null && !state.confirmed[index];
+}
 
 type CommandableState = RoutineRunState & { snapshot: RoutineRunSnapshot };
 
@@ -35,6 +67,10 @@ export function initialRunState(
     latestRecognizedPhrase: '',
     playbackTick: 1,
     arrival: 1,
+    reps: startingReps(snapshot),
+    confirmed: {},
+    carryIndex: null,
+    paused: false,
   };
   return { ...base, status: statusForActiveStep(base) };
 }
@@ -45,7 +81,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       if (!canAcceptCommand(state) || action.arrival !== state.arrival) return state;
       const lastIndex = state.snapshot.steps.length - 1;
       if (state.currentStepIndex >= lastIndex) {
-        return { ...state, status: 'completed', latestRecognizedPhrase: '' };
+        return { ...state, status: 'completed', latestRecognizedPhrase: '', carryIndex: null, paused: false };
       }
       return {
         ...state,
@@ -54,6 +90,9 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
         playbackTick: state.playbackTick + 1,
         arrival: state.arrival + 1,
         status: statusForActiveStep(state),
+        // The step just left waits in the corner if its reps aren't confirmed.
+        carryIndex: waitingReps(state, state.currentStepIndex) ? state.currentStepIndex : null,
+        paused: false,
       };
     }
 
@@ -76,7 +115,52 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
         playbackTick: state.playbackTick + 1,
         arrival: state.arrival + 1,
         status: statusForActiveStep(state),
+        carryIndex: null,
+        paused: false,
       };
+    }
+
+    case 'RESTART_TIMER': {
+      const step = state.snapshot?.steps[state.currentStepIndex];
+      if (!canAcceptCommand(state) || action.arrival !== state.arrival || !step?.timerSeconds) return state;
+      // A paused timer stays paused, now full.
+      return {
+        ...state,
+        latestRecognizedPhrase: '',
+        playbackTick: state.playbackTick + 1,
+        arrival: state.arrival + 1,
+        status: statusForActiveStep(state),
+      };
+    }
+
+    case 'SET_REPS': {
+      if (state.reps[action.index] == null || state.status === 'idle') return state;
+      const reps = Math.max(0, Math.min(TARGET_REPS_MAX, Math.round(action.reps)));
+      return { ...state, reps: { ...state.reps, [action.index]: reps } };
+    }
+
+    case 'CONFIRM_REPS': {
+      if (state.reps[action.index] == null || state.status === 'idle') return state;
+      return {
+        ...state,
+        confirmed: { ...state.confirmed, [action.index]: true },
+        carryIndex: state.carryIndex === action.index ? null : state.carryIndex,
+      };
+    }
+
+    case 'REOPEN_REPS': {
+      if (!state.confirmed[action.index]) return state;
+      return { ...state, confirmed: { ...state.confirmed, [action.index]: false } };
+    }
+
+    case 'PAUSE': {
+      const step = state.snapshot?.steps[state.currentStepIndex];
+      if (!canAcceptCommand(state) || !step?.timerSeconds) return state;
+      return { ...state, paused: true };
+    }
+
+    case 'RESUME': {
+      return state.paused ? { ...state, paused: false } : state;
     }
 
     case 'RESTART': {
@@ -88,6 +172,10 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
         playbackTick: state.playbackTick + 1,
         arrival: state.arrival + 1,
         status: statusForActiveStep(state),
+        reps: startingReps(state.snapshot!),
+        confirmed: {},
+        carryIndex: null,
+        paused: false,
       };
     }
 
@@ -130,6 +218,10 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
         latestRecognizedPhrase: '',
         playbackTick: 0,
         arrival: 0,
+        reps: {},
+        confirmed: {},
+        carryIndex: null,
+        paused: false,
       };
     }
   }
