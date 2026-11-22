@@ -7,6 +7,7 @@ import type { Step } from '@/src/features/routines/types';
 
 import type { StepCountdown } from '../useStepCountdown';
 import { EASE_IN_OUT, GLIDE, GLIDE_EASING } from './bezier';
+import { lerp } from './motionMath';
 import type { RunColors } from './runColors';
 import { arcFlickerOpacity, ALARM_RED, digitFlipPlan, formatClock, mixColor, runningOut, secondPop, TIME_BLUR, TIME_WEIGHT, TIME_WIDTH } from './runningOut';
 import type { Scene } from './runScene';
@@ -118,16 +119,15 @@ export function useTimeMotion({
     if (!from || calmT.value >= 1) return next;
     // Easing back out of the last seconds (a restart, a step change or a pause).
     const e = GLIDE(calmT.value);
-    const mixNum = (a: number, b: number) => a + (b - a) * e;
     return {
       ...next,
       color: mixColor(from.color, next.color, 1 - e),
       arcColor: mixColor(from.arcColor, next.arcColor, 1 - e),
-      blur: mixNum(from.blur, next.blur),
-      width: mixNum(from.width, next.width),
-      weight: Math.round(mixNum(from.weight, next.weight)),
-      arcOpacity: mixNum(from.arcOpacity, next.arcOpacity),
-      glow: mixNum(from.glow, next.glow),
+      blur: lerp(from.blur, next.blur, e),
+      width: lerp(from.width, next.width, e),
+      weight: Math.round(lerp(from.weight, next.weight, e)),
+      arcOpacity: lerp(from.arcOpacity, next.arcOpacity, e),
+      glow: lerp(from.glow, next.glow, e),
     };
   });
 

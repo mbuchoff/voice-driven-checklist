@@ -10,6 +10,9 @@ import { planMove, restingMove, STEP_MOVE_MS, type LabelPlace, type MoveState } 
 
 const LIFT_MOVE = { duration: 500, easing: GLIDE_EASING };
 
+/** How a step change moves the words, lines and lift (see useStepMotion's prepare). */
+export type StepPlan = { from: number; to: number; carries: boolean; liftTo: number; cardName: LabelPlace | null };
+
 /** How high step `k` sits: everything above its reps rises while they wait for a ✓. */
 function liftOf(steps: readonly Step[], confirmed: Record<number, boolean>, k: number) {
   return steps[k]?.targetReps != null && !confirmed[k] ? -LIFT : 0;
@@ -44,21 +47,25 @@ export function useStepMotion({
   const liftTarget = useRef(liftOf(steps, confirmed, index));
   const confirmedRef = useRef(confirmed);
   confirmedRef.current = confirmed;
-  /** The lift step `k` arrives at (JS thread; a move about to start takes it). */
-  const prepare = (k: number) => {
-    const to = liftOf(steps, confirmedRef.current, k);
-    liftTarget.current = to;
-    return to;
+  /**
+   * A move from step `from` to step `to` (JS thread): the lift it arrives at,
+   * and where a carried step's name lands in its corner card's label (`card`,
+   * stage coordinates), less that lift, which the words keep.
+   */
+  const prepare = (from: number, to: number, carries: boolean, card: LabelPlace | null): StepPlan => {
+    const liftTo = liftOf(steps, confirmedRef.current, to);
+    liftTarget.current = liftTo;
+    return { from, to, carries, liftTo, cardName: card ? { ...card, cy: card.cy - liftTo } : null };
   };
 
-  /** Starts the words, lines and lift moving from step `from` to step `to`. */
+  /** Starts the words, lines and lift moving. */
   const start = useMemo(
-    () => (from: number, to: number, carries: boolean, cardName: LabelPlace | null, liftTo: number) => {
+    () => (plan: StepPlan) => {
       'worklet';
-      move.value = planMove(scenesSV.value, from, to, move.value, moveT.value, carries, cardName);
+      move.value = planMove(scenesSV.value, plan.from, plan.to, move.value, moveT.value, plan.carries, plan.cardName);
       moveT.value = 0;
       moveT.value = withTiming(1, { duration: STEP_MOVE_MS, easing: Easing.linear });
-      lift.value = withTiming(liftTo, LIFT_MOVE);
+      lift.value = withTiming(plan.liftTo, LIFT_MOVE);
     },
     [lift, move, moveT, scenesSV],
   );

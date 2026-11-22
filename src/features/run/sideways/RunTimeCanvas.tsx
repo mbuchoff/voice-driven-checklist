@@ -21,6 +21,7 @@ import {
 } from '@shopify/react-native-skia';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
+import { clamp01 } from './motionMath';
 import { cubicBezier, GLIDE } from './bezier';
 import { TIME_WEIGHT, TIME_WIDTH } from './runningOut';
 import type { FlipState, RippleState, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
@@ -124,34 +125,14 @@ function sprite(sprites: Sprites, cache: Cache, fonts: SkTypefaceFontProvider, c
   return made;
 }
 
-function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, pixels: number) {
+/**
+ * The arc behind the time, open at the bottom, `radius` from its centre and
+ * filled to the step's time left. (The ring's 90% opacity is folded into its
+ * track and fill.) Drawn as arcs, which the GPU draws itself; a path would be
+ * rasterized on the CPU.
+ */
+function drawArc(canvas: SkCanvas, look: TimeLook, fraction: number, radius: number) {
   'worklet';
-  const { frame, look } = layer;
-  const size = frame.fontSize;
-  if (!(size > 0)) return;
-  const lineHeight = TIME_LINE_HEIGHT * size;
-  const variationWidth = Math.round(look.width * 2) / 2;
-  const variationWeight = Math.round(look.weight);
-  canvas.save();
-  canvas.translate(frame.x, frame.y + layer.lift);
-  canvas.scale(frame.scale, frame.scale);
-  canvas.translate(0, layer.dy);
-  canvas.scale(layer.scale, layer.scale);
-  // Offscreen layers cost a lot on the phone's GPU, so each is only as big
-  // as what it holds, and the box's own layer is used only while it fades.
-  const radius = lineHeight;
-  const reach = Math.max(radius, size * 1.8) + 40;
-  const fading = layer.opacity < 0.999 || layer.blur > 0.01;
-  if (fading) {
-    const box = Skia.Paint();
-    box.setAlphaf(Math.max(0, Math.min(1, layer.opacity)));
-    if (layer.blur > 0.01) box.setImageFilter(Skia.ImageFilter.MakeBlur(layer.blur, layer.blur, TileMode.Decal, null));
-    canvas.saveLayer(box, Skia.XYWHRect(-reach, -reach, reach * 2, reach * 2));
-  }
-
-  // The arc behind the time: open at the bottom, as tall as twice the box.
-  // (The ring's 90% opacity is folded into its track and fill.) Drawn as
-  // arcs, which the GPU draws itself (a path would be rasterized on the CPU).
   const oval = Skia.XYWHRect(-radius, -radius, radius * 2, radius * 2);
   const track = Skia.Paint();
   track.setStyle(PaintStyle.Stroke);
@@ -160,22 +141,29 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   track.setColor(Skia.Color(look.trackColor));
   track.setAlphaf(TRACK_OPACITY * RING_OPACITY);
   canvas.drawArc(oval, 135, 270, false, track);
-  const fraction = Number.isFinite(layer.fraction) ? Math.max(0.0001, Math.min(1, layer.fraction)) : 1;
-  {
-    const fill = Skia.Paint();
-    fill.setStyle(PaintStyle.Stroke);
-    fill.setStrokeWidth(ARC_STROKE);
-    fill.setStrokeCap(StrokeCap.Round);
-    fill.setColor(Skia.Color(look.arcColor));
-    fill.setAlphaf(RING_OPACITY * Math.max(0, Math.min(1, look.arcOpacity)));
-    if (look.glow > 0.05) {
-      fill.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, 0, look.glow / 2, look.glow / 2, Skia.Color(look.glowColor), null));
-    }
-    canvas.drawArc(oval, 135, 270 * fraction, false, fill);
+  const fill = Skia.Paint();
+  fill.setStyle(PaintStyle.Stroke);
+  fill.setStrokeWidth(ARC_STROKE);
+  fill.setStrokeCap(StrokeCap.Round);
+  fill.setColor(Skia.Color(look.arcColor));
+  fill.setAlphaf(RING_OPACITY * clamp01(look.arcOpacity));
+  if (look.glow > 0.05) {
+    fill.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, 0, look.glow / 2, look.glow / 2, Skia.Color(look.glowColor), null));
   }
+  const filled = Number.isFinite(fraction) ? Math.max(0.0001, Math.min(1, fraction)) : 1;
+  canvas.drawArc(oval, 135, 270 * filled, false, fill);
+}
 
-  // The digits: each in its own room, flipping where they change. Drawn in
-  // glyph units (GLYPH_SIZE), scaled by k to the time's size.
+/**
+ * The digits, each in its own room, flipping where they change (drawn in
+ * glyph units, scaled to the time's `size`), in one layer for their colour,
+ * blur and opacity.
+ */
+function drawDigits(canvas: SkCanvas, layer: Layer, size: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, pixels: number) {
+  'worklet';
+  const { look } = layer;
+  const variationWidth = Math.round(look.width * 2) / 2;
+  const variationWeight = Math.round(look.weight);
   const k = size / GLYPH_SIZE;
   const gSize = GLYPH_SIZE;
   const gLine = TIME_LINE_HEIGHT * gSize;
@@ -189,12 +177,12 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
     const to = advanceOf(slot.to);
     let room = to;
     if (slot.changed && slot.widthWindow) {
-      const t = Math.max(0, Math.min(1, (layer.flipT - slot.widthWindow.delay) / Math.max(1, slot.widthWindow.ms)));
+      const t = clamp01((layer.flipT - slot.widthWindow.delay) / Math.max(1, slot.widthWindow.ms));
       room = from + (to - from) * ROOM(t);
     }
     return { from, to, room };
   });
-  const closingRoom = layer.closingWidth * gSize * (1 - ROOM(Math.max(0, Math.min(1, layer.closing))));
+  const closingRoom = layer.closingWidth * gSize * (1 - ROOM(clamp01(layer.closing)));
   const total = rooms.reduce((sum, r) => sum + r.room, 0) + closingRoom;
   const top = -gLine / 2;
   const originY = top + TIME_ORIGIN_Y * gLine;
@@ -206,7 +194,7 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   canvas.scale(grow, grow);
   canvas.translate(0, -originY);
   const ink = Skia.Paint();
-  ink.setAlphaf(Math.max(0, Math.min(1, look.opacity)));
+  ink.setAlphaf(clamp01(look.opacity));
   ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
   // (Blur and perspective are in px at the time's size: divided by k here.)
   if (look.blur > 0.01) ink.setImageFilter(Skia.ImageFilter.MakeBlur(look.blur / k, look.blur / k, TileMode.Decal, null));
@@ -259,10 +247,10 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
     if (!slot.changed) {
       draw(slot.to, room.to, 0, 1);
     } else {
-      const out = Math.max(0, Math.min(1, (layer.flipT - slot.outDelay) / Math.max(1, slot.outMs)));
+      const out = clamp01((layer.flipT - slot.outDelay) / Math.max(1, slot.outMs));
       const eOut = FLIP_OUT(out);
       draw(slot.from, room.from, 90 * eOut, 1 - 0.6 * eOut);
-      const into = Math.max(0, Math.min(1, (layer.flipT - slot.inDelay) / Math.max(1, slot.inMs)));
+      const into = clamp01((layer.flipT - slot.inDelay) / Math.max(1, slot.inMs));
       const eIn = GLIDE(into);
       draw(slot.to, room.to, -90 * (1 - eIn), 0.4 + 0.6 * eIn);
     }
@@ -270,8 +258,11 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   });
   canvas.restore();
   canvas.restore();
+}
 
-  // Ripples spread from the box's centre.
+/** Ripples spreading from the box's centre (800 ms each). */
+function drawRipples(canvas: SkCanvas, layer: Layer) {
+  'worklet';
   layer.ripples.forEach((ripple) => {
     const t = (layer.now - ripple.start) / 800;
     if (t < 0 || t >= 1) return;
@@ -284,7 +275,32 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
     paint.setAlphaf(0.9 * (1 - k));
     canvas.drawCircle(0, 0, 58.5 * scale, paint);
   });
+}
 
+function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, pixels: number) {
+  'worklet';
+  const { frame } = layer;
+  const size = frame.fontSize;
+  if (!(size > 0)) return;
+  const radius = TIME_LINE_HEIGHT * size;
+  canvas.save();
+  canvas.translate(frame.x, frame.y + layer.lift);
+  canvas.scale(frame.scale, frame.scale);
+  canvas.translate(0, layer.dy);
+  canvas.scale(layer.scale, layer.scale);
+  // Offscreen layers cost a lot on the phone's GPU, so each is only as big
+  // as what it holds, and the box's own layer is used only while it fades.
+  const reach = Math.max(radius, size * 1.8) + 40;
+  const fading = layer.opacity < 0.999 || layer.blur > 0.01;
+  if (fading) {
+    const box = Skia.Paint();
+    box.setAlphaf(clamp01(layer.opacity));
+    if (layer.blur > 0.01) box.setImageFilter(Skia.ImageFilter.MakeBlur(layer.blur, layer.blur, TileMode.Decal, null));
+    canvas.saveLayer(box, Skia.XYWHRect(-reach, -reach, reach * 2, reach * 2));
+  }
+  drawArc(canvas, layer.look, layer.fraction, radius);
+  drawDigits(canvas, layer, size, fonts, cache, sprites, pixels);
+  drawRipples(canvas, layer);
   if (fading) canvas.restore();
   canvas.restore();
 }

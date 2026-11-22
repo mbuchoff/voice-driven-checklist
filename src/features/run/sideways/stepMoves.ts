@@ -1,5 +1,6 @@
 import type { SharedValue } from 'react-native-reanimated';
 
+import { clamp01, lerp } from './motionMath';
 import { GLIDE } from './bezier';
 import { DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH } from './repsLine';
 import type { GhostLine, Scene, WordRect } from './runScene';
@@ -121,11 +122,11 @@ function poseOf(rect: WordRect, opacity: number): Pose {
 function blend(a: Pose, b: Pose, e: number): Pose {
   'worklet';
   return {
-    cx: a.cx + (b.cx - a.cx) * e,
-    cy: a.cy + (b.cy - a.cy) * e,
-    w: a.w + (b.w - a.w) * e,
-    h: a.h + (b.h - a.h) * e,
-    opacity: a.opacity + (b.opacity - a.opacity) * e,
+    cx: lerp(a.cx, b.cx, e),
+    cy: lerp(a.cy, b.cy, e),
+    w: lerp(a.w, b.w, e),
+    h: lerp(a.h, b.h, e),
+    opacity: lerp(a.opacity, b.opacity, e),
   };
 }
 
@@ -147,7 +148,7 @@ export function wordPose(scenes: readonly Scene[], move: Move, t: number, step: 
   const scene = scenes[step];
   const rest = scene?.words[word];
   if (!rest || !wordsShown(move, t, step)) return null;
-  const e = GLIDE(Math.min(1, Math.max(0, t)));
+  const e = GLIDE(clamp01(t));
   if (step === move.to) {
     if (move.direction === 0 || t >= 1) return poseOf(rest, 1);
     const from = move.arriveFrom?.[word];
@@ -201,10 +202,10 @@ export function linePose(scenes: readonly Scene[], move: Move, t: number, step: 
   const e = GLIDE(Math.max(0, t));
   if (before && after) {
     return {
-      cx: before.cx + (after.cx - before.cx) * e,
-      cy: before.cy + (after.cy - before.cy) * e,
-      size: lineSize(before) + (lineSize(after) - lineSize(before)) * e,
-      opacity: before.opacity + (after.opacity - before.opacity) * e,
+      cx: lerp(before.cx, after.cx, e),
+      cy: lerp(before.cy, after.cy, e),
+      size: lerp(lineSize(before), lineSize(after), e),
+      opacity: lerp(before.opacity, after.opacity, e),
     };
   }
   if (after) {
@@ -304,24 +305,24 @@ export function repsPose(scenes: readonly Scene[], move: Move, t: number, step: 
   const moving = move.direction !== 0 && t < 1;
   const from = scenes[move.from] ? repsAt(scenes[move.from], 1) : null;
   const to = scenes[move.to] ? repsAt(scenes[move.to], 1) : null;
-  const e = GLIDE(Math.min(1, Math.max(0, t)));
-  const cross = Math.min(1, Math.max(0, t) / 0.25);
+  const e = GLIDE(clamp01(t));
+  const cross = clamp01(t / 0.25);
   const glide = (a: RepsPose, b: RepsPose, opacity: number): RepsPose => ({
-    cx: a.cx + (b.cx - a.cx) * e,
-    top: a.top + (b.top - a.top) * e,
-    scale: a.scale + (b.scale - a.scale) * e,
+    cx: lerp(a.cx, b.cx, e),
+    top: lerp(a.top, b.top, e),
+    scale: lerp(a.scale, b.scale, e),
     opacity,
   });
   if (step === move.to) {
     if (!moving) return own;
     if (from && move.carry !== move.from) return glide(from, own, cross);
-    return { ...own, opacity: GLIDE(Math.min(1, Math.max(0, t) / 0.5)) };
+    return { ...own, opacity: GLIDE(clamp01(t / 0.5)) };
   }
   if (step === move.from && moving) {
     // Its dial flies off as the corner card; its label leaves from here (repsCarried).
     if (move.carry === step) return own;
     if (to) return glide(own, to, 1 - cross);
-    return { ...own, opacity: 1 - GLIDE(Math.min(1, Math.max(0, t) / 0.4)) };
+    return { ...own, opacity: 1 - GLIDE(clamp01(t / 0.4)) };
   }
   return null;
 }

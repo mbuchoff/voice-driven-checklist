@@ -1,3 +1,4 @@
+import { clamp01 } from './motionMath';
 import { EASE_OUT } from './bezier';
 
 /**
@@ -28,7 +29,7 @@ export const ALARM_RED = '#e3262b';
  */
 export function runningOut(remainingMs: number) {
   'worklet';
-  const progress = Math.min(1, Math.max(0, 1 - remainingMs / 1000 / RUNNING_OUT_SECONDS));
+  const progress = clamp01(1 - remainingMs / 1000 / RUNNING_OUT_SECONDS);
   const stepped = Math.round(progress * 10) / 10;
   return {
     inWindow: remainingMs <= RUNNING_OUT_SECONDS * 1000,

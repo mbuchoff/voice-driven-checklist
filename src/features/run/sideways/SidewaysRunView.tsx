@@ -9,11 +9,12 @@ import { formatTimerWords } from '@/src/features/routines/timerFormat';
 import type { PreviousMove } from '../runReducer';
 import type { RunStatus } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
-import { AlarmGlow, MicButton, RunBackground, setButtonMotion, SideButtons, useButtonMotion, VoiceCard, type MicState } from './RunChrome';
+import { AlarmGlow, MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
 import { StepCarry, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure } from './runScene';
+import { SideButtons, useButtonMotion } from './SideButtons';
 import { RunTime } from './RunTime';
 import { StepLine, StepWords } from './RunWords';
 import { lineIn, type CardLabel, type LabelPlace } from './stepMoves';
@@ -135,23 +136,19 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     const from = shownIndex.current;
     shownIndex.current = to;
     const toScene = scenesRef.current[to];
-    const liftTo = stepMotion.prepare(to);
-    const timePlan = time.prepare(steps[from], steps[to], toScene);
-    const isTimed = timePlan.isTimed;
-    const buttonsChange = buttons.prepare(isTimed);
-    // Carried reps take the step's name with them, into the card's label
-    // (stage coordinates, less the lift the words end the move with).
+    // Carried reps take the step's name with them, into the card's label (in stage coordinates).
     const label = carries ? cardLabelsRef.current[from] : undefined;
-    const cardName = label
-      ? { ...label.name, left: label.name.left - stageLeft - toScene.unit.left, cy: label.name.cy - toScene.unit.top - liftTo }
-      : null;
-    const startStep = stepMotion.start;
-    const startTime = time.start;
-    const buttonMotion = buttons.motion;
+    const card = label ? { ...label.name, left: label.name.left - stageLeft - toScene.unit.left, cy: label.name.cy - toScene.unit.top } : null;
+    const stepPlan = stepMotion.prepare(from, to, carries, card);
+    const timePlan = time.prepare(steps[from], steps[to], toScene);
+    const buttonPlan = buttons.prepare(timePlan.isTimed);
+    const { start: startStep } = stepMotion;
+    const { start: startButtons } = buttons;
+    const { start: startTime } = time;
     scheduleOnUI(() => {
       'worklet';
-      startStep(from, to, carries, cardName, liftTo);
-      if (buttonsChange) setButtonMotion(buttonMotion, isTimed, true);
+      startStep(stepPlan);
+      startButtons(buttonPlan);
       startTime(timePlan);
     });
   };

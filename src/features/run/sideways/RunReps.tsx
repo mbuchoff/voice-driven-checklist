@@ -15,6 +15,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { repsWord } from '@/src/features/routines/reps';
 
+import { clamp01 } from './motionMath';
 import { GLIDE } from './bezier';
 import { ConfirmButton, LABEL_SIZE, LABEL_SIZE_STRONG, RepsDial, RepsLabel } from './RepsDial';
 import { CARD_DIAL_GAP, CHECK_CIRCLE, CHECK_TICK, DIAL_GAP, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH, DIAL_WIDTH } from './repsLine';
@@ -238,7 +239,7 @@ export const StepReps = memo(function StepReps({
   });
   const pillRest = useAnimatedStyle(() => {
     if (flight !== 'accept') return { opacity: 1, transform: [{ translateX: 0 }] };
-    const t = Math.max(0, Math.min(1, (progress.value - 0.45) / 0.6));
+    const t = clamp01((progress.value - 0.45) / 0.6);
     const e = GLIDE(t);
     return { opacity: e, transform: [{ translateX: -6 * (1 - e) }] };
   });
@@ -249,13 +250,13 @@ export const StepReps = memo(function StepReps({
   });
   const dialIn = useAnimatedStyle(() => {
     if (flight !== 'reopen') return { opacity: 1, transform: [{ scale: 1 }] };
-    const t = Math.max(0, Math.min(1, (progress.value - 0.3) / 0.7));
+    const t = clamp01((progress.value - 0.3) / 0.7);
     const e = GLIDE(t);
     return { opacity: e, transform: [{ scale: 0.92 + 0.08 * e }] };
   });
   const labelIn = useAnimatedStyle(() => {
     if (flight !== 'reopen') return { opacity: 1 };
-    return { opacity: Math.max(0, Math.min(1, (progress.value - 0.4) / 0.6)) };
+    return { opacity: clamp01((progress.value - 0.4) / 0.6) };
   });
 
   // Going on with these reps not confirmed: the dial goes as the corner card
