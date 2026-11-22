@@ -11,7 +11,7 @@ export function repsWords(n: number) {
 }
 
 /** Rep chips fill in with these until there are four. */
-export const REPS_FILLERS = [5, 10, 15, 20];
+const REPS_FILLERS = [5, 10, 15, 20];
 const REPS_CHIP_COUNT = 4;
 
 /**

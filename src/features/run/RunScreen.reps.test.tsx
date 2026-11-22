@@ -32,7 +32,7 @@ describe('RunScreen reps', () => {
     Object.defineProperty(Platform, 'OS', { configurable: true, get: () => defaultPlatformOS });
   });
 
-  it('shows the step\'s reps at its target, and confirms them with ✓', async () => {
+  it('shows the step\'s reps at its target, lets the dial change them, confirms them with ✓, and opens the dial again when they\'re tapped', async () => {
     setup({ snapshot: morning });
     await flush();
 

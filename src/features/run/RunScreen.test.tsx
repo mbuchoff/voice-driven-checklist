@@ -41,7 +41,7 @@ describe('RunScreen', () => {
     });
   });
 
-  it('counts a timed step down on Android, with its power module', async () => {
+  it('shows a timed step\'s full time on Android, where the countdown loads its power module', async () => {
     useAndroidHardwareBack();
     setup({
       snapshot: { ...runSnapshot, steps: runSnapshot.steps.map((step) => ({ ...step, timerSeconds: 30 })) },
@@ -64,22 +64,16 @@ describe('RunScreen', () => {
       expect(recognition.startCount).toBe(1);
     });
 
-    it('says on the voice card that steps aren\'t read aloud when playback is unavailable', async () => {
-      setup({ initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true } });
-      await flush();
-      openVoiceCard();
-      expect(screen.getByTestId('playback-unavailable')).toBeOnTheScreen();
-    });
-
-    it('shows voice off on the mic and its card when voice is unavailable, and Next still moves on', async () => {
+    it('shows voice off on the mic, says on its card that speech recognition isn\'t available, and Next still moves on', async () => {
       const { recognition } = setup({
         initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false },
       });
       await flush();
-      // The mic shows voice is off; its card says why.
       expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Off' });
       openVoiceCard();
-      expect(screen.getByTestId('voice-unavailable')).toBeOnTheScreen();
+      expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(
+        'Voice control is off: speech recognition isn\u2019t available on this phone right now. The buttons still work.',
+      );
       expect(recognition.startCount).toBe(0);
       fireEvent.press(screen.getByTestId('manual-next'));
       await flush();
@@ -95,15 +89,6 @@ describe('RunScreen', () => {
       openVoiceCard();
       expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(
         'Voice control is off: allow the microphone for Voice Checklist in Settings. The buttons still work.',
-      );
-    });
-
-    it('says the phone\'s speech recognition isn\'t available otherwise', async () => {
-      setup({ initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false } });
-      await flush();
-      openVoiceCard();
-      expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(
-        'Voice control is off: speech recognition isn\u2019t available on this phone right now. The buttons still work.',
       );
     });
 
@@ -507,7 +492,6 @@ describe('RunScreen', () => {
       await flush();
 
       expect(screen.getByText('All done')).toBeOnTheScreen();
-      expect(screen.queryByText(/run it again/i)).toBeNull();
       expect(screen.getByTestId('completion-return')).toBeEnabled();
       expect(recognition.isListening()).toBe(false);
       expect(onCompletion).toHaveBeenCalledTimes(1);

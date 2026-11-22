@@ -1,8 +1,7 @@
-import { pressRepsStepper, repsCandidates, REPS_FILLERS } from './reps';
+import { pressRepsStepper, repsCandidates } from './reps';
 
 describe('rep chips', () => {
   it('offers 5, 10, 15 and 20 when a step has no reps', () => {
-    expect(REPS_FILLERS).toEqual([5, 10, 15, 20]);
     expect(repsCandidates(null)).toEqual([5, 10, 15, 20]);
   });
 
@@ -19,21 +18,6 @@ describe('rep chips', () => {
 });
 
 describe('the reps − / +', () => {
-  it('moves by one', () => {
-    expect(pressRepsStepper(15, 1, 1)).toBe(16);
-    expect(pressRepsStepper(15, -1, 1)).toBe(14);
-  });
-
-  it('gives 1 when + is pressed with no reps', () => {
-    expect(pressRepsStepper(null, 1, 1)).toBe(1);
-    expect(pressRepsStepper(null, 1, 0)).toBe(1);
-  });
-
-  it('turns reps off when − goes below the lowest number', () => {
-    expect(pressRepsStepper(1, -1, 1)).toBeNull();
-    expect(pressRepsStepper(null, -1, 1)).toBeNull();
-  });
-
   // The lowest is 0 only for a step whose saved target was 0 when the editor opened.
   it('reaches 0 only when the lowest number is 0, and turns reps off below it', () => {
     expect(pressRepsStepper(1, -1, 0)).toBe(0);

@@ -182,7 +182,7 @@ describe('RunScreen countdowns', () => {
       expect(timeLeft()).toBe('5 seconds left');
     });
 
-    it('shows Previous doing nothing as soon as it restarts the first step\'s timer, before the countdown first checks the time', async () => {
+    it('dims Previous straight after it restarts the first step\'s timer', async () => {
       setupRunScreen({ snapshot: timed });
       await advance(0);
       await advance(3000);
@@ -226,9 +226,10 @@ describe('RunScreen countdowns', () => {
     expect(screen.getByTestId('run-step-1')).toBeOnTheScreen();
   });
 
-  it('has no pause on a step without a timer', async () => {
+  it('lets Pause be pressed only on a step with a timer', async () => {
     setupRunScreen({ snapshot: timed });
     await advance(0);
+    expect(screen.getByTestId('run-pause')).toBeEnabled();
     fireEvent.press(screen.getByTestId('manual-next'));
     await advance(0);
     expect(screen.getByTestId('run-pause')).toBeDisabled();

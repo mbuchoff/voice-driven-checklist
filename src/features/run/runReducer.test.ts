@@ -303,7 +303,7 @@ describe('reps during a run', () => {
     return s;
   };
 
-  it('starts each step\'s reps at its target reps, none confirmed', () => {
+  it('starts each step\'s reps at its target reps, none confirmed or waiting in the corner, and not paused', () => {
     const state = begin();
     expect(state.reps).toEqual([
       null,

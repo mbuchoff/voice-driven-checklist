@@ -70,9 +70,12 @@ describe('RoutineEditor reps (Round 30A)', () => {
 
     showTimes(0);
     expect(screen.queryByTestId('step-reps-chips-0')).toBeNull();
+    expect(screen.getByTestId('step-switch-0-timer')).toHaveProp('accessibilityState', { expanded: true });
+    expect(screen.getByTestId('step-switch-0-reps')).toHaveProp('accessibilityState', { expanded: false });
 
     showTimes(0);
     expect(screen.queryByTestId('step-chips-0')).toBeNull();
+    expect(screen.getByTestId('step-switch-0-timer')).toHaveProp('accessibilityState', { expanded: false });
     expect(screen.queryByTestId('step-reps-chips-0')).toBeNull();
   });
 
@@ -92,7 +95,7 @@ describe('RoutineEditor reps (Round 30A)', () => {
     expect(screen.getByTestId('step-text-1')).toBeOnTheScreen();
   });
 
-  it('opens the panel on the reps side from the rep chips’ ⋯, and switches it to the timer side', async () => {
+  it('opens the panel on the reps side from the rep chips’ ⋯, titled with the step\'s words and number, and switches it to the timer side', async () => {
     const database = await setupDb();
     await renderEditor({ initialRoutine: await morning(database) }, { database });
     tapToEdit(0);

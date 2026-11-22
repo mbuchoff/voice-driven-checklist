@@ -522,7 +522,7 @@ describe('database migrations', () => {
     });
 
     // A finished run can store 0 (you did none); the editor itself never sets it.
-    it('accepts reps targets from 0 to 999 and refuses ones below or above them', async () => {
+    it('accepts reps targets from 0 to 999, or none, and refuses ones below or above them', async () => {
       const db = createTestDatabase();
       await db.execAsync(VERSION_FOUR_LIBRARY);
       await runMigrations(db);
