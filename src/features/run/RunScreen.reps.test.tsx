@@ -52,7 +52,7 @@ describe('RunScreen reps', () => {
     expect(screen.getByTestId('run-reps-dial-0')).toBeOnTheScreen();
   });
 
-  it('carries reps not confirmed to the next step\'s corner, until confirmed there', async () => {
+  it('puts reps not confirmed in the next step\'s corner card, which TalkBack no longer reaches once they\'re confirmed there', async () => {
     setup({ snapshot: morning });
     await flush();
     await next();
@@ -122,7 +122,7 @@ describe('RunScreen reps', () => {
       expect(screen.queryByText(/run it again/i)).toBeNull();
     });
 
-    it('saves each confirmed count as its step\'s target (0 included) and leaves', async () => {
+    it('saves each step\'s confirmed reps as its target (0 included) and leaves', async () => {
       const onSaveReps = jest.fn();
       const { onExit } = await finish({ onSaveReps });
 
@@ -169,7 +169,7 @@ describe('RunScreen reps', () => {
       expect(onExit).toHaveBeenCalledTimes(1);
     });
 
-    it('lets a confirmed count be changed again', async () => {
+    it('lets confirmed reps be changed again', async () => {
       await finish();
       fireEvent.press(screen.getByTestId('completion-confirm-0'));
       fireEvent.press(screen.getByTestId('completion-confirm-1'));

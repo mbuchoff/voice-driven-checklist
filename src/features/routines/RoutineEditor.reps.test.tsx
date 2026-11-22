@@ -141,7 +141,7 @@ describe('RoutineEditor reps (Round 30A)', () => {
   });
 
   // A 0 left by a finished run: shown and kept, dialed to only while it was saved as 0.
-  it('shows a target of 0 as a chip and lets − reach it again on that step only', async () => {
+  it('shows a step\'s saved target of 0 as a chip, and lets − reach 0 again before Off', async () => {
     const database = await setupDb();
     await renderEditor({ initialRoutine: await morning(database) }, { database });
     tapToEdit(2);

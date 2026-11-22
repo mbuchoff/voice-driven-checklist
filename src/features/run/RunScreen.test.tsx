@@ -64,14 +64,14 @@ describe('RunScreen', () => {
       expect(recognition.startCount).toBe(1);
     });
 
-    it('renders the playback unavailable banner when playback is unavailable', async () => {
+    it('says on the voice card that steps aren\'t read aloud when playback is unavailable', async () => {
       setup({ initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true } });
       await flush();
       openVoiceCard();
       expect(screen.getByTestId('playback-unavailable')).toBeOnTheScreen();
     });
 
-    it('renders the voice unavailable banner and stays usable via manual controls', async () => {
+    it('shows voice off on the mic and its card when voice is unavailable, and the buttons still work', async () => {
       const { recognition } = setup({
         initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false },
       });
@@ -118,7 +118,7 @@ describe('RunScreen', () => {
       expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/allow the microphone/);
     });
 
-    it('shows the mic off when steps can\'t be read aloud, while its commands still work', async () => {
+    it('shows the mic listening without reading aloud when steps can\'t be read aloud, and still lists the commands', async () => {
       setup({ initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true } });
       await flush();
       expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Listening; steps aren\u2019t read aloud' });

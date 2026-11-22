@@ -616,7 +616,7 @@ scenario('editor-reps: a step gets reps from its switch, shown on its badge and 
   await returnFromSettings();
 });
 
-scenario('counted-run: a finished run\'s confirmed count becomes the step\'s target', { timeout: 5 * 60_000 }, async () => {
+scenario('counted-run: a finished run\'s confirmed reps become the step\'s target', { timeout: 5 * 60_000 }, async () => {
   await importFreshLibrary({ path: repsFixturePath, titles: [repsTitle] });
   grantRunPermissions();
   await tapLabel(driver, `Start ${repsTitle}`);
