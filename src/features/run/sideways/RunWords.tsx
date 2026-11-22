@@ -11,6 +11,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { EASE_IN_OUT, GLIDE } from './bezier';
 import { RUN_FONT } from './runFonts';
+import { timingAfterMount } from './startAfterMount';
 import { GHOST_MAX_WIDTH, STEP_LETTER_SPACING, STEP_LINE_HEIGHT } from './runLayout';
 import { GHOST_LINE, GHOST_LINE_HEIGHT, type GhostLine, type WordRect } from './runScene';
 import { WAVE_MS, type RunClock } from './useRunClock';
@@ -171,19 +172,17 @@ export function StepWords({
   const moving = !!(flight.from || flight.to);
   const progress = useSharedValue(moving ? 0 : 1);
   const fade = useSharedValue(0);
-  // Starts before the first frame is drawn, so the words never sit still a frame first.
+  // Starts once the words exist on the UI thread, from its first frame.
   useLayoutEffect(() => {
     progressOut?.(progress);
     if (!moving) return;
-    progress.value = withTiming(1, linear, (finished) => {
-      if (finished && flight.to && onDone) scheduleOnRN(onDone);
-    });
+    timingAfterMount(progress, 0, 1, linear, flight.to ? onDone : undefined);
     // A flight runs once, from mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!fading) return;
-    fade.value = withTiming(1, { duration: STEP_MOVE_MS * 0.4, easing: Easing.out(Easing.ease) }, (finished) => {
+    fade.value = withTiming(1, { duration: STEP_MOVE_MS * 0.4, easing: Easing.bezier(0, 0, 0.58, 1) }, (finished) => {
       if (finished && onDone) scheduleOnRN(onDone);
     });
   }, [fade, fading, onDone]);
@@ -238,9 +237,7 @@ export function GhostText({
   useLayoutEffect(() => {
     if (!move) return;
     const duration = move.kind === 'leave' ? STEP_MOVE_MS * 0.7 : STEP_MOVE_MS;
-    progress.value = withTiming(1, { duration, easing: Easing.linear }, (finished) => {
-      if (finished && onDone) scheduleOnRN(onDone);
-    });
+    timingAfterMount(progress, 0, 1, { duration, easing: Easing.linear }, onDone);
     // Each line moves once, from mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

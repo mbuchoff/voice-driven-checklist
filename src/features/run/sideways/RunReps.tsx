@@ -9,6 +9,7 @@ import { ConfirmButton, CONFIRM_SIZE, DIAL_HEIGHT, DIAL_WIDTH, RepsDial, RepsLab
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
+import { timingAfterMount } from './startAfterMount';
 
 /** Confirming or reopening a count: its flights (560 ms). */
 const FLY_MS = 560;
@@ -132,6 +133,7 @@ export function CurrentReps({
   unitWidth,
   colors,
   glide,
+  glideKey,
   onChange,
   onConfirm,
   onReopen,
@@ -147,6 +149,8 @@ export function CurrentReps({
   colors: RunColors;
   /** Gliding here from where the last step's reps were: dx, dy and scale at the start. */
   glide: { dx: number; dy: number; scale: number } | null;
+  /** Changes with each arrival, so the glide runs once per step change. */
+  glideKey: number;
   onChange: (n: number) => void;
   onConfirm: () => void;
   onReopen: () => void;
@@ -164,18 +168,16 @@ export function CurrentReps({
     shownRef.current = { stepIndex, confirmed };
     if (was.stepIndex !== stepIndex || was.confirmed === confirmed) return;
     setFlight(confirmed ? 'accept' : 'reopen');
-    progress.value = 0;
-    progress.value = withTiming(1, { duration: FLY_MS, easing: Easing.linear }, (finished) => {
-      if (finished) scheduleOnRN(setFlight, null);
-    });
+    timingAfterMount(progress, 0, 1, { duration: FLY_MS, easing: Easing.linear }, () => setFlight(null));
   }, [confirmed, progress, stepIndex]);
 
   const move = useSharedValue(glide ? 0 : 1);
   useLayoutEffect(() => {
     if (!glide) return;
-    move.value = 0;
-    move.value = withTiming(1, { duration: 650, easing: Easing.linear });
-  }, [glide, move]);
+    timingAfterMount(move, 0, 1, { duration: 650, easing: Easing.linear });
+    // Once per step change (the glide object is new on every render).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [glideKey]);
   const glideStyle = useAnimatedStyle(() => {
     if (!glide) return { transform: [] };
     const e = 1 - GLIDE(move.value);
@@ -249,6 +251,7 @@ export function CurrentReps({
   const dialLine = (hidden: boolean, interactive: boolean) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: DIAL_GAP * em }} pointerEvents={interactive ? 'auto' : 'none'}>
       <RepsDial
+        key={stepIndex}
         value={value}
         target={target}
         em={em}
@@ -398,7 +401,7 @@ export function CarryCard({
   useEffect(() => {
     if (!flyFrom || !line || !card || started.current) return;
     started.current = true;
-    fly.value = withTiming(1, { duration: 650, easing: Easing.linear });
+    timingAfterMount(fly, 0, 1, { duration: 650, easing: Easing.linear });
   }, [card, fly, flyFrom, line]);
   useEffect(() => {
     if (!leaving) return;

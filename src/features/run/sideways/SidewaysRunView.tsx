@@ -9,6 +9,7 @@ import {
   type SharedValue,
 } from 'react-native-reanimated';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { scheduleOnUI } from 'react-native-worklets';
 
 import type { Step } from '@/src/features/routines/types';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
@@ -179,7 +180,11 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const waitingForReps = step.targetReps != null && !props.confirmed[index];
   const lift = useSharedValue(waitingForReps ? -LIFT : 0);
   useEffect(() => {
-    lift.value = withTiming(waitingForReps ? -LIFT : 0, LIFT_MOVE);
+    const to = waitingForReps ? -LIFT : 0;
+    scheduleOnUI(() => {
+      'worklet';
+      lift.value = withTiming(to, LIFT_MOVE);
+    });
   }, [lift, waitingForReps]);
 
   // ---- The time.
@@ -295,40 +300,50 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     const wasTimed = lastTimed.current;
     lastTimed.current = timed;
     lastIndex.current = index;
-    // Ease back out of the running-out look.
+    // Everything is set to where it starts now; the motion itself starts on
+    // the UI thread once the new step's views exist (see startAfterMount).
     calmFrom.value = look.value;
     calmT.value = 0;
-    calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
     pop.value = 1;
     timedSV.value = timed;
     alarm.value = 0;
     const full = timed ? formatClock(step.timerSeconds!) : '';
     remaining.value = (step.timerSeconds ?? 0) * 1000;
-    if (timed && wasTimed) {
+    const mode = timed && wasTimed ? 'flip' : timed ? 'appear' : wasTimed ? 'recede' : 'none';
+    if (mode === 'flip') {
       flip.value = { slots: digitFlipPlan(shownText.current, full, FLIP_MS) };
       flipT.value = 0;
-      flipT.value = withTiming(FLIP_MS, { duration: FLIP_MS, easing: Easing.linear }, (finished) => {
-        if (finished) flip.value = null;
-      });
-      fraction.value = withTiming(1, { duration: FLIP_MS, easing: Easing.out(Easing.cubic) });
       text.value = full;
       shown.value = true;
-    } else if (timed) {
+    } else if (mode === 'appear') {
       flip.value = null;
       text.value = full;
       fraction.value = 1;
       appear.value = 0;
-      appear.value = withDelay(120, withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }));
       shown.value = true;
-    } else if (wasTimed) {
+    } else if (mode === 'recede') {
       ghost.value = { text: shownText.current, fraction: fraction.value, frame: frame.value, look: look.value };
       ghostT.value = 0;
-      ghostT.value = withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }, (finished) => {
-        if (finished) ghost.value = null;
-      });
       shown.value = false;
       flip.value = null;
     }
+    scheduleOnUI(() => {
+      'worklet';
+      // Ease back out of the running-out look.
+      calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
+      if (mode === 'flip') {
+        flipT.value = withTiming(FLIP_MS, { duration: FLIP_MS, easing: Easing.linear }, (finished) => {
+          if (finished) flip.value = null;
+        });
+        fraction.value = withTiming(1, { duration: FLIP_MS, easing: Easing.out(Easing.cubic) });
+      } else if (mode === 'appear') {
+        appear.value = withDelay(120, withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }));
+      } else if (mode === 'recede') {
+        ghostT.value = withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }, (finished) => {
+          if (finished) ghost.value = null;
+        });
+      }
+    });
     shownText.current = full;
     swellOn.value = 1;
   }, [alarm, appear, arrival, calmFrom, calmT, flip, flipT, fraction, frame, ghost, ghostT, index, look, pop, remaining, shown, step.timerSeconds, swellOn, text, timed, timedSV]);
@@ -514,7 +529,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       {repsTarget != null && scene.reps ? (
         <View pointerEvents="box-none" style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}>
           <CurrentReps
-            key={`r${index}`}
             stepIndex={index}
             stepText={step.text}
             value={props.reps[index] ?? repsTarget}
@@ -528,6 +542,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
                 ? { dx: flow.repsBefore.cx - scene.reps.cx, dy: flow.repsBefore.top - scene.reps.top, scale: flow.repsBefore.fontSize / scene.reps.fontSize }
                 : null
             }
+            glideKey={arrival}
             onChange={(n) => props.onSetReps(index, n)}
             onConfirm={() => props.onConfirm(index)}
             onReopen={() => props.onReopen(index)}
