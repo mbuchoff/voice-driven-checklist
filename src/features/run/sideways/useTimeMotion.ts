@@ -59,7 +59,6 @@ export function useTimeMotion({
   paused: boolean;
   timed: boolean;
   scenes: Scene[];
-  /** Where the stage starts on screen (away from a camera cutout). */
   /** The stage's top left on screen (the scenes are in its coordinates; the time is drawn on a full-screen canvas). */
   stage: { left: number; top: number };
   /** The step the screen shows (moved at the press, before React catches up). */
@@ -89,6 +88,16 @@ export function useTimeMotion({
   const swellOn = useSharedValue(1);
   const calmFrom = useSharedValue<TimeLook | null>(null);
   const calmT = useSharedValue(1);
+  /** Eases the time's look over from what it is now (to the step's resting look, or the paused one). */
+  const beginCalm = useMemo(
+    () => (from: TimeLook) => {
+      'worklet';
+      calmFrom.value = from;
+      calmT.value = 0;
+      calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
+    },
+    [calmFrom, calmT],
+  );
   /** The running-out colour step (0..1) the alarm glow follows; 0 when calm. */
   const alarm = useSharedValue(0);
 
@@ -204,9 +213,7 @@ export function useTimeMotion({
         shown.value = false;
         flip.value = null;
       }
-      calmFrom.value = look.value;
-      calmT.value = 0;
-      calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
+      beginCalm(look.value);
       pop.value = 1;
       timedSV.value = plan.isTimed;
       alarm.value = 0;
@@ -247,7 +254,7 @@ export function useTimeMotion({
         });
       }
     },
-    [alarm, appear, calmFrom, calmT, clock.waveMs, flip, flipT, fraction, frame, frameScale, frameSize, frameX, frameY, ghost, ghostT, look, pop, remaining, shown, swellOn, text, timedSV],
+    [alarm, appear, beginCalm, clock.waveMs, flip, flipT, fraction, frame, frameScale, frameSize, frameX, frameY, ghost, ghostT, look, pop, remaining, shown, swellOn, text, timedSV],
   );
 
   // Each tick of the countdown: the digits, the arc, the last seconds' pops and ripples.
@@ -327,13 +334,11 @@ export function useTimeMotion({
     wasPaused.current = paused;
     scheduleOnUI(() => {
       'worklet';
-      calmFrom.value = look.value;
-      calmT.value = 0;
-      calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
+      beginCalm(look.value);
       swellOn.value = withTiming(paused ? 0 : 1, { duration: 350 });
       if (paused) alarm.value = 0;
     });
-  }, [alarm, calmFrom, calmT, look, paused, swellOn]);
+  }, [alarm, beginCalm, look, paused, swellOn]);
 
   return { drawing, alarm, glyphPixels, prepare, start };
 }
