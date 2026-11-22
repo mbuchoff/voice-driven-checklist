@@ -25,6 +25,10 @@ export type Move = {
   leaveOpacity: number;
   /** A step still flying from an earlier, quick press fades out where it is. */
   fading: { step: number; poses: Pose[] } | null;
+  /** The step whose reps (not confirmed) fly to the lower-left corner in this move… */
+  carry: number | null;
+  /** …and the one already waiting there, which goes as the run moves on. */
+  carryBefore: number | null;
 };
 
 /** Resting on a step (or restarting its timer: nothing moves). */
@@ -40,6 +44,8 @@ export function restingMove(step: number): Move {
     leaveTo: null,
     leaveOpacity: 1,
     fading: null,
+    carry: null,
+    carryBefore: null,
   };
 }
 
@@ -141,10 +147,19 @@ export function linePose(scenes: readonly Scene[], move: Move, t: number, step: 
  * Plans a move from `from` to `to`, starting from wherever things are now:
  * `current` is the move under way and `t` its progress.
  */
-export function planMove(scenes: readonly Scene[], from: number, to: number, current: Move, t: number): Move {
+export function planMove(
+  scenes: readonly Scene[],
+  from: number,
+  to: number,
+  current: Move,
+  t: number,
+  /** The leaving step's reps wait in the corner (going on, not confirmed). */
+  carries = false,
+): Move {
   'worklet';
   const direction: -1 | 0 | 1 = to > from ? 1 : to < from ? -1 : 0;
-  if (direction === 0) return restingMove(to);
+  // A card waiting in the corner stays through a timer restart.
+  if (direction === 0) return { ...restingMove(to), carry: current.carry, carryBefore: null };
   const before = scenes[from];
   const after = scenes[to];
   const forward = direction > 0;
@@ -177,5 +192,95 @@ export function planMove(scenes: readonly Scene[], from: number, to: number, cur
     leaveTo: target && target.words.length === words ? target.words : null,
     leaveOpacity: target?.opacity ?? 0,
     fading,
+    carry: carries && direction > 0 && scenes[from].reps ? from : null,
+    carryBefore: current.carry,
   };
+}
+
+/** The reps' resting font size, which their layout is built at (they scale from it). */
+export const REPS_BASE = 20;
+
+/** The current step's reps as drawn: top centre, scale from REPS_BASE, and opacity. */
+export type RepsPose = { cx: number; top: number; scale: number; opacity: number };
+
+function repsAt(scene: Scene, opacity: number): RepsPose | null {
+  'worklet';
+  const place = scene.reps;
+  return place ? { cx: place.cx, top: place.top, scale: place.fontSize / REPS_BASE, opacity } : null;
+}
+
+/**
+ * Where step `step`'s reps (dial or confirmed count) are drawn. Going from a
+ * step with reps to another, the new step's reps glide from where the old
+ * ones were (the prototype's FLIP), crossfading over the first quarter;
+ * otherwise they fade in or out where they are.
+ */
+export function repsPose(scenes: readonly Scene[], move: Move, t: number, step: number): RepsPose | null {
+  'worklet';
+  const own = scenes[step] ? repsAt(scenes[step], 1) : null;
+  if (!own) return null;
+  const moving = move.direction !== 0 && t < 1;
+  const from = scenes[move.from] ? repsAt(scenes[move.from], 1) : null;
+  const to = scenes[move.to] ? repsAt(scenes[move.to], 1) : null;
+  const e = GLIDE(Math.min(1, Math.max(0, t)));
+  const cross = Math.min(1, Math.max(0, t) / 0.25);
+  const glide = (a: RepsPose, b: RepsPose, opacity: number): RepsPose => ({
+    cx: a.cx + (b.cx - a.cx) * e,
+    top: a.top + (b.top - a.top) * e,
+    scale: a.scale + (b.scale - a.scale) * e,
+    opacity,
+  });
+  if (step === move.to) {
+    if (!moving) return own;
+    if (from && move.carry !== move.from) return glide(from, own, cross);
+    return { ...own, opacity: GLIDE(Math.min(1, Math.max(0, t) / 0.5)) };
+  }
+  if (step === move.from && moving) {
+    // Its reps fly off as the corner card instead.
+    if (move.carry === step) return null;
+    if (to) return glide(own, to, 1 - cross);
+    return { ...own, opacity: 1 - GLIDE(Math.min(1, Math.max(0, t) / 0.4)) };
+  }
+  return null;
+}
+
+/** The corner card's dial line, as drawn: centre, scale from the card's own size, the card's chrome and label. */
+export type CarryPose = { cx: number; cy: number; scale: number; opacity: number; chrome: number; label: number };
+
+/**
+ * Where step `step`'s corner card is. It flies from the step's dial (the
+ * reps' line centre, `dialFrom`) to the corner (`corner`), its background and
+ * label fading in, and fades away when the run moves on again.
+ */
+export function carryPose(
+  scenes: readonly Scene[],
+  move: Move,
+  t: number,
+  step: number,
+  corner: { cx: number; cy: number; width: number },
+  unitLeft: number,
+): CarryPose | null {
+  'worklet';
+  const rest: CarryPose = { cx: corner.cx, cy: corner.cy, scale: 1, opacity: 1, chrome: 1, label: 1 };
+  if (move.carry === step) {
+    if (t >= 1) return rest;
+    const place = scenes[step]?.reps;
+    if (!place) return rest;
+    // The dial and ✓ line, at the step's reps size: 2.3 em tall, 11.75 em wide.
+    const from = { cx: unitLeft + place.cx, cy: place.top + 1.15 * place.fontSize, width: 11.75 * place.fontSize };
+    const e = GLIDE(Math.max(0, t));
+    const k = from.width / corner.width;
+    return {
+      cx: from.cx + (corner.cx - from.cx) * e,
+      cy: from.cy + (corner.cy - from.cy) * e,
+      scale: k + (1 - k) * e,
+      opacity: 1,
+      chrome: e,
+      label: t < 0.5 ? 0 : (t - 0.5) * 2,
+    };
+  }
+  if (move.carryBefore === step && move.direction !== 0 && t < 0.4) {
+    return { ...rest, opacity: 1 - t / 0.4 };
+  }
+  return null;
 }

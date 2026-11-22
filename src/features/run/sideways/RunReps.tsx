@@ -1,7 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, Text, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, type AnimatedStyle } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { GLIDE } from './bezier';
@@ -9,7 +8,9 @@ import { ConfirmButton, CONFIRM_SIZE, DIAL_HEIGHT, DIAL_WIDTH, RepsDial, RepsLab
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
+import type { MoveState } from './RunWords';
 import { timingAfterMount } from './startAfterMount';
+import { carryPose, REPS_BASE, repsPose } from './stepMoves';
 
 /** Confirming or reopening a count: its flights (560 ms). */
 const FLY_MS = 560;
@@ -119,44 +120,46 @@ function labelFor(value: number, target: number) {
 }
 
 /**
- * The current step's reps, under its time: the dial with its ✓ and label, or,
- * once confirmed, the count. Confirming flies the picked number into the
- * count and the ✓ into its small tick; reopening flies them back.
+ * A step's reps, under its time: the dial with its ✓ and label, or, once
+ * confirmed, the count. Confirming flies the picked number into the count
+ * and the ✓ into its small tick; reopening flies them back.
+ *
+ * Each nearby step with reps keeps its own, mounted; where it's drawn (and
+ * whether) is worked out on the UI thread (repsPose), so changing steps
+ * glides the new reps from the old ones at once, without creating a view.
+ * Laid out at REPS_BASE and scaled to the step's size.
  */
-export function CurrentReps({
+export const StepReps = memo(function StepReps({
   stepIndex,
   stepText,
   value,
   target,
   confirmed,
-  place,
   unitWidth,
   colors,
-  glide,
-  glideKey,
+  state,
   onChange,
   onConfirm,
   onReopen,
   onEmHeight,
+  active,
 }: {
   stepIndex: number;
   stepText: string;
   value: number;
   target: number;
   confirmed: boolean;
-  place: { cx: number; top: number; fontSize: number };
+  /** It's the current step's: TalkBack and touches reach it (the others are drawn only in passing). */
+  active: boolean;
   unitWidth: number;
   colors: RunColors;
-  /** Gliding here from where the last step's reps were: dx, dy and scale at the start. */
-  glide: { dx: number; dy: number; scale: number } | null;
-  /** Changes with each arrival, so the glide runs once per step change. */
-  glideKey: number;
-  onChange: (n: number) => void;
-  onConfirm: () => void;
-  onReopen: () => void;
+  state: MoveState;
+  onChange: (step: number, n: number) => void;
+  onConfirm: (step: number) => void;
+  onReopen: (step: number) => void;
   onEmHeight: (height: number) => void;
 }) {
-  const em = place.fontSize;
+  const em = REPS_BASE;
   const [flight, setFlight] = useState<'accept' | 'reopen' | null>(null);
   const progress = useSharedValue(1);
   const shownRef = useRef({ stepIndex, confirmed });
@@ -171,20 +174,13 @@ export function CurrentReps({
     timingAfterMount(progress, 0, 1, { duration: FLY_MS, easing: Easing.linear }, () => setFlight(null));
   }, [confirmed, progress, stepIndex]);
 
-  const move = useSharedValue(glide ? 0 : 1);
-  useLayoutEffect(() => {
-    if (!glide) return;
-    timingAfterMount(move, 0, 1, { duration: 650, easing: Easing.linear });
-    // Once per step change (the glide object is new on every render).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [glideKey]);
-  const glideStyle = useAnimatedStyle(() => {
-    if (!glide) return { transform: [] };
-    const e = 1 - GLIDE(move.value);
-    return { transform: [{ translateX: glide.dx * e }, { translateY: glide.dy * e }, { scale: 1 + (glide.scale - 1) * e }] };
-  });
-
   const half = unitWidth / 2;
+  const placeStyle = useAnimatedStyle(() => {
+    const pose = repsPose(state.scenes.value, state.move.value, state.t.value, stepIndex);
+    // Hidden reps go far off screen, so they never take a touch.
+    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }] };
+    return { opacity: pose.opacity, transform: [{ translateX: pose.cx - half }, { translateY: pose.top }, { scale: pose.scale }] };
+  });
   // The dial fading where it was, and the pill gathering around the flown number.
   const dialGhost = useAnimatedStyle(() => {
     const t = Math.min(1, progress.value / 0.6);
@@ -251,20 +247,19 @@ export function CurrentReps({
   const dialLine = (hidden: boolean, interactive: boolean) => (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: DIAL_GAP * em }} pointerEvents={interactive ? 'auto' : 'none'}>
       <RepsDial
-        key={stepIndex}
         value={value}
         target={target}
         em={em}
         colors={colors}
         stepText={stepText}
-        onChange={onChange}
+        onChange={(n) => onChange(stepIndex, n)}
         hideValue={hidden}
         testID={interactive ? `run-reps-dial-${stepIndex}` : undefined}
       />
       <ConfirmButton
         em={em}
         colors={colors}
-        onPress={onConfirm}
+        onPress={() => onConfirm(stepIndex)}
         hidden={hidden}
         label={`Confirm ${value} ${repsWord(value)}`}
         testID={interactive ? `run-reps-confirm-${stepIndex}` : undefined}
@@ -274,8 +269,10 @@ export function CurrentReps({
 
   return (
     <Animated.View
-      style={[{ position: 'absolute', left: place.cx - half, top: place.top, width: unitWidth, alignItems: 'center' }, glideStyle]}
-      pointerEvents="box-none"
+      style={[{ position: 'absolute', left: 0, top: 0, width: unitWidth, alignItems: 'center', transformOrigin: 'top' }, placeStyle]}
+      pointerEvents={active ? 'box-none' : 'none'}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      accessibilityElementsHidden={!active}
     >
       <View
         style={{ alignItems: 'center' }}
@@ -290,7 +287,7 @@ export function CurrentReps({
             em={em}
             colors={colors}
             stepText={stepText}
-            onPress={onReopen}
+            onPress={() => onReopen(stepIndex)}
             hideParts={flight === 'accept'}
             restOpacity={pillRest}
           />
@@ -359,96 +356,83 @@ export function CurrentReps({
       ) : null}
     </Animated.View>
   );
-}
+});
 
 /**
  * Reps not confirmed when the run moved on wait in the lower-left corner: a
  * small card with the step, its dial and its ✓. It flies there from the
- * step's dial, and shrinks away once confirmed.
+ * step's dial at the moment of the move (carryPose, on the UI thread),
+ * fades when the run moves on again, and shrinks away once confirmed.
  */
-export function CarryCard({
+export const StepCarry = memo(function StepCarry({
   stepIndex,
   stepText,
   value,
   target,
-  leaving,
-  flyFrom,
+  confirmed,
+  unitLeft,
   colors,
+  state,
   onChange,
   onConfirm,
-  onGone,
+  active,
 }: {
   stepIndex: number;
   stepText: string;
   value: number;
   target: number;
-  leaving: boolean;
-  /** Where the step's dial and ✓ were (screen centre and width), to fly from. */
-  flyFrom: { cx: number; cy: number; width: number } | null;
+  confirmed: boolean;
+  /** It's waiting in the corner: TalkBack and touches reach it. */
+  active: boolean;
+  unitLeft: number;
   colors: RunColors;
-  onChange: (n: number) => void;
-  onConfirm: () => void;
-  onGone: () => void;
+  state: MoveState;
+  onChange: (step: number, n: number) => void;
+  onConfirm: (step: number) => void;
 }) {
   const em = 16;
+  // Where the card's dial line sits on screen at rest (measured), and its width.
+  const corner = useSharedValue({ cx: 0, cy: 0, width: 1 });
+  const [card, setCard] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [line, setLine] = useState<{ cx: number; cy: number; width: number } | null>(null);
-  const [card, setCard] = useState<{ x: number; y: number } | null>(null);
-  const fly = useSharedValue(flyFrom ? 0 : 1);
+  useEffect(() => {
+    if (!card || !line) return;
+    corner.value = { cx: card.x + line.cx, cy: card.y + line.cy, width: line.width };
+  }, [card, corner, line]);
+  // Confirmed in the card: it shrinks away.
   const out = useSharedValue(0);
-  const started = useRef(false);
-  const cardWidth = useSharedValue(0);
-  const cardHeight = useSharedValue(0);
   useEffect(() => {
-    if (!flyFrom || !line || !card || started.current) return;
-    started.current = true;
-    timingAfterMount(fly, 0, 1, { duration: 650, easing: Easing.linear });
-  }, [card, fly, flyFrom, line]);
-  useEffect(() => {
-    if (!leaving) return;
-    out.value = withTiming(1, { duration: 450, easing: Easing.bezier(0.42, 0, 1, 1) }, (finished) => {
-      if (finished) scheduleOnRN(onGone);
-    });
-  }, [leaving, onGone, out]);
+    out.value = withTiming(confirmed ? 1 : 0, { duration: confirmed ? 450 : 0, easing: Easing.bezier(0.42, 0, 1, 1) });
+  }, [confirmed, out]);
   const cardStyle = useAnimatedStyle(() => {
+    const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
+    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }], backgroundColor: 'transparent', borderColor: 'transparent' };
     const leave = out.value;
-    let dx = 0;
-    let dy = 8 * leave;
-    let s = 1 - 0.2 * leave;
-    let chrome = 1;
-    if (flyFrom && line && card && fly.value < 1) {
-      const e = GLIDE(fly.value);
-      const k = flyFrom.width / line.width;
-      const ox = card.x + line.cx;
-      const oy = card.y + line.cy;
-      const fx = (flyFrom.cx - ox) * (1 - e);
-      const fy = (flyFrom.cy - oy) * (1 - e);
-      const k2 = k + (1 - k) * e;
-      // Scale about the dial line's centre, not the card's.
-      const cx = card.x + line.cx;
-      const cy = card.y + line.cy;
-      dx = fx + (cx - (card.x + cardWidth.value / 2)) * (1 - k2);
-      dy = fy + (cy - (card.y + cardHeight.value / 2)) * (1 - k2);
-      s = k2;
-      chrome = e;
-    } else if (!flyFrom || fly.value >= 1) {
-      chrome = 1;
-    }
-    // Flying in, it stays hidden until it knows where it lands (one frame), so it never shows in the corner first.
-    const waiting = !!flyFrom && (!line || !card);
-    return { opacity: waiting ? 0 : 1 - leave, transform: [{ translateX: dx }, { translateY: dy }, { scale: s }], backgroundColor: chrome >= 1 ? colors.card : 'transparent', borderColor: chrome >= 1 ? colors.border : 'transparent' };
+    return {
+      opacity: pose.opacity * (1 - leave),
+      transform: [
+        { translateX: pose.cx - corner.value.cx },
+        { translateY: pose.cy - corner.value.cy + 8 * leave },
+        { scale: pose.scale * (1 - 0.2 * leave) },
+      ],
+      backgroundColor: pose.chrome >= 1 ? colors.card : 'transparent',
+      borderColor: pose.chrome >= 1 ? colors.border : 'transparent',
+      boxShadow: pose.chrome >= 1 ? '0 8px 22px rgba(10,30,24,0.12)' : '0 0 0 rgba(0,0,0,0)',
+    };
   });
   const labelStyle = useAnimatedStyle(() => {
-    if (!flyFrom || fly.value >= 1) return { opacity: 1 };
-    return { opacity: fly.value < 0.5 ? 0 : (fly.value - 0.5) * 2 };
+    const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
+    return { opacity: pose ? pose.label : 0 };
   });
   return (
     <Animated.View
-      testID="run-carry"
+      testID={`run-carry-${stepIndex}`}
+      pointerEvents={active && !confirmed ? 'box-none' : 'none'}
+      importantForAccessibility={active && !confirmed ? 'auto' : 'no-hide-descendants'}
+      accessibilityElementsHidden={!active || confirmed}
       onLayout={(event) => {
         const { x, y, width, height } = event.nativeEvent.layout;
-        cardWidth.value = width;
-        cardHeight.value = height;
-        setCard({ x, y });
+        setCard({ x, y, width, height });
       }}
       style={[
         {
@@ -463,7 +447,8 @@ export function CarryCard({
           paddingBottom: 8,
           borderRadius: 18,
           borderWidth: 1,
-          boxShadow: '0 8px 22px rgba(10,30,24,0.12)',
+          // Scaled about its dial line's centre, so it flies from the step's dial.
+          transformOrigin: line && card ? [line.cx, line.cy, 0] : 'center',
         },
         cardStyle,
       ]}
@@ -478,9 +463,9 @@ export function CarryCard({
           setLine({ cx: x + width / 2, cy: y + height / 2, width });
         }}
       >
-        <RepsDial value={value} target={target} em={em} colors={colors} stepText={stepText} onChange={onChange} testID={`run-carry-dial-${stepIndex}`} />
-        <ConfirmButton em={em} colors={colors} onPress={onConfirm} label={`Confirm ${value} ${repsWord(value)}`} testID={`run-carry-confirm-${stepIndex}`} />
+        <RepsDial value={value} target={target} em={em} colors={colors} stepText={stepText} onChange={(n) => onChange(stepIndex, n)} testID={`run-carry-dial-${stepIndex}`} />
+        <ConfirmButton em={em} colors={colors} onPress={() => onConfirm(stepIndex)} label={`Confirm ${value} ${repsWord(value)}`} testID={`run-carry-confirm-${stepIndex}`} />
       </View>
     </Animated.View>
   );
-}
+});

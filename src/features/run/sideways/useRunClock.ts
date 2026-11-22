@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { useFrameCallback, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 /** One cycle of each looping motion, in ms (Run Round 14). */
@@ -54,7 +55,11 @@ export function useRunClock(): RunClock {
     swell.value += dt / SWELL_MS;
     glow.value += dt / GLOW_MS;
   });
-  return { wave, swell, glow, blink, beat, listen, now, paused, waveMs, beatMs };
+  // The same object every render: worklets that capture it aren't rebuilt.
+  return useMemo(
+    () => ({ wave, swell, glow, blink, beat, listen, now, paused, waveMs, beatMs }),
+    [beat, beatMs, blink, glow, listen, now, paused, swell, wave, waveMs],
+  );
 }
 
 /**

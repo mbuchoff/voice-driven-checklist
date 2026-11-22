@@ -1,5 +1,5 @@
 import { computeScene, ghostWordStyle, stepWordStyle, type Scene } from './runScene';
-import { linePose, planMove, restingMove, wordPose } from './stepMoves';
+import { carryPose, linePose, planMove, repsPose, restingMove, wordPose } from './stepMoves';
 import { measureKey } from './TextMeasurer';
 
 const steps = [
@@ -72,5 +72,39 @@ describe('linePose', () => {
     expect(start.cy).toBeCloseTo(scenes[1].previous!.cy, 5);
     expect(linePose(scenes, move, 0.7, 0)!.opacity).toBeCloseTo(0, 5);
     expect(linePose(scenes, move, 1, 0)).toBeNull();
+  });
+});
+
+describe('repsPose', () => {
+  it('shows only the current step\'s reps at rest', () => {
+    expect(repsPose(scenes, restingMove(1), 1, 1)).toEqual({ cx: scenes[1].reps!.cx, top: scenes[1].reps!.top, scale: 1, opacity: 1 });
+    expect(repsPose(scenes, restingMove(1), 1, 3)).toBeNull();
+  });
+
+  it('between two steps with reps, the new reps glide from where the old ones were, crossfading', () => {
+    const move = planMove(scenes, 3, 1, restingMove(3), 1);
+    const start = repsPose(scenes, move, 0, 1)!;
+    expect(start.top).toBeCloseTo(scenes[3].reps!.top, 5);
+    expect(start.scale).toBeCloseTo(scenes[3].reps!.fontSize / 20, 5);
+    expect(start.opacity).toBe(0);
+    expect(repsPose(scenes, move, 0.25, 1)!.opacity).toBe(1);
+    expect(repsPose(scenes, move, 0.25, 3)!.opacity).toBe(0);
+    expect(repsPose(scenes, move, 1, 1)!.top).toBeCloseTo(scenes[1].reps!.top, 5);
+  });
+
+  it('reps not confirmed, going on, fly off as the corner card instead', () => {
+    const move = planMove(scenes, 1, 2, restingMove(1), 1, true);
+    expect(move.carry).toBe(1);
+    expect(repsPose(scenes, move, 0.1, 1)).toBeNull();
+    const corner = { cx: 120, cy: 360, width: 188 };
+    const start = carryPose(scenes, move, 0, 1, corner, 20)!;
+    expect(start.cx).toBeCloseTo(20 + scenes[1].reps!.cx, 5);
+    expect(start.chrome).toBe(0);
+    expect(carryPose(scenes, move, 1, 1, corner, 20)).toEqual({ cx: 120, cy: 360, scale: 1, opacity: 1, chrome: 1, label: 1 });
+    // Moving on again, the card goes.
+    const next = planMove(scenes, 2, 3, move, 1);
+    expect(next.carryBefore).toBe(1);
+    expect(carryPose(scenes, next, 0.2, 1, corner, 20)!.opacity).toBeCloseTo(0.5, 5);
+    expect(carryPose(scenes, next, 0.5, 1, corner, 20)).toBeNull();
   });
 });

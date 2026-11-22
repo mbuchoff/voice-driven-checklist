@@ -10,12 +10,11 @@ import { formatTimerWords } from '@/src/features/routines/timerFormat';
 import type { RunStatus } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
 import { EASE_IN_OUT, GLIDE } from './bezier';
-import { DIAL_HEIGHT } from './RepsDial';
-import { Backdrop, MicButton, SideButtons, VoiceCard, type MicState } from './RunChrome';
+import { Backdrop, MicButton, setButtonMotion, SideButtons, VoiceCard, type MicState } from './RunChrome';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
 import { arcFlickerOpacity, ALARM_RED, digitFlipPlan, formatClock, mixColor, runningOut, secondPop, TIME_BLUR, TIME_WEIGHT, TIME_WIDTH } from './runningOut';
-import { CarryCard, CurrentReps } from './RunReps';
+import { StepCarry, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure, type Scene } from './runScene';
 import { RunTime } from './RunTime';
 import { STEP_MOVE_MS, StepLine, StepWords, type MoveState } from './RunWords';
@@ -99,11 +98,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     [guessed, height, repsEm, steps, width, widths],
   );
   const scene = scenes[index];
-
-  // The step change before this one (for the reps' glide and the carried card's flight).
-  const [lastChange, setLastChange] = useState({ from: index, to: index });
-  if (lastChange.to !== index) setLastChange({ from: lastChange.to, to: index });
-  const repsBefore = lastChange.from !== lastChange.to ? scenes[lastChange.from]?.reps ?? null : null;
 
   // ---- Moves between steps, on the UI thread.
   const scenesSV = useSharedValue<Scene[]>(scenes);
@@ -214,6 +208,23 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     });
   }, [frameScale, frameSize, frameX, frameY, scenes, shown, stageLeft, timedSV]);
 
+  // Next's and Pause's looks: set off with a move (at the press), or here if the step changes another way.
+  const grow = useSharedValue(timed ? 1 : 2.2);
+  const calm = useSharedValue(timed ? 1 : 0);
+  const pauseRoom = useSharedValue(timed ? 1 : 0);
+  const pauseFade = useSharedValue(timed ? 1 : 0);
+  const buttonsTimed = useRef(timed);
+  const buttonMotion = useMemo(() => ({ grow, calm, pauseRoom, pauseFade }), [calm, grow, pauseFade, pauseRoom]);
+  useEffect(() => {
+    if (buttonsTimed.current === timed) return;
+    buttonsTimed.current = timed;
+    scheduleOnUI(() => {
+      'worklet';
+      setButtonMotion(buttonMotion, timed, true);
+    });
+  }, [buttonMotion, timed]);
+  const buttonsRect = useMemo(() => ({ ...scene.buttons, left: stageLeft + scene.buttons.left }), [scene.buttons, stageLeft]);
+
   // ---- Starting a move: the words, lines, lift and time all set off at once.
   const shownText = useRef(countdown ? formatClock(countdown.remainingSeconds) : '');
   /** Until when (Date.now()) the digits are flipping; ticks don't touch the arc meanwhile. */
@@ -241,6 +252,9 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       const toScene = scenesRef.current[to];
       const time = toScene?.time ?? null;
       const liftTo = target.targetReps != null && !confirmedRef.current[to] ? -LIFT : 0;
+      buttonsTimed.current = isTimed;
+      // Going on from a step whose reps aren't confirmed: they fly to the corner.
+      const carries = to > from && steps[from]?.targetReps != null && !confirmedRef.current[from];
       liftTarget.current = liftTo;
       const mode = isTimed && wasTimed ? 'flip' : isTimed ? 'appear' : wasTimed ? 'recede' : 'none';
       const plan = mode === 'flip' ? { slots: digitFlipPlan(shownText.current, full, FLIP_MS) } : null;
@@ -252,10 +266,11 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       scheduleOnUI(() => {
         'worklet';
         // The words and lines.
-        move.value = planMove(scenesSV.value, from, to, move.value, moveT.value);
+        move.value = planMove(scenesSV.value, from, to, move.value, moveT.value, carries);
         moveT.value = 0;
         moveT.value = withTiming(1, { duration: STEP_MOVE_MS, easing: Easing.linear });
         lift.value = withTiming(liftTo, LIFT_MOVE);
+        if (isTimed !== wasTimed) setButtonMotion(buttonMotion, isTimed, true);
         // The time: flip between two times, arrive, or recede; and calm down from the last seconds.
         if (mode === 'recede') {
           ghost.value = { text: was, fraction: fraction.value, frame: frame.value, look: look.value };
@@ -307,7 +322,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         }
       });
     },
-    [alarm, appear, calmFrom, calmT, clock.waveMs, flip, flipT, fraction, frame, frameScale, frameSize, frameX, frameY, ghost, ghostT, lift, look, move, moveT, pop, remaining, scenesSV, shown, stageLeft, steps, swellOn, text, timedSV],
+    [alarm, appear, buttonMotion, calmFrom, calmT, clock.waveMs, flip, flipT, fraction, frame, frameScale, frameSize, frameX, frameY, ghost, ghostT, lift, look, move, moveT, pop, remaining, scenesSV, shown, stageLeft, steps, swellOn, text, timedSV],
   );
   useLayoutEffect(() => {
     if (props.moveRef) props.moveRef.current = beginMove;
@@ -416,6 +431,13 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     });
   }, [alarm, calmFrom, calmT, look, paused, swellOn]);
 
+  // Stable handlers, so the reps aren't re-rendered on every countdown tick.
+  const { onSetReps: setReps, onConfirm: confirm, onReopen: reopen } = props;
+  const onSetReps = useCallback((k: number, n: number) => setReps(k, n), [setReps]);
+  const onConfirm = useCallback((k: number) => confirm(k), [confirm]);
+  const onReopen = useCallback((k: number) => reopen(k), [reopen]);
+  const onRepsEm = useCallback((h: number) => setRepsEm((was) => (was != null && Math.abs(was - h) < 0.01 ? was : h)), []);
+
   // ---- Measuring text first.
   const measure = useMemo(() => textsToMeasure(steps), [steps]);
   const measurer = fontsReady ? <TextMeasurer texts={measure} onMeasured={setWidths} /> : null;
@@ -428,8 +450,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const unit = scene.unit;
   const left = stageLeft + unit.left;
   const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
-  const repsTarget = step.targetReps;
-  const carry = props.carryIndex != null ? steps[props.carryIndex] : null;
   const near = (k: number) => Math.abs(k - index) <= WORDS_NEAR;
 
   return (
@@ -497,55 +517,52 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         />
       ) : null}
 
-      {repsTarget != null && scene.reps ? (
-        <View pointerEvents="box-none" style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}>
-          <CurrentReps
-            stepIndex={index}
-            stepText={step.text}
-            value={props.reps[index] ?? repsTarget}
-            target={repsTarget}
-            confirmed={!!props.confirmed[index]}
-            place={scene.reps}
-            unitWidth={unit.width}
+      {/* The reps of the steps either side of the current one stay mounted, so a move glides them at once. */}
+      <View pointerEvents="box-none" style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}>
+        {steps.map((s, k) =>
+          s.targetReps != null && Math.abs(k - index) <= 1 ? (
+            <StepReps
+              key={k}
+              stepIndex={k}
+              stepText={s.text}
+              value={props.reps[k] ?? s.targetReps}
+              target={s.targetReps}
+              confirmed={!!props.confirmed[k]}
+              unitWidth={unit.width}
+              colors={colors}
+              state={moveState}
+              onChange={onSetReps}
+              onConfirm={onConfirm}
+              onReopen={onReopen}
+              onEmHeight={onRepsEm}
+              active={k === index}
+            />
+          ) : null,
+        )}
+      </View>
+      {steps.map((s, k) =>
+        s.targetReps != null && (k === index || k === index - 1 || k === props.carryIndex) ? (
+          <StepCarry
+            key={k}
+            stepIndex={k}
+            stepText={s.text}
+            value={props.reps[k] ?? s.targetReps}
+            target={s.targetReps}
+            confirmed={!!props.confirmed[k]}
+            unitLeft={left}
             colors={colors}
-            glide={
-              repsBefore && lastChange.from !== lastChange.to
-                ? { dx: repsBefore.cx - scene.reps.cx, dy: repsBefore.top - scene.reps.top, scale: repsBefore.fontSize / scene.reps.fontSize }
-                : null
-            }
-            glideKey={arrival}
-            onChange={(n) => props.onSetReps(index, n)}
-            onConfirm={() => props.onConfirm(index)}
-            onReopen={() => props.onReopen(index)}
-            onEmHeight={(h) => setRepsEm((was) => (was != null && Math.abs(was - h) < 0.01 ? was : h))}
+            state={moveState}
+            onChange={onSetReps}
+            onConfirm={onConfirm}
+            active={k === props.carryIndex}
           />
-        </View>
-      ) : null}
-
-      {carry && props.carryIndex != null ? (
-        <CarryCard
-          key={`c${props.carryIndex}`}
-          stepIndex={props.carryIndex}
-          stepText={carry.text}
-          value={props.reps[props.carryIndex] ?? carry.targetReps ?? 0}
-          target={carry.targetReps ?? 0}
-          leaving={false}
-          flyFrom={
-            lastChange.to > lastChange.from && repsBefore
-              ? { cx: left + repsBefore.cx, cy: repsBefore.top + (DIAL_HEIGHT * repsBefore.fontSize) / 2, width: 11.75 * repsBefore.fontSize }
-              : null
-          }
-          colors={colors}
-          onChange={(n) => props.onSetReps(props.carryIndex!, n)}
-          onConfirm={() => props.onConfirm(props.carryIndex!)}
-          onGone={() => undefined}
-        />
-      ) : null}
+        ) : null,
+      )}
 
       <SideButtons
-        rect={{ ...scene.buttons, left: stageLeft + scene.buttons.left }}
+        rect={buttonsRect}
         colors={colors}
-        timing={timed}
+        motion={buttonMotion}
         timed={timed}
         paused={paused}
         previous={props.previous}

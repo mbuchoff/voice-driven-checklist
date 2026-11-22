@@ -493,6 +493,16 @@ export function RunScreen({
     };
   }, [playback, recognition]);
 
+  // Stable handlers, so the run screen's parts aren't rebuilt on every tick.
+  const onNext = useCallback(() => runAction('next'), [runAction]);
+  const onPrevious = useCallback(() => runAction('previous'), [runAction]);
+  const pausedRef = useRef(state.paused);
+  pausedRef.current = state.paused;
+  const onPause = useCallback(() => dispatch({ type: pausedRef.current ? 'RESUME' : 'PAUSE' }), []);
+  const onSetReps = useCallback((index: number, reps: number) => dispatch({ type: 'SET_REPS', index, reps }), []);
+  const onConfirm = useCallback((index: number) => dispatch({ type: 'CONFIRM_REPS', index }), []);
+  const onReopen = useCallback((index: number) => dispatch({ type: 'REOPEN_REPS', index }), []);
+
   // Only "Back to Routines" finishes a run; leaving "All done" any other way
   // saves nothing, so Back asks first when there are reps to lose.
   const hasReps = Object.keys(state.reps).length > 0;
@@ -570,12 +580,12 @@ export function RunScreen({
           restSize={SIDEWAYS_STOP_SIZE}
         />
       }
-      onNext={() => runAction('next')}
-      onPause={() => dispatch({ type: state.paused ? 'RESUME' : 'PAUSE' })}
-      onPrevious={() => runAction('previous')}
-      onSetReps={(index, reps) => dispatch({ type: 'SET_REPS', index, reps })}
-      onConfirm={(index) => dispatch({ type: 'CONFIRM_REPS', index })}
-      onReopen={(index) => dispatch({ type: 'REOPEN_REPS', index })}
+      onNext={onNext}
+      onPause={onPause}
+      onPrevious={onPrevious}
+      onSetReps={onSetReps}
+      onConfirm={onConfirm}
+      onReopen={onReopen}
     />
   );
 }

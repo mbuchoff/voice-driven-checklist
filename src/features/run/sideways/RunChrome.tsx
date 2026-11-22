@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { memo, useEffect, type ReactNode } from 'react';
 import { Pressable, Text, View, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
@@ -62,10 +62,35 @@ function SideButton({
  * and bigger. Pause shrinks away on a step without a timer, and Previous
  * dims when it can do nothing.
  */
-export function SideButtons({
+export type ButtonMotion = {
+  /** Next's share of the column (1 while a timer runs, 2.2 otherwise) and its calm look. */
+  grow: SharedValue<number>;
+  calm: SharedValue<number>;
+  /** Pause's room and opacity (gone on a step without a timer). */
+  pauseRoom: SharedValue<number>;
+  pauseFade: SharedValue<number>;
+};
+
+/** The buttons' looks for a step with or without a timer, set at once or animated (on the UI thread). */
+export function setButtonMotion(motion: ButtonMotion, timed: boolean, animate: boolean) {
+  'worklet';
+  if (!animate) {
+    motion.grow.value = timed ? 1 : 2.2;
+    motion.calm.value = timed ? 1 : 0;
+    motion.pauseRoom.value = timed ? 1 : 0;
+    motion.pauseFade.value = timed ? 1 : 0;
+    return;
+  }
+  motion.grow.value = withTiming(timed ? 1 : 2.2, SLIDE);
+  motion.calm.value = withTiming(timed ? 1 : 0, { duration: COLOR_MS });
+  motion.pauseRoom.value = withTiming(timed ? 1 : 0, SLIDE);
+  motion.pauseFade.value = withTiming(timed ? 1 : 0, { duration: 300 });
+}
+
+export const SideButtons = memo(function SideButtons({
   rect,
   colors,
-  timing,
+  motion,
   timed,
   paused,
   previous,
@@ -75,8 +100,8 @@ export function SideButtons({
 }: {
   rect: Box;
   colors: RunColors;
-  /** A timer is running (Next is calm). */
-  timing: boolean;
+  /** Next's and Pause's looks, moved by the run screen as a step change starts. */
+  motion: ButtonMotion;
   /** The step has a timer (Pause is there). */
   timed: boolean;
   paused: boolean;
@@ -85,20 +110,9 @@ export function SideButtons({
   onPause: () => void;
   onPrevious: () => void;
 }) {
-  const grow = useSharedValue(timing ? 1 : 2.2);
-  const pauseRoom = useSharedValue(timed ? 1 : 0);
-  const pauseFade = useSharedValue(timed ? 1 : 0);
-  const calm = useSharedValue(timing ? 1 : 0);
+  const { grow, calm, pauseRoom, pauseFade } = motion;
   const pausedOn = useSharedValue(paused ? 1 : 0);
   const previousFade = useSharedValue(previous === 'none' ? 0.3 : 1);
-  useEffect(() => {
-    grow.value = withTiming(timing ? 1 : 2.2, SLIDE);
-    calm.value = withTiming(timing ? 1 : 0, { duration: COLOR_MS });
-  }, [calm, grow, timing]);
-  useEffect(() => {
-    pauseRoom.value = withTiming(timed ? 1 : 0, SLIDE);
-    pauseFade.value = withTiming(timed ? 1 : 0, { duration: 300 });
-  }, [pauseFade, pauseRoom, timed]);
   useEffect(() => {
     pausedOn.value = withTiming(paused ? 1 : 0, { duration: COLOR_MS });
   }, [paused, pausedOn]);
@@ -173,7 +187,7 @@ export function SideButtons({
       </SideButton>
     </View>
   );
-}
+});
 
 export type MicState = 'speaking' | 'listening' | 'off';
 

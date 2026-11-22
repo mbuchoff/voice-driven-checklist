@@ -57,11 +57,11 @@ describe('RunScreen reps', () => {
     await flush();
     await next();
 
-    expect(screen.getByTestId('run-carry')).toBeOnTheScreen();
+    expect(screen.getByTestId('run-carry-0')).toBeOnTheScreen();
     expect(screen.getByTestId('run-carry-dial-0')).toHaveProp('accessibilityValue', expect.objectContaining({ now: 15 }));
     fireEvent.press(screen.getByTestId('run-carry-confirm-0'));
     await flush();
-    expect(screen.queryByTestId('run-carry')).toBeNull();
+    expect(screen.queryByTestId('run-carry-0')).toBeNull();
   });
 
   it('announces a step\'s timer and reps on arrival with TalkBack', async () => {
