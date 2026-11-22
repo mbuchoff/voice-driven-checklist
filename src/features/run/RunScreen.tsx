@@ -33,13 +33,13 @@ import {
   type PreviousMove,
 } from './runReducer';
 import { confirmAction, notify } from '@/src/components/confirm';
-import type { ConfirmedReps } from '@/src/features/routines/repository';
+import type { ConfirmedReps } from '@/src/features/routines/types';
 import { repsWords } from '@/src/features/routines/reps';
 
 import { AllDone } from './sideways/AllDone';
 import { SidewaysRunView, type StepMove } from './sideways/SidewaysRunView';
 import { RUN_COLORS } from './sideways/runColors';
-import { SIDEWAYS_STOP_SIZE, StopRunControl } from './StopRunControl';
+import { StopRunControl } from './StopRunControl';
 import type { RoutineRunSnapshot, RunAction } from './types';
 import { useStepCountdown } from './useStepCountdown';
 
@@ -119,10 +119,12 @@ export function RunScreen({
   const stopHoldGenerationRef = useRef(0);
   const activeStopHoldRef = useRef<number | null>(null);
   const stopHoldCompletedRef = useRef(false);
-  const runCompletedRef = useRef(false);
   const stopHoldProgress = useSharedValue(0);
   const scheme = theme.mode;
-  runCompletedRef.current = state.status === 'completed';
+  // The state as last rendered, for callbacks and cleanups that run later
+  // (and to see where an action is about to lead).
+  const stateRef = useRef(state);
+  stateRef.current = state;
 
   const stopVoiceRun = useCallback(() => {
     const stop = voiceRunStopRef.current
@@ -165,36 +167,28 @@ export function RunScreen({
     };
   }, [screenReaderEnabled]);
 
-  // Suppress onVoiceRunStop in this cleanup on the completed transition. The
-  // completion effect stops the service after the chime has been started.
-  const statusRef = useRef(state.status);
-  statusRef.current = state.status;
   // Each arrival is left once: "next" heard as its countdown runs out (or
   // two taps) moves on, and cues, a single time. A move names the arrival
   // it leaves (by default the current one); one for an arrival that isn't
   // current, or was already left, does nothing.
-  const arrivalRef = useRef(state.arrival);
-  arrivalRef.current = state.arrival;
   const leftArrivalRef = useRef<number | null>(null);
   // What Previous does at a press (its rule needs the time left right then,
-  // not at the countdown's last check), and the state as last rendered, to
-  // see where an action is about to lead.
+  // not at the countdown's last check).
   const previousNowRef = useRef<() => PreviousMove>(() => 'none');
-  const stateRef = useRef(state);
-  stateRef.current = state;
   // Starts the screen's move to a step at once (filled in by the sideways view).
   const moveRef = useRef<((move: StepMove) => void) | null>(null);
 
   // Returns whether it acted (a command that can't do anything, such as
   // Previous on the first step, leaves everything as it was).
   const runAction = useCallback(
-    (action: 'next' | 'previous' | 'repeat', arrival: number = arrivalRef.current): boolean => {
+    (action: 'next' | 'previous' | 'repeat', arrival: number = stateRef.current.arrival): boolean => {
       // Previous more than 2 s into a timed step starts its timer over; on
       // the first step in its first 2 s it does nothing.
       const move = action === 'previous' ? previousNowRef.current() : null;
       if (move === 'none') return false;
       if (action !== 'repeat') {
-        if (!isRunActive(statusRef.current) || arrival !== arrivalRef.current || leftArrivalRef.current === arrival) return false;
+        const { status, arrival: current } = stateRef.current;
+        if (!isRunActive(status) || arrival !== current || leftArrivalRef.current === arrival) return false;
         leftArrivalRef.current = arrival;
       }
       const runStep: RunAction =
@@ -213,29 +207,19 @@ export function RunScreen({
       if (next.arrival !== was.arrival && !completes) {
         moveRef.current?.({
           to: next.currentStepIndex,
-          arrival: next.arrival,
           carries: next.carryIndex != null && next.carryIndex === was.currentStepIndex,
         });
       }
-      // The cue starts just after the state update (creating its player
-      // takes a moment); the reading that follows waits for it (completing
-      // plays the completion chime instead).
-      let startCue: (() => void) | null = null;
-      if (onCue && !completes) {
-        let started: (audible: boolean) => void = () => undefined;
-        cueStartedRef.current = new Promise<boolean>((resolve) => {
-          started = resolve;
-        });
-        startCue = () => {
-          Promise.resolve()
-            .then(() => onCue(action))
-            .then((audible) => started(audible !== false), () => started(false));
-        };
-      } else {
-        cueStartedRef.current = null;
-      }
       dispatch(runStep);
-      startCue?.();
+      // The cue starts just after the state update (creating its player
+      // takes a moment), and the reading that follows waits for it: whether
+      // it was heard. Completing plays the completion chime instead.
+      cueStartedRef.current =
+        onCue && !completes
+          ? Promise.resolve()
+              .then(() => onCue(action))
+              .then((audible) => audible !== false, () => false)
+          : null;
       return true;
     },
     [onCue],
@@ -243,7 +227,7 @@ export function RunScreen({
 
   const completeStopHold = useCallback((generation: number) => {
     if (
-      runCompletedRef.current ||
+      stateRef.current.status === 'completed' ||
       activeStopHoldRef.current !== generation
     ) return;
     activeStopHoldRef.current = null;
@@ -490,7 +474,8 @@ export function RunScreen({
     );
     return () => {
       cancelled = true;
-      if (statusRef.current === 'completed') return;
+      // On completing, the completion effect stops the service after the chime has started.
+      if (stateRef.current.status === 'completed') return;
       void startup
         .catch(() => undefined)
         .then(() => {
@@ -537,9 +522,7 @@ export function RunScreen({
   // Stable handlers, so the run screen's parts aren't rebuilt on every tick.
   const onNext = useCallback(() => runAction('next'), [runAction]);
   const onPrevious = useCallback(() => runAction('previous'), [runAction]);
-  const pausedRef = useRef(state.paused);
-  pausedRef.current = state.paused;
-  const onPause = useCallback(() => dispatch({ type: pausedRef.current ? 'RESUME' : 'PAUSE' }), []);
+  const onPause = useCallback(() => dispatch({ type: stateRef.current.paused ? 'RESUME' : 'PAUSE' }), []);
   const onSetReps = useCallback((index: number, reps: number) => dispatch({ type: 'SET_REPS', index, reps }), []);
   const onConfirm = useCallback((index: number) => dispatch({ type: 'CONFIRM_REPS', index }), []);
   const onReopen = useCallback((index: number) => dispatch({ type: 'REOPEN_REPS', index }), []);
@@ -598,7 +581,6 @@ export function RunScreen({
       title={state.snapshot.routineTitle}
       steps={state.snapshot.steps}
       index={state.currentStepIndex}
-      arrival={state.arrival}
       status={state.status}
       voiceAvailable={state.voiceControlAvailable}
       microphoneRefused={state.microphoneRefused}
@@ -622,7 +604,6 @@ export function RunScreen({
           onBeginStopHold={beginStopHold}
           onReleaseStopHold={releaseStopHold}
           onRequestStop={onRequestStop}
-          restSize={SIDEWAYS_STOP_SIZE}
         />
       }
       onNext={onNext}

@@ -1,9 +1,8 @@
 import { EASE_OUT } from './bezier';
 
 /**
- * The time's look and the step moves that don't need the screen: the clock
- * text, the last ten seconds ("running out"), the digit flip between two
- * times, and what Previous does. Values follow the approved Run Round 14.
+ * The time's look: the clock text, the last ten seconds ("running out") and
+ * the digit flip between two times. Values follow the approved Run Round 14.
  */
 
 /** The time left as minutes and seconds, rounded up. */

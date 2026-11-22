@@ -10,7 +10,7 @@ import { EASE_IN_OUT, GLIDE, GLIDE_EASING } from './bezier';
 import type { RunColors } from './runColors';
 import { arcFlickerOpacity, ALARM_RED, digitFlipPlan, formatClock, mixColor, runningOut, secondPop, TIME_BLUR, TIME_WEIGHT, TIME_WIDTH } from './runningOut';
 import type { Scene } from './runScene';
-import { STEP_MOVE_MS } from './RunWords';
+import { STEP_MOVE_MS } from './stepMoves';
 import type { FlipState, GhostState, RippleState, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
 import { DIGIT_ROOM, TIME_GLYPH_SIZE } from './timeMetrics';
 import { pingPong, WAVE_MS, type RunClock } from './useRunClock';

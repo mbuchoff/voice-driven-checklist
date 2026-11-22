@@ -36,6 +36,9 @@ export type Move = {
   carryBefore: number | null;
 };
 
+/** A step change's glide (650 ms, cubic-bezier(.22,.75,.2,1)). */
+export const STEP_MOVE_MS = 650;
+
 /** What every word and line reads on the UI thread to know where it is. */
 export type MoveState = {
   scenes: SharedValue<Scene[]>;

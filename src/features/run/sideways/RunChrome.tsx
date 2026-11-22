@@ -8,7 +8,6 @@ import Animated, {
   type DerivedValue,
   type SharedValue,
 } from 'react-native-reanimated';
-import { scheduleOnUI } from 'react-native-worklets';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import type { PreviousMove } from '../runReducer';
@@ -206,9 +205,9 @@ export function setButtonMotion(motion: ButtonMotion, timed: boolean, animate: b
 }
 
 /**
- * Next's and Pause's looks for the step on screen. A step change moves them
- * at the press (`prepare` says whether they change; the move's worklet calls
- * setButtonMotion); a step whose timer changes another way moves them here.
+ * Next's and Pause's looks for the step on screen, moved by a step change at
+ * the press: `prepare` says whether they change, and the move's worklet
+ * calls setButtonMotion.
  */
 export function useButtonMotion(timed: boolean) {
   const grow = useSharedValue(timed ? 1 : 2.2);
@@ -217,14 +216,6 @@ export function useButtonMotion(timed: boolean) {
   const pauseFade = useSharedValue(timed ? 1 : 0);
   const motion = useMemo<ButtonMotion>(() => ({ grow, calm, pauseRoom, pauseFade }), [calm, grow, pauseFade, pauseRoom]);
   const shownTimed = useRef(timed);
-  useEffect(() => {
-    if (shownTimed.current === timed) return;
-    shownTimed.current = timed;
-    scheduleOnUI(() => {
-      'worklet';
-      setButtonMotion(motion, timed, true);
-    });
-  }, [motion, timed]);
   /** Whether a move to a step with (or without) a timer changes the buttons (JS thread; the move takes it). */
   const prepare = (isTimed: boolean) => {
     const changes = shownTimed.current !== isTimed;

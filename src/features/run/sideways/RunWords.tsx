@@ -11,8 +11,6 @@ import { linePose, wordPose, wordsShown, type MoveState } from './stepMoves';
 import { pingPong, WAVE_MS, type RunClock } from './useRunClock';
 
 
-/** A step change's glide (650 ms, cubic-bezier(.22,.75,.2,1)). */
-export const STEP_MOVE_MS = 650;
 
 /** Android draws a blur filter from version 12; the web always does. */
 const canBlur = Platform.OS === 'web' || (Platform.OS === 'android' && Number(Platform.Version) >= 31);

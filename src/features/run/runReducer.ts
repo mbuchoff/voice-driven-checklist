@@ -1,4 +1,4 @@
-import type { ConfirmedReps } from '@/src/features/routines/repository';
+import type { ConfirmedReps } from '@/src/features/routines/types';
 import { TARGET_REPS_MAX } from '@/src/features/routines/validation';
 
 import type {

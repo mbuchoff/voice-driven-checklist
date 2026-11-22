@@ -24,16 +24,15 @@ import { useTimeMotion } from './useTimeMotion';
 
 /**
  * A step change the run is about to make: the step it goes to (the same one
- * for a timer restart), the arrival that starts, and whether the leaving
- * step's reps (not confirmed) go to the corner card.
+ * for a timer restart), and whether the leaving step's reps (not confirmed)
+ * go to the corner card.
  */
-export type StepMove = { to: number; arrival: number; carries: boolean };
+export type StepMove = { to: number; carries: boolean };
 
 export type SidewaysRunViewProps = {
   title: string;
   steps: readonly Step[];
   index: number;
-  arrival: number;
   status: RunStatus;
   voiceAvailable: boolean;
   /** Voice is off because the microphone was refused. */
@@ -56,7 +55,7 @@ export type SidewaysRunViewProps = {
    * Filled in by the view: starts the move to a step (or a timer restart, the
    * same step) at once, on the UI thread, before the run's state catches up.
    */
-  moveRef?: MutableRefObject<((move: StepMove) => void) | null>;
+  moveRef: MutableRefObject<((move: StepMove) => void) | null>;
   onNext: () => void;
   onPause: () => void;
   onPrevious: () => void;
@@ -75,7 +74,7 @@ export type SidewaysRunViewProps = {
  * motion on the UI thread at once (moveRef), and React catches up after.
  */
 export function SidewaysRunView(props: SidewaysRunViewProps) {
-  const { steps, index, arrival, countdown, paused, scheme } = props;
+  const { steps, index, countdown, paused, scheme } = props;
   const colors = RUN_COLORS[scheme];
   const fontsReady = useRunFonts();
   const window = useWindowDimensions();
@@ -130,13 +129,11 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // ---- Starting a move: each motion plans its part on the JS thread, and one
   // UI-thread task starts them all at once (a JS-thread read of a shared
   // value waits for the busy UI thread, which delayed the motion).
-  const begunArrival = useRef(arrival);
   const scenesRef = useRef(scenes);
   scenesRef.current = scenes;
-  const beginMove = ({ to, arrival: arriving, carries }: StepMove) => {
+  const beginMove = ({ to, carries }: StepMove) => {
     const from = shownIndex.current;
     shownIndex.current = to;
-    begunArrival.current = arriving;
     const toScene = scenesRef.current[to];
     const liftTo = stepMotion.prepare(to);
     const timePlan = time.prepare(steps[from], steps[to], toScene);
@@ -159,20 +156,9 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     });
   };
   useLayoutEffect(() => {
-    if (props.moveRef) props.moveRef.current = beginMove;
-  });
-  // An arrival a press didn't start (the run moved on its own way) starts its move here.
-  const lastArrival = useRef(arrival);
-  useLayoutEffect(() => {
-    if (lastArrival.current === arrival) return;
-    lastArrival.current = arrival;
-    if (begunArrival.current !== arrival) {
-      const from = shownIndex.current;
-      beginMove({ to: index, arrival, carries: props.carryIndex != null && props.carryIndex === from && index > from });
-    }
+    props.moveRef.current = beginMove;
   });
 
-  // Stable handlers, so the reps aren't re-rendered on every countdown tick.
   // RunScreen keeps these stable, so the reps aren't re-rendered on every countdown tick.
   const { onSetReps, onConfirm, onReopen } = props;
   const onRepsEm = useCallback((h: number) => setRepsEm((was) => (was != null && Math.abs(was - h) < 0.01 ? was : h)), []);

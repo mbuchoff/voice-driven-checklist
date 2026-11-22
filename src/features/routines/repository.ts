@@ -4,6 +4,7 @@ import type { Database, DatabaseQueries } from '@/src/db/database';
 
 import { pickRoutineColorKey, storedRoutineColorKey, type RoutineColorKey } from './routineColors';
 import type {
+  ConfirmedReps,
   DeletedRoutine,
   LibraryRoutine,
   Routine,
@@ -369,8 +370,6 @@ export async function reorderRoutines(
   });
 }
 
-/** One step's confirmed reps from a finished run. */
-export type ConfirmedReps = { stepId: string; reps: number };
 
 /**
  * A finished run makes each step's confirmed reps its new target reps (0

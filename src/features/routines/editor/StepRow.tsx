@@ -67,18 +67,18 @@ export function StepRow(props: StepRowProps) {
   // The badge shows the time, the reps, or both.
   const hasBadge = !!timerSeconds || targetReps != null;
   const openProgress = useSharedValue(open ? 1 : 0);
-  const [timeBadgeWidth, setTimeBadgeWidth] = useState(0);
+  const [badgeWidth, setBadgeWidth] = useState(0);
   // The text box's width with the step closed, measured at rest.
   // The time's place, with the row's gap before it.
-  const timeRoom = hasBadge ? timeBadgeWidth + ROW_GAP : 0;
+  const badgeRoom = hasBadge ? badgeWidth + ROW_GAP : 0;
   // The room an open step's words gain: the number's place, and the time's.
-  const openedRoom = () => -OPEN_BOX_SHIFT + timeRoom;
+  const openedRoom = () => -OPEN_BOX_SHIFT + badgeRoom;
   // The text box's width as last measured at rest, with the time's place
   // then. Its closed width follows from that, so it stays right when the
   // step gets (or loses) a timer while it's open, with no new measurement.
-  const [boxAtRest, setBoxAtRest] = useState({ width: 0, open: false, timeRoom: 0 });
+  const [boxAtRest, setBoxAtRest] = useState({ width: 0, open: false, badgeRoom: 0 });
   const closedWidthFrom = (box: typeof boxAtRest) =>
-    box.open ? box.width + OPEN_BOX_SHIFT - timeRoom : box.width + box.timeRoom - timeRoom;
+    box.open ? box.width + OPEN_BOX_SHIFT - badgeRoom : box.width + box.badgeRoom - badgeRoom;
   const closedBoxWidth = closedWidthFrom(boxAtRest);
   const { glide, textHidden } = useWordGlide({
     index,
@@ -201,7 +201,7 @@ export function StepRow(props: StepRowProps) {
                 onLayout={(event) => {
                   // Only at rest: while the number and time move, it's changing.
                   if (Math.abs(openProgress.value - (open ? 1 : 0)) > 0.001) return;
-                  const box = { width: event.nativeEvent.layout.width, open, timeRoom };
+                  const box = { width: event.nativeEvent.layout.width, open, badgeRoom };
                   // Within half a point, the words aren't measured again for nothing.
                   if (Math.abs(closedWidthFrom(box) - closedBoxWidth) > 0.5) setBoxAtRest(box);
                 }}
@@ -268,7 +268,7 @@ export function StepRow(props: StepRowProps) {
               index={index}
               progress={openProgress}
               onPress={props.onOpen}
-              onWidth={setTimeBadgeWidth}
+              onWidth={setBadgeWidth}
             />
           ) : null}
         </View>

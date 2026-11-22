@@ -6,16 +6,19 @@ import type { Step } from '@/src/features/routines/types';
 
 import { GLIDE_EASING } from './bezier';
 import { LIFT, type Scene } from './runScene';
-import { STEP_MOVE_MS } from './RunWords';
-import { planMove, restingMove, type LabelPlace, type MoveState } from './stepMoves';
+import { planMove, restingMove, STEP_MOVE_MS, type LabelPlace, type MoveState } from './stepMoves';
 
 const LIFT_MOVE = { duration: 500, easing: GLIDE_EASING };
 
+/** How high step `k` sits: everything above its reps rises while they wait for a ✓. */
+function liftOf(steps: readonly Step[], confirmed: Record<number, boolean>, k: number) {
+  return steps[k]?.targetReps != null && !confirmed[k] ? -LIFT : 0;
+}
+
 /**
  * The step's words and every step's line, moving between steps on the UI
- * thread (planMove and its poses), and the lift: everything above the reps
- * rises while they wait for a ✓. A step change starts with `start` (a
- * worklet); `liftFor` says how high a step sits when it arrives.
+ * thread (planMove and its poses), and the lift. A step change starts with
+ * `prepare` (JS thread: the lift it arrives at) and `start` (a worklet).
  */
 export function useStepMotion({
   scenes,
@@ -34,17 +37,16 @@ export function useStepMotion({
   }, [scenes, scenesSV]);
   const move = useSharedValue(restingMove(index));
   const moveT = useSharedValue(1);
-  const liftFor = (k: number) => (steps[k]?.targetReps != null && !confirmed[k] ? -LIFT : 0);
-  const lift = useSharedValue(liftFor(index));
+  const lift = useSharedValue(liftOf(steps, confirmed, index));
   const state = useMemo<MoveState>(() => ({ scenes: scenesSV, move, t: moveT, lift }), [lift, move, moveT, scenesSV]);
 
   // How high the screen's step sits, as last set (by a move, or by confirming).
-  const liftTarget = useRef(liftFor(index));
+  const liftTarget = useRef(liftOf(steps, confirmed, index));
   const confirmedRef = useRef(confirmed);
   confirmedRef.current = confirmed;
   /** The lift step `k` arrives at (JS thread; a move about to start takes it). */
   const prepare = (k: number) => {
-    const to = steps[k]?.targetReps != null && !confirmedRef.current[k] ? -LIFT : 0;
+    const to = liftOf(steps, confirmedRef.current, k);
     liftTarget.current = to;
     return to;
   };
@@ -62,7 +64,7 @@ export function useStepMotion({
   );
 
   // Confirming or reopening the reps lowers or raises everything above them.
-  const waitingForReps = liftFor(index) !== 0;
+  const waitingForReps = liftOf(steps, confirmed, index) !== 0;
   useEffect(() => {
     const to = waitingForReps ? -LIFT : 0;
     if (liftTarget.current === to) return;

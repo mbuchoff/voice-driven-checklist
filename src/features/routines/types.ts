@@ -48,3 +48,6 @@ export type DeletedRoutine = {
   createdAt: number;
   updatedAt: number;
 };
+
+/** One step's confirmed reps from a finished run. */
+export type ConfirmedReps = { stepId: string; reps: number };

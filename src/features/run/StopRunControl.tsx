@@ -20,9 +20,7 @@ import type { RunColors } from './sideways/runColors';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
-const STOP_CONTROL_REST_SIZE = 44;
-/** The sideways run screen's ✕ (Run Round 14) is a little larger. */
-export const SIDEWAYS_STOP_SIZE = 46;
+const STOP_CONTROL_REST_SIZE = 46;
 const STOP_CONTROL_MIN_HELD_SIZE = 66;
 const STOP_CONTROL_MAX_HELD_SIZE = 108;
 const STOP_CONTROL_CONTACT_PADDING = 24;
@@ -71,9 +69,7 @@ export function StopRunControl({
   onBeginStopHold,
   onReleaseStopHold,
   onRequestStop,
-  restSize = STOP_CONTROL_REST_SIZE,
 }: {
-  restSize?: number;
   /** The run screen's colours. */
   colors: RunColors;
   talkBackEnabled: boolean;
@@ -83,10 +79,10 @@ export function StopRunControl({
   onReleaseStopHold: () => void;
   onRequestStop: () => void | Promise<void>;
 }) {
-  const stopControlSize = useSharedValue(restSize);
+  const stopControlSize = useSharedValue(STOP_CONTROL_REST_SIZE);
   const stopGestureActive = useSharedValue(false);
-  const pointerX = useSharedValue(restSize / 2);
-  const pointerY = useSharedValue(restSize / 2);
+  const pointerX = useSharedValue(STOP_CONTROL_REST_SIZE / 2);
+  const pointerY = useSharedValue(STOP_CONTROL_REST_SIZE / 2);
   const stopControlPositionStyle = useAnimatedStyle(() =>
     getStopControlPosition(
       stopControlSize.value,
@@ -140,9 +136,9 @@ export function StopRunControl({
       'worklet';
       stopGestureActive.value = false;
       const timing = { duration: STOP_CONTROL_RETURN_MS };
-      stopControlSize.value = withTiming(restSize, timing);
-      pointerX.value = withTiming(restSize / 2, timing);
-      pointerY.value = withTiming(restSize / 2, timing);
+      stopControlSize.value = withTiming(STOP_CONTROL_REST_SIZE, timing);
+      pointerX.value = withTiming(STOP_CONTROL_REST_SIZE / 2, timing);
+      pointerY.value = withTiming(STOP_CONTROL_REST_SIZE / 2, timing);
       scheduleOnRN(onReleaseStopHold);
     });
 
@@ -162,8 +158,8 @@ export function StopRunControl({
           if (talkBackEnabled) void onRequestStop();
         }}
         style={{
-          width: restSize,
-          height: restSize,
+          width: STOP_CONTROL_REST_SIZE,
+          height: STOP_CONTROL_REST_SIZE,
           overflow: 'visible',
         }}
       >
@@ -183,9 +179,9 @@ export function StopRunControl({
             testID="stop-hold-control"
             style={[
               {
-                width: restSize,
-                height: restSize,
-                borderRadius: restSize / 2,
+                width: STOP_CONTROL_REST_SIZE,
+                height: STOP_CONTROL_REST_SIZE,
+                borderRadius: STOP_CONTROL_REST_SIZE / 2,
                 borderWidth: 1,
                 borderColor: colors.border,
                 backgroundColor: colors.surface,
