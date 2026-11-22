@@ -6,11 +6,11 @@ export type RoutineRunSnapshot = {
   steps: Step[];
 };
 
-export type RunStatus = 'idle' | 'speaking' | 'listening' | 'manual' | 'completed';
+export type RunStatus = 'speaking' | 'listening' | 'manual' | 'completed';
 
 export type RoutineRunState = {
   status: RunStatus;
-  snapshot: RoutineRunSnapshot | null;
+  snapshot: RoutineRunSnapshot;
   currentStepIndex: number;
   voiceControlAvailable: boolean;
   /** Voice is off because the microphone was refused (the voice card says to allow it). */
@@ -60,5 +60,4 @@ export type RunAction =
   | { type: 'RECOGNIZED_PHRASE'; phrase: string }
   | { type: 'VOICE_UNAVAILABLE'; microphoneRefused?: boolean }
   | { type: 'PLAYBACK_UNAVAILABLE' }
-  | { type: 'PLAYBACK_FINISHED' }
-  | { type: 'DISCARD_RUN' };
+  | { type: 'PLAYBACK_FINISHED' };

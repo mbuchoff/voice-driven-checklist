@@ -261,43 +261,27 @@ describe('runReducer playbackTick', () => {
   });
 });
 
-describe('runReducer DISCARD_RUN', () => {
-  it('clears the snapshot, transcript, and resets status to idle', () => {
-    const listening = {
-      ...start({ spokenPlaybackAvailable: false }),
-      status: 'listening' as const,
-      currentStepIndex: 1,
-      latestRecognizedPhrase: 'something',
-    };
-    const discarded = runReducer(listening, { type: 'DISCARD_RUN' });
-    expect(discarded.status).toBe('idle');
-    expect(discarded.snapshot).toBeNull();
-    expect(discarded.currentStepIndex).toBe(0);
-    expect(discarded.latestRecognizedPhrase).toBe('');
+describe('runReducer arrivals', () => {
+  it('counts arriving at a step by next or previous, but not a repeat', () => {
+    let state = initialRunState(snapshot, { voiceControlAvailable: true, spokenPlaybackAvailable: true });
+    const first = state.arrival;
+
+    state = runReducer(state, { type: 'REPEAT' });
+    expect(state.arrival).toBe(first);
+
+    state = next(state);
+    expect(state.arrival).toBe(first + 1);
+    state = previous(state);
+    expect(state.arrival).toBe(first + 2);
   });
 
-  describe('arrivals', () => {
-    it('counts arriving at a step by next, previous or restart, but not a repeat', () => {
-      let state = initialRunState(snapshot, { voiceControlAvailable: true, spokenPlaybackAvailable: true });
-      const first = state.arrival;
+  it('moves on once from an arrival, ignoring a second next or previous meant for it', () => {
+    const arrived = start();
+    const moved = next(arrived);
 
-      state = runReducer(state, { type: 'REPEAT' });
-      expect(state.arrival).toBe(first);
-
-      state = next(state);
-      expect(state.arrival).toBe(first + 1);
-      state = previous(state);
-      expect(state.arrival).toBe(first + 2);
-    });
-
-    it('moves on once from an arrival, ignoring a second next or previous meant for it', () => {
-      const arrived = start();
-      const moved = next(arrived);
-
-      expect(runReducer(moved, { type: 'NEXT', arrival: arrived.arrival })).toBe(moved);
-      expect(runReducer(moved, { type: 'PREVIOUS', arrival: arrived.arrival, remainingMs: null })).toBe(moved);
-      expect(next(moved).currentStepIndex).toBe(2);
-    });
+    expect(runReducer(moved, { type: 'NEXT', arrival: arrived.arrival })).toBe(moved);
+    expect(runReducer(moved, { type: 'PREVIOUS', arrival: arrived.arrival, remainingMs: null })).toBe(moved);
+    expect(next(moved).currentStepIndex).toBe(2);
   });
 });
 

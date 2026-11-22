@@ -24,7 +24,7 @@ export function allRepsConfirmed(state: RoutineRunState): boolean {
 
 /** What a finished run saves: each step with reps' confirmed reps, by step identity. */
 export function confirmedRepsToSave(state: RoutineRunState): ConfirmedReps[] {
-  const steps = state.snapshot?.steps ?? [];
+  const { steps } = state.snapshot;
   return Object.keys(state.reps)
     .map(Number)
     .filter((index) => state.confirmed[index] && steps[index])
@@ -37,9 +37,7 @@ function waitingReps(state: RoutineRunState, index: number): boolean {
   return state.reps[index] != null && !state.confirmed[index];
 }
 
-type CommandableState = RoutineRunState & { snapshot: RoutineRunSnapshot };
-
-function statusForActiveStep(state: RoutineRunState): RunStatus {
+function statusForActiveStep(state: Pick<RoutineRunState, 'spokenPlaybackAvailable' | 'voiceControlAvailable'>): RunStatus {
   if (state.spokenPlaybackAvailable) return 'speaking';
   if (state.voiceControlAvailable) return 'listening';
   return 'manual';
@@ -50,7 +48,7 @@ export function isRunActive(status: RunStatus): boolean {
   return status === 'speaking' || status === 'listening' || status === 'manual';
 }
 
-function canAcceptCommand(state: RoutineRunState): state is CommandableState {
+function canAcceptCommand(state: RoutineRunState): boolean {
   return isRunActive(state.status);
 }
 
@@ -58,8 +56,8 @@ export function initialRunState(
   snapshot: RoutineRunSnapshot,
   options: { voiceControlAvailable: boolean; spokenPlaybackAvailable: boolean; microphoneRefused?: boolean },
 ): RoutineRunState {
-  const base: RoutineRunState = {
-    status: 'idle',
+  return {
+    status: statusForActiveStep(options),
     snapshot,
     currentStepIndex: 0,
     voiceControlAvailable: options.voiceControlAvailable,
@@ -73,7 +71,6 @@ export function initialRunState(
     carryIndex: null,
     paused: false,
   };
-  return { ...base, status: statusForActiveStep(base) };
 }
 
 export function runReducer(state: RoutineRunState, action: RunAction): RoutineRunState {
@@ -128,13 +125,13 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
     }
 
     case 'SET_REPS': {
-      if (state.reps[action.index] == null || state.status === 'idle') return state;
+      if (state.reps[action.index] == null) return state;
       const reps = Math.max(0, Math.min(TARGET_REPS_MAX, Math.round(action.reps)));
       return { ...state, reps: { ...state.reps, [action.index]: reps } };
     }
 
     case 'CONFIRM_REPS': {
-      if (state.reps[action.index] == null || state.status === 'idle') return state;
+      if (state.reps[action.index] == null) return state;
       return {
         ...state,
         confirmed: { ...state.confirmed, [action.index]: true },
@@ -148,7 +145,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
     }
 
     case 'PAUSE': {
-      const step = state.snapshot?.steps[state.currentStepIndex];
+      const step = state.snapshot.steps[state.currentStepIndex];
       if (!canAcceptCommand(state) || !step?.timerSeconds) return state;
       return { ...state, paused: true };
     }
@@ -185,24 +182,6 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
     case 'PLAYBACK_FINISHED': {
       if (state.status !== 'speaking') return state;
       return { ...state, status: state.voiceControlAvailable ? 'listening' : 'manual' };
-    }
-
-    case 'DISCARD_RUN': {
-      return {
-        status: 'idle',
-        snapshot: null,
-        currentStepIndex: 0,
-        voiceControlAvailable: state.voiceControlAvailable,
-        microphoneRefused: state.microphoneRefused,
-        spokenPlaybackAvailable: state.spokenPlaybackAvailable,
-        latestRecognizedPhrase: '',
-        playbackTick: 0,
-        arrival: 0,
-        reps: {},
-        confirmed: {},
-        carryIndex: null,
-        paused: false,
-      };
     }
   }
 }

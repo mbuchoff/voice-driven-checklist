@@ -278,7 +278,7 @@ export function RunScreen({
   // applies the audio route before TTS; without voice control, routed playback
   // self-arms that route before speaking.
   useEffect(() => {
-    if (state.status !== 'speaking' || !state.snapshot || !spokenPlaybackReady) return;
+    if (state.status !== 'speaking' || !spokenPlaybackReady) return;
     const step = state.snapshot.steps[state.currentStepIndex];
     let cancelled = false;
     let speechTimer: ReturnType<typeof setTimeout> | null = null;
@@ -399,7 +399,7 @@ export function RunScreen({
 
   // A timed step counts down from the moment the run reaches it; at zero the
   // reading is cut off and the run moves on as if you'd said "next".
-  const currentStep = state.snapshot?.steps[state.currentStepIndex];
+  const currentStep = state.snapshot.steps[state.currentStepIndex];
   const runActionRef = useRef(runAction);
   runActionRef.current = runAction;
   const countdown = useStepCountdown({
@@ -561,7 +561,6 @@ export function RunScreen({
     await onExit();
   }, [onExit, onSaveReps, state]);
 
-  if (!state.snapshot) return null;
 
   if (state.status === 'completed') {
     return (
