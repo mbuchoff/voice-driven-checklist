@@ -6,6 +6,7 @@ import type {
   RoutineRunState,
   RunAction,
   RunStatus,
+  StepMove,
   StepRunReps,
 } from './types';
 
@@ -31,6 +32,21 @@ export function confirmedRepsToSave(state: RoutineRunState): ConfirmedReps[] {
 function waitingReps(state: RoutineRunState, index: number): boolean {
   const reps = state.reps[index];
   return !!reps && !reps.confirmed;
+}
+
+/** Going from step `from`, its reps wait in the corner card (the reducer's waitingIndex). */
+export function waitsInCorner(waitingIndex: number | null, from: number): boolean {
+  return waitingIndex != null && waitingIndex === from;
+}
+
+/**
+ * The move the screen makes for an action that took the run from `was` to
+ * `next`: the step it arrives at, and whether the step left waits in the
+ * corner. Null if it arrived nowhere (a repeat) or the run ended.
+ */
+export function stepMoveFor(was: RoutineRunState, next: RoutineRunState): StepMove | null {
+  if (next.arrival === was.arrival || next.status === 'completed') return null;
+  return { to: next.currentStepIndex, waits: waitsInCorner(next.waitingIndex, was.currentStepIndex) };
 }
 
 /** The run's reps with step `index`'s changed (it has reps). */

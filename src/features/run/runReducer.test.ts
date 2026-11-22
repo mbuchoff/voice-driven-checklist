@@ -1,4 +1,4 @@
-import { allRepsConfirmed, confirmedRepsToSave, initialRunState, previousMove, runReducer } from './runReducer';
+import { allRepsConfirmed, confirmedRepsToSave, initialRunState, previousMove, runReducer, stepMoveFor } from './runReducer';
 import type { RoutineRunSnapshot, RoutineRunState } from './types';
 
 const snapshot: RoutineRunSnapshot = {
@@ -338,6 +338,16 @@ describe('reps during a run', () => {
     state = runReducer(state, { type: 'CONFIRM_REPS', index: 1 });
     expect(state.waitingIndex).toBeNull();
     expect(state.reps[1]?.confirmed).toBe(true);
+  });
+
+  it('tells the screen where an arrival goes and whether the step left waits in the corner; nothing for a repeat or the run\'s end', () => {
+    const atSquats = go(begin(), 1);
+    const atLunges = next(atSquats);
+    expect(stepMoveFor(atSquats, atLunges)).toEqual({ to: 2, waits: true });
+    expect(stepMoveFor(atLunges, previous(atLunges))).toEqual({ to: 1, waits: false });
+    expect(stepMoveFor(atSquats, runReducer(atSquats, { type: 'REPEAT' }))).toBeNull();
+    const atBlinds = go(begin(), 3);
+    expect(stepMoveFor(atBlinds, next(atBlinds))).toBeNull();
   });
 
   it('puts nothing in the corner from a step whose reps were confirmed, or from a step without reps', () => {

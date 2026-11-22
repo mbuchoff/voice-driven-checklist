@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -214,12 +214,8 @@ export function useButtonMotion(timed: boolean) {
   const pauseRoom = useSharedValue(rest.pauseRoom);
   const pauseFade = useSharedValue(rest.pauseFade);
   const motion = useMemo<ButtonMotion>(() => ({ grow, calm, pauseRoom, pauseFade }), [calm, grow, pauseFade, pauseRoom]);
-  const shownTimed = useRef(timed);
-  const prepare = (to: boolean): ButtonPlan => {
-    const changes = shownTimed.current !== to;
-    shownTimed.current = to;
-    return { timed: to, changes };
-  };
+  /** A move from a step with (or without) a timer to one with (or without) one. */
+  const prepare = (fromTimed: boolean, toTimed: boolean): ButtonPlan => ({ timed: toTimed, changes: fromTimed !== toTimed });
   const start = useMemo(
     () => (plan: ButtonPlan) => {
       'worklet';

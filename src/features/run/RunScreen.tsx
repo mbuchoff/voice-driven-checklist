@@ -30,16 +30,17 @@ import {
   PREVIOUS_RESTART_AFTER_MS,
   previousMove,
   runReducer,
+  stepMoveFor,
 } from './runReducer';
 import { confirmAction, notify } from '@/src/components/confirm';
 import type { ConfirmedReps } from '@/src/features/routines/types';
 import { repsWords } from '@/src/features/routines/reps';
 
 import { AllDone } from './sideways/AllDone';
-import { SidewaysRunView, type StepMove } from './sideways/SidewaysRunView';
+import { SidewaysRunView } from './sideways/SidewaysRunView';
 import { RUN_COLORS } from './sideways/runColors';
 import { StopRunControl } from './StopRunControl';
-import type { RoutineRunSnapshot, RunAction } from './types';
+import type { RoutineRunSnapshot, RunAction, StepMove } from './types';
 import { useStepCountdown } from './useStepCountdown';
 
 const LOCALE = 'en-US';
@@ -200,12 +201,8 @@ export function RunScreen({
       if (next === was) return false;
       if (action !== 'repeat') leftArrivalRef.current = arrival;
       const completes = next.status === 'completed' && was.status !== 'completed';
-      if (next.arrival !== was.arrival && !completes) {
-        moveRef.current?.({
-          to: next.currentStepIndex,
-          waits: next.waitingIndex != null && next.waitingIndex === was.currentStepIndex,
-        });
-      }
+      const move = stepMoveFor(was, next);
+      if (move) moveRef.current?.(move);
       dispatch(runStep);
       // The cue starts just after the state update (creating its player
       // takes a moment), and the reading that follows waits for it: whether

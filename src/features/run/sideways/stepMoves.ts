@@ -231,7 +231,7 @@ export function planMove(
   to: number,
   current: Move,
   t: number,
-  /** The leaving step's reps wait in the corner (going on, not confirmed). */
+  /** The leaving step's reps wait in the corner (going on, not confirmed: the run's stepMoveFor decides). */
   waits = false,
   /** Where its name sits in the corner card's label, if measured: its words fly there. */
   cardName: LabelPlace | null = null,
@@ -262,7 +262,7 @@ export function planMove(
     }
     if (poses.length === count) fading = { step: current.from, poses };
   }
-  const toCorner = waits && direction > 0 && scenes[from].reps ? from : null;
+  const toCorner = waits ? from : null;
   const intoCard = toCorner != null && cardName != null && words > 0;
   return {
     from,

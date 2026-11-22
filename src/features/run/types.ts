@@ -9,6 +9,13 @@ export type RoutineRunSnapshot = {
 /** A step with reps' reps in this run: its target, the count on its dial (it starts at the target), and whether it's confirmed. */
 export type StepRunReps = { target: number; value: number; confirmed: boolean };
 
+/**
+ * A step change the run is about to make, as the screen draws it: the step it
+ * goes to (the same one for a timer restart), and whether the leaving step's
+ * reps (not confirmed) go to wait in the corner card.
+ */
+export type StepMove = { to: number; waits: boolean };
+
 export type RunStatus = 'speaking' | 'listening' | 'manual' | 'completed';
 
 export type RoutineRunState = {

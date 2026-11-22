@@ -6,8 +6,8 @@ import { scheduleOnUI } from 'react-native-worklets';
 import type { Step } from '@/src/features/routines/types';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
-import type { PreviousMove } from '../runReducer';
-import type { RunStatus, StepRunReps } from '../types';
+import { waitsInCorner, type PreviousMove } from '../runReducer';
+import type { RunStatus, StepMove, StepRunReps } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
 import { AlarmGlow, MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
 import { RUN_COLORS } from './runColors';
@@ -24,12 +24,6 @@ import { useRunClock } from './useRunClock';
 import { useStepMotion } from './useStepMotion';
 import { useTimeMotion } from './useTimeMotion';
 
-/**
- * A step change the run is about to make: the step it goes to (the same one
- * for a timer restart), and whether the leaving step's reps (not confirmed)
- * go to the corner card.
- */
-export type StepMove = { to: number; waits: boolean };
 
 export type SidewaysRunViewProps = {
   title: string;
@@ -135,7 +129,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     // Reps going to the corner card take the step's name with them, into the card's label.
     const stepPlan = stepMotion.prepare(from, to, waits, waits ? (cardLabelsRef.current[from]?.name ?? null) : null);
     const timePlan = time.prepare(steps[from], steps[to], toScene);
-    const buttonPlan = buttons.prepare(timePlan.isTimed);
+    const buttonPlan = buttons.prepare(!!steps[from]?.timerSeconds, timePlan.isTimed);
     const { start: startStep } = stepMotion;
     const { start: startButtons } = buttons;
     const { start: startTime } = time;
@@ -148,6 +142,13 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   };
   useLayoutEffect(() => {
     props.moveRef.current = beginMove;
+  });
+  // Every arrival at another step starts its move at the press (moveRef).
+  // Should one ever arrive another way, the screen still moves there.
+  useLayoutEffect(() => {
+    if (index === shownIndex.current) return;
+    if (__DEV__) console.warn(`The run arrived at step ${index} without moving the screen there at the press`);
+    beginMove({ to: index, waits: waitsInCorner(props.waitingIndex, shownIndex.current) });
   });
 
   // RunScreen keeps these stable, so the reps aren't re-rendered on every countdown tick.
