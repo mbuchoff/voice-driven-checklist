@@ -71,7 +71,7 @@ describe('RunScreen', () => {
       expect(screen.getByTestId('playback-unavailable')).toBeOnTheScreen();
     });
 
-    it('shows voice off on the mic and its card when voice is unavailable, and the buttons still work', async () => {
+    it('shows voice off on the mic and its card when voice is unavailable, and Next still moves on', async () => {
       const { recognition } = setup({
         initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false },
       });
@@ -118,12 +118,12 @@ describe('RunScreen', () => {
       expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/allow the microphone/);
     });
 
-    it('shows the mic listening without reading aloud when steps can\'t be read aloud, and still lists the commands', async () => {
+    it('shows the mic listening without reading aloud when steps can\'t be read aloud, and its card lists the commands and says steps aren\'t read aloud', async () => {
       setup({ initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true } });
       await flush();
       expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Listening; steps aren\u2019t read aloud' });
       openVoiceCard();
-      expect(screen.getByText('\u201cNext\u201d')).toBeOnTheScreen();
+      for (const command of ['Next', 'Previous', 'Repeat']) expect(screen.getByText(`\u201c${command}\u201d`)).toBeOnTheScreen();
       expect(screen.getByTestId('playback-unavailable')).toBeOnTheScreen();
     });
   });

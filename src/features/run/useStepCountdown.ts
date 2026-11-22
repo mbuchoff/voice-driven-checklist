@@ -74,7 +74,9 @@ export function useStepCountdown({
   const heldRef = useRef<number | null>(null);
   // The step's time while the run is on it.
   const seconds = active && timerSeconds ? timerSeconds : null;
-  // The arrival the deadline belongs to; the one rendered, and its time (for remainingNow).
+  // The arrival the deadline belongs to; the one rendered, and its time (for
+  // remainingNow). The rendered one is set during render, since remainingNow
+  // is read during that same render (what Previous shows on arrival).
   const countingRef = useRef<number | null>(null);
   const shownRef = useRef({ arrival, seconds });
   shownRef.current = { arrival, seconds };

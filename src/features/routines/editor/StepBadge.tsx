@@ -106,7 +106,8 @@ function badgeLabel(stepNumber: number, seconds: number | null, reps: number | n
   const time = seconds ? formatTimerWords(seconds) : null;
   const count = reps != null ? repsWords(reps) : null;
   if (time && count) return `Timer and reps for step ${stepNumber}: ${time}, ${count}`;
-  return time ? `Timer for step ${stepNumber}: ${time}` : `Reps for step ${stepNumber}: ${count}`;
+  if (count) return `Reps for step ${stepNumber}: ${count}`;
+  return `Timer for step ${stepNumber}: ${time ?? 'none'}`;
 }
 
 /** The clock and time, then the tally and the reps (numbers only), each when the step has it. */

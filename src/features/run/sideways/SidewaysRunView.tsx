@@ -24,7 +24,6 @@ import { useRunClock } from './useRunClock';
 import { useStepMotion } from './useStepMotion';
 import { useTimeMotion } from './useTimeMotion';
 
-
 export type SidewaysRunViewProps = {
   title: string;
   steps: readonly Step[];

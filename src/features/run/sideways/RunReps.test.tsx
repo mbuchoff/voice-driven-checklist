@@ -35,7 +35,7 @@ const laidOut = (height: number) =>
   fireEvent(screen.getByTestId('run-reps-body-1'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 300, height } } });
 
 describe('StepReps', () => {
-  it('tells the height its dial and label take, which every step\'s reps are placed by, and not the shorter count once confirmed', () => {
+  it('reports the height of its dial and label, and nothing once its reps are confirmed', () => {
     const onEmHeight = jest.fn();
     const { rerender } = render(squats(false, onEmHeight));
     laidOut(66);

@@ -193,9 +193,7 @@ export function RunScreen({
             ? { type: 'PREVIOUS', arrival, remainingMs: remainingNowRef.current?.() ?? null }
             : { type: 'REPEAT' };
       // Where the run is about to be (the reducer is pure): the screen moves
-      // there first, on the UI thread, before anything else here. A command
-      // that does nothing (Previous on the first step in its first 2 s)
-      // leaves everything as it was.
+      // there first, on the UI thread, before anything else here.
       const was = stateRef.current;
       const next = runReducer(was, runStep);
       if (next === was) return false;
@@ -400,7 +398,7 @@ export function RunScreen({
   const runActionRef = useRef(runAction);
   runActionRef.current = runAction;
   const countdown = useStepCountdown({
-    timerSeconds: currentStep?.timerSeconds ?? null,
+    timerSeconds: currentStep.timerSeconds ?? null,
     arrival: state.arrival,
     active: isRunActive(state.status),
     keepsRunningInBackground: voiceRunActive,
@@ -411,7 +409,7 @@ export function RunScreen({
   // What Previous does now, as its button shows it (the reducer applies the same rule at a press).
   const previous = previousMove({
     index: state.currentStepIndex,
-    timerSeconds: currentStep?.timerSeconds ?? null,
+    timerSeconds: currentStep.timerSeconds ?? null,
     remainingMs: countdown ? countdown.remainingNow() : null,
   });
   // Previous's rule changes 2 s into a timed step: its button is drawn again
@@ -428,7 +426,7 @@ export function RunScreen({
   }, [remainingNow, totalMs, state.arrival, state.paused]);
 
   useEffect(() => {
-    const seconds = currentStep?.timerSeconds;
+    const seconds = currentStep.timerSeconds;
     // This run's reps for the step (its target until changed).
     const reps = state.reps[state.currentStepIndex]?.value;
     if ((!seconds && reps == null) || !talkBackEnabled) return;
@@ -557,7 +555,6 @@ export function RunScreen({
     }
     await onExit();
   }, [onExit, onSaveReps, state]);
-
 
   if (state.status === 'completed') {
     return (

@@ -280,7 +280,6 @@ export function planMove(
   };
 }
 
-
 /** The current step's reps as drawn: top centre, scale from REPS_BASE, and opacity. */
 export type RepsPose = { cx: number; top: number; scale: number; opacity: number };
 
