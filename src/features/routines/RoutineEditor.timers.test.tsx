@@ -7,6 +7,7 @@ import {
   layOutPanelChips,
   renderEditor,
   setupEditorDatabase as setupDb,
+  showTimes,
   tapToEdit,
 } from './RoutineEditor.testSupport';
 
@@ -24,6 +25,7 @@ describe('RoutineEditor', () => {
 
       tapToEdit(1);
       layOutChips(1, [90, 30, 60, 120]);
+      showTimes(1);
 
       expect(chipLabels(1)).toEqual([
         'No timer', '30 seconds', '1 minute', '1 minute 30 seconds', '2 minutes',
@@ -36,6 +38,7 @@ describe('RoutineEditor', () => {
       await renderEditor();
       fireEvent.press(screen.getByTestId('add-step'));
       layOutChips(0, [30, 60, 120, 300]);
+      showTimes(0);
 
       expect(chipLabels(0)).toEqual(['No timer', '30 seconds', '1 minute', '2 minutes', '5 minutes']);
     });
@@ -45,6 +48,7 @@ describe('RoutineEditor', () => {
       await renderEditor({ initialRoutine: await existing(database) }, { database, recentTimes: [300, 90] });
       tapToEdit(1);
       layOutChips(1, [300, 90, 30, 60]);
+      showTimes(1);
 
       fireEvent.press(screen.getByTestId('step-chip-1-90'));
       expect(screen.getByTestId('hero-count')).toHaveTextContent('2 steps · 2 min timed');
@@ -63,6 +67,7 @@ describe('RoutineEditor', () => {
       await renderEditor({ initialRoutine: await existing(database) }, { database });
       tapToEdit(0);
       layOutChips(0, [30, 60, 120, 300]);
+      showTimes(0);
 
       fireEvent.press(screen.getByTestId('step-chip-0-none'));
 
@@ -77,6 +82,7 @@ describe('RoutineEditor', () => {
 
       fireEvent.press(screen.getByTestId('step-clock-0'));
       layOutChips(0, [30, 60, 120, 300]);
+      showTimes(0);
 
       expect(screen.getByTestId('step-text-0')).toBeOnTheScreen();
       expect(chipLabels(0)).toContain('30 seconds');
@@ -87,6 +93,7 @@ describe('RoutineEditor', () => {
       await renderEditor({ initialRoutine: await existing(database) }, { database });
       tapToEdit(0);
       layOutChips(0, [30, 60, 120, 300]);
+      showTimes(0);
 
       fireEvent(screen.getByTestId('step-text-0'), 'submitEditing');
 
@@ -103,6 +110,7 @@ describe('RoutineEditor', () => {
 
       tapToEdit(0);
       layOutChips(0, [30, 600, 700, 800]);
+      showTimes(0);
 
       expect(screen.getByTestId('step-chip-0-30')).toBeOnTheScreen();
       expect(screen.getByTestId('step-more-0')).toHaveProp('accessibilityLabel', 'More timer lengths');
@@ -116,6 +124,7 @@ describe('RoutineEditor', () => {
       // No timer (70 + 4), four 62 dp chips with three 4 dp gaps, and ⋯ (44 + 4)
       // need 382 dp.
       layOutChips(1, [1215, 1335, 1455, 1545], 62, 381, 70);
+      showTimes(1);
 
       expect(chipLabels(1)).toHaveLength(4);
       expect(chipLabels(1)[0]).toBe('No timer');
@@ -127,6 +136,7 @@ describe('RoutineEditor', () => {
       await renderEditor({ initialRoutine: await existing(database) }, { database });
       tapToEdit(1);
       layOutChips(1, [30, 60, 120, 300]);
+      showTimes(1);
       fireEvent.press(screen.getByTestId('step-more-1'));
       const activate = (id: string) =>
         fireEvent(screen.getByTestId(id), 'accessibilityAction', { nativeEvent: { actionName: 'activate' } });
@@ -143,6 +153,7 @@ describe('RoutineEditor', () => {
       await renderEditor({ initialRoutine: await existing(database) }, { database });
       tapToEdit(1);
       layOutChips(1, [30, 60, 120, 300]);
+      showTimes(1);
       fireEvent.press(screen.getByTestId('step-more-1'));
       layOutPanelChips([30, 60, 120, 300]);
       const press = (id: string) => {
@@ -157,16 +168,20 @@ describe('RoutineEditor', () => {
       expect(screen.getByTestId('timer-readout')).toHaveTextContent('1 min 45s');
       expect(screen.getByText('+5s')).toBeOnTheScreen();
 
-      fireEvent.press(screen.getByTestId('timer-none'));
+      fireEvent.press(screen.getByTestId('panel-chip-none'));
       expect(screen.getByTestId('timer-readout')).toHaveTextContent('Off');
       fireEvent.press(screen.getByTestId('panel-chip-120'));
       expect(screen.getByTestId('timer-readout')).toHaveTextContent('2 min');
 
       fireEvent.press(screen.getByTestId('timer-done'));
       expect(screen.queryByTestId('timer-panel')).toBeNull();
-      // Back to typing, with the step's times showing its new one. They're the
-      // same four times, so the phone doesn't lay their chips out again.
+      // Back to typing, with the switch showing the new time and neither half
+      // chosen (Round 30A); its times show the new one. They're the same four
+      // times, so the phone doesn't lay their chips out again.
       expect(screen.getByTestId('step-text-1')).toBeOnTheScreen();
+      expect(screen.queryByTestId('step-chips-1')).toBeNull();
+      expect(screen.getByTestId('step-switch-1-timer')).toHaveTextContent('2 min');
+      showTimes(1);
       expect(within(screen.getByTestId('step-chips-1')).getByRole('radio', { name: '2 minutes' })).toBeChecked();
       expect(screen.getByTestId('recent-times')).toHaveTextContent('120');
     });
@@ -176,6 +191,7 @@ describe('RoutineEditor', () => {
       await renderEditor({ initialRoutine: await existing(database) }, { database });
       tapToEdit(0);
       layOutChips(0, [30, 60, 120, 300]);
+      showTimes(0);
       fireEvent.press(screen.getByTestId('step-more-0'));
       layOutPanelChips([30, 60, 120, 300]);
       const press = (id: string) => {
@@ -199,6 +215,7 @@ describe('RoutineEditor', () => {
       await renderEditor({ initialRoutine: await existing(database) }, { database });
       tapToEdit(0);
       layOutChips(0, [30, 60, 120, 300]);
+      showTimes(0);
       fireEvent.press(screen.getByTestId('step-more-0'));
 
       // 30s moves by 15s.

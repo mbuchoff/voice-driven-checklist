@@ -34,6 +34,8 @@ export type StepRowProps = {
   localId: string;
   text: string;
   timerSeconds: number | null;
+  /** The step's target reps, if any (0 included). */
+  targetReps: number | null;
   open: boolean;
   first: boolean;
   /** The step being dragged: its slot stands in for it while it's held. */
@@ -53,20 +55,22 @@ export type StepRowProps = {
   onDelete: (height: number) => void;
   onMoveEarlier: () => void;
   onMoveLater: () => void;
-  /** The step's timer chips, folded open under its words while it's open. */
+  /** The open step's Timer | Reps switch and its chips, folded open under its words. */
   chips: ReactNode;
 };
 
 export function StepRow(props: StepRowProps) {
   const {
-    colors, index, number, localId, text, timerSeconds, open, first,
+    colors, index, number, localId, text, timerSeconds, targetReps, open, first,
     hidden, holdGesture, makesRoom,
   } = props;
+  // The badge shows the time, the reps, or both.
+  const hasBadge = !!timerSeconds || targetReps != null;
   const openProgress = useSharedValue(open ? 1 : 0);
   const [timeBadgeWidth, setTimeBadgeWidth] = useState(0);
   // The text box's width with the step closed, measured at rest.
   // The time's place, with the row's gap before it.
-  const timeRoom = timerSeconds ? timeBadgeWidth + ROW_GAP : 0;
+  const timeRoom = hasBadge ? timeBadgeWidth + ROW_GAP : 0;
   // The room an open step's words gain: the number's place, and the time's.
   const openedRoom = () => -OPEN_BOX_SHIFT + timeRoom;
   // The text box's width as last measured at rest, with the time's place
@@ -254,10 +258,11 @@ export function StepRow(props: StepRowProps) {
               </View>
             </View>
           </GestureDetector>
-          {timerSeconds ? (
+          {hasBadge ? (
             <TimeBadge
               colors={colors}
               seconds={timerSeconds}
+              reps={targetReps}
               open={open}
               stepNumber={number}
               index={index}

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type TextStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 import { Icon } from '@/src/components/Icon';
@@ -21,14 +21,16 @@ const TIME_BADGE = {
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
 /**
- * A timed step's time, which opens the step like its words. While the step
- * is open it shrinks away toward its right edge, as the number does toward
- * its left, and its place closes up (with the row's gap before it) to give
- * the words its room. Reports its width, which the open step's words gain.
+ * A step's time and target reps in one badge, a clock and a tally, which
+ * opens the step like its words. While the step is open it shrinks away
+ * toward its right edge, as the number does toward its left, and its place
+ * closes up (with the row's gap before it) to give the words its room.
+ * Reports its width, which the open step's words gain.
  */
 export function TimeBadge({
   colors,
   seconds,
+  reps,
   open,
   stepNumber,
   index,
@@ -37,7 +39,10 @@ export function TimeBadge({
   onWidth,
 }: {
   colors: EditorColors;
-  seconds: number;
+  /** The step's timer, if any. */
+  seconds: number | null;
+  /** The step's target reps, if any (0 included). */
+  reps: number | null;
   open: boolean;
   stepNumber: number;
   index: number;
@@ -76,12 +81,12 @@ export function TimeBadge({
         }}
         style={[TIME_BADGE, { position: 'absolute', opacity: 0 }]}
       >
-        <TimeLabel colors={colors} seconds={seconds} />
+        <TimeLabel colors={colors} seconds={seconds} reps={reps} />
       </View>
       <AnimatedPressable
         testID={`step-clock-${index}`}
         accessibilityRole="button"
-        accessibilityLabel={`Timer for step ${stepNumber}: ${formatTimerWords(seconds)}`}
+        accessibilityLabel={badgeLabel(stepNumber, seconds, reps)}
         accessibilityElementsHidden={open}
         importantForAccessibility={open ? 'no-hide-descendants' : 'yes'}
         pointerEvents={open ? 'none' : 'auto'}
@@ -89,19 +94,39 @@ export function TimeBadge({
         hitSlop={{ top: 7, bottom: 7 }}
         style={[TIME_BADGE, { flexShrink: 0, backgroundColor: colors.fill, transformOrigin: 'right center' }, badgeStyle]}
       >
-        <TimeLabel colors={colors} seconds={seconds} />
+        <TimeLabel colors={colors} seconds={seconds} reps={reps} />
       </AnimatedPressable>
     </Animated.View>
   );
 }
 
-function TimeLabel({ colors, seconds }: { colors: EditorColors; seconds: number }) {
+export const repsWords = (reps: number) => (reps === 1 ? '1 rep' : `${reps} reps`);
+
+function badgeLabel(stepNumber: number, seconds: number | null, reps: number | null): string {
+  if (reps == null) return `Timer for step ${stepNumber}: ${formatTimerWords(seconds ?? 0)}`;
+  if (!seconds) return `Reps for step ${stepNumber}: ${repsWords(reps)}`;
+  return `Timer and reps for step ${stepNumber}: ${formatTimerWords(seconds)}, ${repsWords(reps)}`;
+}
+
+/** The clock and time, then the tally and the reps (numbers only), each when the step has it. */
+function TimeLabel({ colors, seconds, reps }: { colors: EditorColors; seconds: number | null; reps: number | null }) {
+  const text: TextStyle = { color: colors.ink, fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] };
   return (
     <>
-      <Icon name="clock" color={colors.ink} size={15} strokeWidth={2.5} />
-      <Text numberOfLines={1} style={{ color: colors.ink, fontSize: 15, fontWeight: '800' }}>
-        {formatTimerLong(seconds)}
-      </Text>
+      {seconds ? (
+        <>
+          <Icon name="clock" color={colors.ink} size={15} strokeWidth={2.5} />
+          <Text numberOfLines={1} style={text}>{formatTimerLong(seconds)}</Text>
+        </>
+      ) : null}
+      {reps != null ? (
+        <>
+          <View style={{ marginLeft: seconds ? 6 : 0 }}>
+            <Icon name="tally" color={colors.ink} size={15} strokeWidth={2.4} />
+          </View>
+          <Text numberOfLines={1} style={text}>{reps}</Text>
+        </>
+      ) : null}
     </>
   );
 }

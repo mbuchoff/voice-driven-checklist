@@ -22,6 +22,7 @@ export type IconName =
   | 'settings'
   | 'sound'
   | 'sun'
+  | 'tally'
   | 'trash'
   | 'upload';
 
@@ -148,6 +149,9 @@ function pathFor(name: IconName, color: string): ReactNode {
           <Path d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12" />
         </>
       );
+    // Reps: four strokes and a slash, beside the timer's clock.
+    case 'tally':
+      return <Path d="M5 5v14M9.5 5v14M14 5v14M18.5 5v14M3 15.5 21 8.5" />;
     case 'sun':
       return (
         <>

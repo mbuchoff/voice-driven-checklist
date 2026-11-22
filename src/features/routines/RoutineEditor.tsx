@@ -39,6 +39,7 @@ import { StepRow } from './editor/StepRow';
 import { wordGlideMs } from './editor/StepWordGlide';
 import { KeyboardHolder, useStepFocus } from './editor/stepFocus';
 import { LIST_PAD_X } from './editor/stepRowMetrics';
+import { StepRepsChips, StepSwitch } from './editor/StepRepsControls';
 import { ChipSizesProvider, StepTimerChips } from './editor/TimerChips';
 import { TimerPanel } from './editor/TimerPanel';
 import { useRecentTimes } from './recentTimes';
@@ -62,15 +63,21 @@ import {
   needsSave,
   openStep,
   openTimerPanel,
+  pickOpenSide,
+  pickPanelReps,
   pickPanelTime,
   pressEnter,
+  pressPanelReps,
   pressPanelStepper,
   realSteps,
   routineInput,
   setColor,
+  setStepReps,
   setStepText,
   setStepTimer,
   setTitle,
+  switchPanelSide,
+  type StepSide,
   timedTotal,
   undoDeleteStep,
   type EditorRow,
@@ -282,10 +289,10 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
     if (seconds) remember(seconds);
   };
 
-  // The timer panel's rules are the model's; the panel puts typing aside
-  // while it's up.
-  const openPanel = (id: string) => {
-    update((state) => openTimerPanel(state, id, recent));
+  // The panel's rules are the model's; it opens on the side its ⋯ was on,
+  // and puts typing aside while it's up.
+  const openPanel = (id: string, side: StepSide) => {
+    update((state) => openTimerPanel(state, id, recent, side));
     focus.putTypingAside();
   };
 
@@ -533,7 +540,11 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
                 // The open step's times fold open with it (and away while the
                 // timer panel shows); every time's chip is measured ahead, so
                 // they're ready the moment it opens.
-                const chipsOpen = isOpen && !panel;
+                // Round 30A: the open step shows its Timer | Reps switch; each
+                // half's chips fold open under it when tapped.
+                const switchOpen = isOpen && !panel;
+                const chipsOpen = switchOpen && model.openSide === 'timer';
+                const repsOpen = switchOpen && model.openSide === 'reps';
                 const stepRow = (
                   <StepRow
                     key={row.localId}
@@ -543,6 +554,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
                     localId={row.localId}
                     text={row.text}
                     timerSeconds={row.timerSeconds}
+                    targetReps={row.targetReps}
                     open={isOpen}
                     first={rowIndex === 0 && !slot}
                     hidden={isActive}
@@ -558,16 +570,38 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
                     onMoveEarlier={() => reorder.moveItemByAction(index, -1)}
                     onMoveLater={() => reorder.moveItemByAction(index, 1)}
                     chips={
-                      <StepTimerChips
-                        colors={colors}
-                        index={index}
-                        open={chipsOpen}
-                        candidates={isOpen ? model.openCandidates : NO_CANDIDATES}
-                        selected={row.timerSeconds}
-                        stepNumber={numbers[row.localId]}
-                        onPick={(seconds) => pickChip(row.localId, seconds)}
-                        onMore={() => openPanel(row.localId)}
-                      />
+                      <>
+                        <StepSwitch
+                          colors={colors}
+                          index={index}
+                          shown={switchOpen}
+                          stepNumber={numbers[row.localId]}
+                          timerSeconds={row.timerSeconds}
+                          targetReps={row.targetReps}
+                          side={isOpen ? model.openSide : null}
+                          onPick={(side) => update((state) => pickOpenSide(state, side))}
+                        />
+                        <StepTimerChips
+                          colors={colors}
+                          index={index}
+                          open={chipsOpen}
+                          candidates={isOpen ? model.openCandidates : NO_CANDIDATES}
+                          selected={row.timerSeconds}
+                          stepNumber={numbers[row.localId]}
+                          onPick={(seconds) => pickChip(row.localId, seconds)}
+                          onMore={() => openPanel(row.localId, 'timer')}
+                        />
+                        <StepRepsChips
+                          colors={colors}
+                          index={index}
+                          shown={repsOpen}
+                          stepNumber={numbers[row.localId]}
+                          candidates={isOpen ? model.openRepsCandidates : NO_CANDIDATES}
+                          selected={row.targetReps}
+                          onPick={(reps) => update((state) => setStepReps(state, row.localId, reps))}
+                          onMore={() => openPanel(row.localId, 'reps')}
+                        />
+                      </>
                     }
                   />
                 );
@@ -610,12 +644,17 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
             colors={colors}
             stepNumber={numbers[panel.stepId]}
             stepText={panelStep.text}
+            side={panel.side}
             value={panelStep.timerSeconds}
             stepper={panel.stepper}
             quickPicks={panel.quickPicks}
+            targetReps={panelStep.targetReps}
+            repsPicks={panel.repsPicks}
+            onSide={(side) => update((state) => switchPanelSide(state, side))}
             onStep={(dir) => update((state) => pressPanelStepper(state, dir))}
             onPick={(seconds) => update((state) => pickPanelTime(state, seconds))}
-            onClear={() => update((state) => pickPanelTime(state, null))}
+            onStepReps={(dir, size) => update((state) => pressPanelReps(state, dir, size))}
+            onPickReps={(reps) => update((state) => pickPanelReps(state, reps))}
             onDone={closePanel}
           />
         ) : null}

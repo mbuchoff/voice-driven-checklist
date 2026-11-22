@@ -84,11 +84,16 @@ type ChipWidths = {
   /** The strip's "No timer". */
   noTimer: number;
   panel: Record<number, number>;
+  /** The panel's "No timer", which ends its quick picks. */
+  panelNoTimer: number;
 };
 
 type ChipSizes = { widths: ChipWidths; stripRoom: number };
 
-const ChipSizesContext = createContext<ChipSizes>({ widths: { strip: {}, noTimer: 0, panel: {} }, stripRoom: 0 });
+const ChipSizesContext = createContext<ChipSizes>({
+  widths: { strip: {}, noTimer: 0, panel: {}, panelNoTimer: 0 },
+  stripRoom: 0,
+});
 
 /**
  * Measures chips once for the whole editor: every time a chip could show
@@ -113,7 +118,7 @@ export function ChipSizesProvider({
   shownSets: readonly (readonly number[])[];
   children: ReactNode;
 }) {
-  const [widths, setWidths] = useState<ChipWidths>({ strip: {}, noTimer: 0, panel: {} });
+  const [widths, setWidths] = useState<ChipWidths>({ strip: {}, noTimer: 0, panel: {}, panelNoTimer: 0 });
   const times = [...TIMER_FILLERS, ...recent, ...stepTimers.flatMap((time) => (time ? [time] : [])), ...shownSets.flat()];
   const distinct = [...new Set(times)].sort((a, b) => a - b);
   const measure = (look: 'strip' | 'panel', time: number) => (event: LayoutChangeEvent) => {
@@ -150,6 +155,15 @@ export function ChipSizesProvider({
             <Chip colors={colors} look={PANEL_LOOK} seconds={time} checked={false} />
           </View>
         ))}
+        <View
+          testID="panel-chip-measure-none"
+          onLayout={(event) => {
+            const width = event.nativeEvent.layout.width;
+            setWidths((current) => (current.panelNoTimer === width ? current : { ...current, panelNoTimer: width }));
+          }}
+        >
+          <Chip colors={colors} look={PANEL_LOOK} seconds={null} checked={false} />
+        </View>
       </View>
     </View>
   );
@@ -287,7 +301,10 @@ export function StepTimerChips({
   );
 }
 
-/** The timer panel's quick picks: the same candidates, bigger, no ⋯. */
+/**
+ * The panel's quick picks: the same candidates, bigger, no ⋯, ending in
+ * "No timer" (Round 30A2), which the times make room for.
+ */
 export function PanelQuickPicks({
   colors,
   candidates,
@@ -297,11 +314,17 @@ export function PanelQuickPicks({
   colors: EditorColors;
   candidates: readonly number[];
   selected: number | null;
-  onPick: (seconds: number) => void;
+  /** A time, or null for "No timer". */
+  onPick: (seconds: number | null) => void;
 }) {
-  const widths = useContext(ChipSizesContext).widths.panel;
+  const { panel: widths, panelNoTimer } = useContext(ChipSizesContext).widths;
   const [room, setRoom] = useState(0);
-  const times = useMemo(() => fittedChips(candidates, widths, room, PANEL_LOOK, 0), [candidates, room, widths]);
+  const times = useMemo(
+    () => (panelNoTimer > 0
+      ? fittedChips(candidates, widths, room - panelNoTimer - PANEL_LOOK.gap, PANEL_LOOK, 0)
+      : null),
+    [candidates, panelNoTimer, room, widths],
+  );
   return (
     <View testID="panel-chips-room" onLayout={(event) => setRoom(event.nativeEvent.layout.width)}>
       <View
@@ -328,6 +351,16 @@ export function PanelQuickPicks({
             onPress={() => onPick(time)}
           />
         ))}
+        {times ? (
+          <Chip
+            testID="panel-chip-none"
+            colors={colors}
+            look={PANEL_LOOK}
+            seconds={null}
+            checked={!selected}
+            onPress={() => onPick(null)}
+          />
+        ) : null}
       </View>
     </View>
   );

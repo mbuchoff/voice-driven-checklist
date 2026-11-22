@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
 import { moveItem } from './reorder';
+import { pressRepsStepper, repsCandidates } from './reps';
 import type { RoutineColorKey } from './routineColors';
 import { chipCandidates, initialStepper, pressStepper, type StepperState } from './timers';
 import type { Routine, RoutineInput } from './types';
@@ -9,9 +10,18 @@ export type EditorStep = {
   localId: string;
   text: string;
   timerSeconds: number | null;
+  targetReps: number | null;
+  /**
+   * The lowest target reps the editor offers: 0 for a step saved with 0 (a
+   * finished run left it) when the editor opened, otherwise 1.
+   */
+  lowestReps: 0 | 1;
   /** Added in this visit and never left with words yet. */
   fresh: boolean;
 };
+
+/** The two halves of an open step's Timer | Reps switch, and of the panel's. */
+export type StepSide = 'timer' | 'reps';
 
 /** A swiped-away step's place, showing "Step deleted · UNDO". */
 export type DeletedStepRow = {
@@ -38,17 +48,25 @@ export type EditorState = {
    * the finger; none while no step is open.
    */
   openCandidates: number[];
-  /** The timer panel, open over the open step. */
+  /** The open step's switch half whose chips show; neither when it opens. */
+  openSide: StepSide | null;
+  /** The open step's rep chips, fixed while it's open. */
+  openRepsCandidates: number[];
+  /** The panel (timer and reps), open over the open step. */
   panel: TimerPanelSession | null;
 };
 
 export type TimerPanelSession = {
   stepId: string;
+  /** The side the panel shows. */
+  side: StepSide;
   /** The step's time when the panel opened. */
   openedValue: number | null;
   stepper: StepperState;
   /** Fixed while the panel is open. */
   quickPicks: number[];
+  /** The reps side's quick picks, fixed while the panel is open. */
+  repsPicks: number[];
 };
 
 /** A new routine starts with its color; an existing one with what's saved. */
@@ -65,11 +83,15 @@ export function createEditorState(start: EditorStart): EditorState {
       localId: uuidv4(),
       text: step.text,
       timerSeconds: step.timerSeconds,
+      targetReps: step.targetReps,
+      lowestReps: step.targetReps === 0 ? 0 : 1,
       fresh: false,
     })),
     openId: null,
     openedText: '',
     openCandidates: [],
+    openSide: null,
+    openRepsCandidates: [],
     panel: null,
   };
 }
@@ -99,9 +121,17 @@ function removeRow(state: EditorState, id: string): EditorState {
   return { ...state, rows: state.rows.filter((row) => row.localId !== id) };
 }
 
-/** No step open: no words to give back, no times, no timer panel. */
+/** No step open: no words to give back, no times or reps, no panel. */
 function withNoStepOpen(state: EditorState): EditorState {
-  return { ...state, openId: null, openedText: '', openCandidates: [], panel: null };
+  return {
+    ...state,
+    openId: null,
+    openedText: '',
+    openCandidates: [],
+    openSide: null,
+    openRepsCandidates: [],
+    panel: null,
+  };
 }
 
 /**
@@ -133,7 +163,14 @@ export function openStep(state: EditorState, id: string, recent: readonly number
   const left = leaveOpenStep(state);
   const step = findStep(left, id);
   if (!step) return left;
-  return { ...left, openId: id, openedText: step.text, openCandidates: chipCandidates(step.timerSeconds, recent) };
+  return {
+    ...left,
+    openId: id,
+    openedText: step.text,
+    openCandidates: chipCandidates(step.timerSeconds, recent),
+    openSide: null,
+    openRepsCandidates: repsCandidates(step.targetReps),
+  };
 }
 
 /** Appends a blank step at the end and opens it. */
@@ -141,17 +178,33 @@ export function addStep(state: EditorState, newId: string, recent: readonly numb
   const left = leaveOpenStep(state);
   return {
     ...left,
-    rows: [...left.rows, { kind: 'step', localId: newId, text: '', timerSeconds: null, fresh: true }],
+    rows: [
+      ...left.rows,
+      { kind: 'step', localId: newId, text: '', timerSeconds: null, targetReps: null, lowestReps: 1, fresh: true },
+    ],
     openId: newId,
     openedText: '',
     openCandidates: chipCandidates(null, recent),
+    openSide: null,
+    openRepsCandidates: repsCandidates(null),
   };
 }
 
-/** The open step's times again, its own time among them (back from the timer panel). */
+/** The open step's times and rep chips again, its own among them (back from the panel). */
 export function refreshOpenCandidates(state: EditorState, recent: readonly number[]): EditorState {
   const step = state.openId ? findStep(state, state.openId) : undefined;
-  return step ? { ...state, openCandidates: chipCandidates(step.timerSeconds, recent) } : state;
+  return step
+    ? {
+      ...state,
+      openCandidates: chipCandidates(step.timerSeconds, recent),
+      openRepsCandidates: repsCandidates(step.targetReps),
+    }
+    : state;
+}
+
+/** Tapping a half of the open step's switch shows its chips; tapping it again hides them. */
+export function pickOpenSide(state: EditorState, side: StepSide): EditorState {
+  return { ...state, openSide: state.openSide === side ? null : side };
 }
 
 /**
@@ -170,6 +223,10 @@ export function setStepText(state: EditorState, id: string, text: string): Edito
 
 export function setStepTimer(state: EditorState, id: string, timerSeconds: number | null): EditorState {
   return updateStep(state, id, () => ({ timerSeconds }));
+}
+
+export function setStepReps(state: EditorState, id: string, targetReps: number | null): EditorState {
+  return updateStep(state, id, () => ({ targetReps }));
 }
 
 /** The name wraps on the card, but stays one line: pasted line breaks become spaces. */
@@ -259,7 +316,7 @@ export function routineInput(state: EditorState): RoutineInput {
     colorKey: state.colorKey,
     steps: realSteps(state)
       .filter(hasWords)
-      .map((step) => ({ text: step.text.trim(), timerSeconds: step.timerSeconds })),
+      .map((step) => ({ text: step.text.trim(), timerSeconds: step.timerSeconds, targetReps: step.targetReps })),
   };
 }
 
@@ -295,19 +352,48 @@ export function displayTitle(state: EditorState, savedTitle?: string): string {
   return state.title.trim() || savedTitle || 'Untitled routine';
 }
 
-/** The timer panel opens on step `id`, with a fresh stepper and its quick picks. */
-export function openTimerPanel(state: EditorState, id: string, recent: readonly number[]): EditorState {
+/**
+ * The panel opens on step `id`, on the side it was opened from, with a fresh
+ * stepper and both sides' quick picks.
+ */
+export function openTimerPanel(
+  state: EditorState,
+  id: string,
+  recent: readonly number[],
+  side: StepSide = 'timer',
+): EditorState {
   const step = findStep(state, id);
   if (!step) return state;
   return {
     ...state,
     panel: {
       stepId: id,
+      side,
       openedValue: step.timerSeconds,
       stepper: initialStepper(step.timerSeconds),
       quickPicks: chipCandidates(step.timerSeconds, recent),
+      repsPicks: repsCandidates(step.targetReps),
     },
   };
+}
+
+/** The panel's switch shows the other side. */
+export function switchPanelSide(state: EditorState, side: StepSide): EditorState {
+  return state.panel ? { ...state, panel: { ...state.panel, side } } : state;
+}
+
+/** One press of the reps − or +, by 1, or by 5 while held long (see pressRepsStepper). */
+export function pressPanelReps(state: EditorState, dir: -1 | 1, size: 1 | 5 = 1): EditorState {
+  const panel = state.panel;
+  const step = panel ? findStep(state, panel.stepId) : undefined;
+  if (!panel || !step) return state;
+  return setStepReps(state, panel.stepId, pressRepsStepper(step.targetReps, dir, step.lowestReps, size));
+}
+
+/** A reps quick pick, or "No reps" (null). */
+export function pickPanelReps(state: EditorState, reps: number | null): EditorState {
+  const panel = state.panel;
+  return panel ? setStepReps(state, panel.stepId, reps) : state;
 }
 
 /** One press of the panel's − or +. */
@@ -342,7 +428,7 @@ export function closeTimerPanel(
   if (!panel) return { state, used: null };
   const value = findStep(state, panel.stepId)?.timerSeconds ?? null;
   return {
-    state: refreshOpenCandidates({ ...state, panel: null }, recent),
+    state: refreshOpenCandidates({ ...state, panel: null, openSide: null }, recent),
     used: value && value !== panel.openedValue ? value : null,
   };
 }
