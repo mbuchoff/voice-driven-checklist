@@ -297,7 +297,7 @@ export const StepCarry = memo(function StepCarry({
   value,
   target,
   confirmed,
-  unitLeft,
+  stage,
   colors,
   state,
   onChange,
@@ -312,23 +312,24 @@ export const StepCarry = memo(function StepCarry({
   confirmed: boolean;
   /** It's waiting in the corner: TalkBack and touches reach it. */
   active: boolean;
-  /** Told where its label's step name and "reps" sit on screen, so they can fly there. */
+  /** Told where its label's step name and "reps" sit (stage coordinates), so they can fly there. */
   onLabel: (step: number, label: CardLabel) => void;
-  unitLeft: number;
+  /** The stage's top left on screen: the card sits in the screen's corner, outside the stage, but measures itself in the stage's coordinates. */
+  stage: { left: number; top: number };
   colors: RunColors;
   state: MoveState;
   onChange: (step: number, n: number) => void;
   onConfirm: (step: number) => void;
 }) {
   const em = 16;
-  // Where the card's dial line sits on screen at rest (measured), and its width.
+  // Where the card's dial line sits at rest (stage coordinates), and its width. The card is measured on screen.
   const corner = useSharedValue({ cx: 0, cy: 0, width: 1 });
   const [card, setCard] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const [line, setLine] = useState<{ cx: number; cy: number; width: number } | null>(null);
   useEffect(() => {
     if (!card || !line) return;
-    corner.value = { cx: card.x + line.cx, cy: card.y + line.cy, width: line.width };
-  }, [card, corner, line]);
+    corner.value = { cx: card.x - stage.left + line.cx, cy: card.y - stage.top + line.cy, width: line.width };
+  }, [card, corner, line, stage]);
   // Where the label's step name and "reps" sit (measured), for the words flying in.
   const labelParts = useRef<{ row?: LayoutRectangle; name?: LayoutRectangle; reps?: LayoutRectangle }>({});
   const [label, setLabel] = useState<{ row: LayoutRectangle; name: LayoutRectangle; reps: LayoutRectangle } | null>(null);
@@ -340,13 +341,13 @@ export const StepCarry = memo(function StepCarry({
   useEffect(() => {
     if (!card || !label) return;
     const at = (piece: LayoutRectangle): LabelPlace => ({
-      left: card.x + label.row.x + piece.x,
-      cy: card.y + label.row.y + piece.y + piece.height / 2,
+      left: card.x - stage.left + label.row.x + piece.x,
+      cy: card.y - stage.top + label.row.y + piece.y + piece.height / 2,
       width: piece.width,
       height: LABEL_SIZE_STRONG * em,
     });
     onLabel(stepIndex, { name: at(label.name), reps: at(label.reps) });
-  }, [card, label, onLabel, stepIndex]);
+  }, [card, label, onLabel, stage, stepIndex]);
   // Confirmed in the card: it shrinks away.
   const out = useSharedValue(0);
   useEffect(() => {
@@ -355,7 +356,7 @@ export const StepCarry = memo(function StepCarry({
   // Where the card is: worked out once a frame for all its styles.
   const measured = !!card && !!line;
   const place = useDerivedValue(() =>
-    measured ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null,
+    measured ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value) : null,
   );
   const cardStyle = useAnimatedStyle(() => {
     const pose = place.value;

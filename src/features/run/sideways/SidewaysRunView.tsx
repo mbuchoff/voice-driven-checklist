@@ -14,6 +14,7 @@ import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
 import { StepCarry, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure } from './runScene';
+import { screenFrame } from './runLayout';
 import { SideButtons, useButtonMotion } from './SideButtons';
 import { RunTime } from './RunTime';
 import { StepLine, StepWords } from './RunWords';
@@ -81,9 +82,12 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const window = useWindowDimensions();
   // Away from a camera cutout on either side (none outside a safe-area provider).
   const insets = useContext(SafeAreaInsetsContext) ?? { left: 0, right: 0, top: 0, bottom: 0 };
-  const stageLeft = insets.left;
   const width = window.width - insets.left - insets.right;
   const height = window.height;
+  // The screen's areas (inside the insets), and the stage's top left on
+  // screen: every step's layout and motion is in the stage's coordinates.
+  const frame = useMemo(() => screenFrame(width, height), [height, width]);
+  const stage = useMemo(() => ({ left: insets.left + frame.unit.left, top: frame.unit.top }), [frame, insets.left]);
   const clock = useRunClock();
   const [widths, setWidths] = useState<Record<string, number> | null>(null);
   const [repsEm, setRepsEm] = useState<number | null>(null);
@@ -104,9 +108,9 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   /** The step the screen shows: moved at the press, before React catches up. */
   const shownIndex = useRef(index);
   const stepMotion = useStepMotion({ scenes, steps, index, confirmed: props.confirmed });
-  const time = useTimeMotion({ colors, clock, countdown, paused, timed, scenes, stageLeft, shownIndex, lift: stepMotion.lift });
+  const time = useTimeMotion({ colors, clock, countdown, paused, timed, scenes, stage, shownIndex, lift: stepMotion.lift });
   const buttons = useButtonMotion(timed);
-  const buttonsRect = useMemo(() => ({ ...scene.buttons, left: stageLeft + scene.buttons.left }), [scene.buttons, stageLeft]);
+  const buttonsRect = useMemo(() => ({ ...frame.buttons, left: insets.left + frame.buttons.left }), [frame.buttons, insets.left]);
 
   // ---- Where each corner card's label sits (measured by the card), for the
   // step name and "reps" that fly into it.
@@ -116,16 +120,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const onCardLabel = useCallback((k: number, label: CardLabel) => {
     setCardLabels((was) => (sameLabel(was[k], label) ? was : { ...was, [k]: label }));
   }, []);
-  const stageLeft0 = stageLeft + scene.unit.left;
-  const stageTop0 = scene.unit.top;
-  // Each card's "reps" in stage coordinates (the same object until it moves, so the reps aren't re-rendered).
-  const cardRepsByStep = useMemo(() => {
-    const out: Record<number, LabelPlace> = {};
-    for (const [k, label] of Object.entries(cardLabels)) {
-      out[Number(k)] = { ...label.reps, left: label.reps.left - stageLeft0, cy: label.reps.cy - stageTop0 };
-    }
-    return out;
-  }, [cardLabels, stageLeft0, stageTop0]);
 
   // ---- Starting a move: each motion plans its part on the JS thread, and one
   // UI-thread task starts them all at once (a JS-thread read of a shared
@@ -136,10 +130,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     const from = shownIndex.current;
     shownIndex.current = to;
     const toScene = scenesRef.current[to];
-    // Carried reps take the step's name with them, into the card's label (in stage coordinates).
-    const label = carries ? cardLabelsRef.current[from] : undefined;
-    const card = label ? { ...label.name, left: label.name.left - stageLeft - toScene.unit.left, cy: label.name.cy - toScene.unit.top } : null;
-    const stepPlan = stepMotion.prepare(from, to, carries, card);
+    // Carried reps take the step's name with them, into the card's label.
+    const stepPlan = stepMotion.prepare(from, to, carries, carries ? (cardLabelsRef.current[from]?.name ?? null) : null);
     const timePlan = time.prepare(steps[from], steps[to], toScene);
     const buttonPlan = buttons.prepare(timePlan.isTimed);
     const { start: startStep } = stepMotion;
@@ -169,8 +161,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // first measurement, and one taken in the fallback font cuts it off later.
   if (!fontsReady) return <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways" />;
 
-  const unit = scene.unit;
-  const left = stageLeft + unit.left;
+  const stageBox = { position: 'absolute', left: stage.left, top: stage.top, width: frame.unit.width, height: frame.unit.height } as const;
   const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
 
   return (
@@ -185,7 +176,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         pointerEvents="none"
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
-        style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}
+        style={stageBox}
       >
         {steps.map((s, k) => (
           <StepLine key={k} step={k} text={s.text} blur={lineIn(scene, k)?.blur ?? 0} state={stepMotion.state} color={colors.text} />
@@ -199,7 +190,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         pointerEvents="none"
         importantForAccessibility="no-hide-descendants"
         accessibilityElementsHidden
-        style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}
+        style={stageBox}
       >
         {steps.map((s, k) =>
           wordSets[k] ? (
@@ -222,7 +213,13 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         testID={`run-step-${index}`}
         accessible
         accessibilityLabel={step.text}
-        style={{ position: 'absolute', left: left + scene.stepBox.left, top: scene.stepBox.top - LIFT * (stepMotion.waitingForReps ? 1 : 0), width: scene.stepBox.width, height: scene.stepBox.height }}
+        style={{
+          position: 'absolute',
+          left: stage.left + scene.stepBox.left,
+          top: stage.top + scene.stepBox.top - LIFT * (stepMotion.waitingForReps ? 1 : 0),
+          width: scene.stepBox.width,
+          height: scene.stepBox.height,
+        }}
       />
       {scene.time && countdown ? (
         <View
@@ -233,8 +230,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           accessibilityLabel={props.talkBack ? `${formatTimerWords(countdown.remainingSeconds)} left` : 'Time left'}
           style={{
             position: 'absolute',
-            left: left + scene.time.cx - 120,
-            top: scene.time.cy - 60,
+            left: stage.left + scene.time.cx - 120,
+            top: stage.top + scene.time.cy - 60,
             width: 240,
             height: 120,
           }}
@@ -242,7 +239,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       ) : null}
 
       {/* Every step's reps and corner card stay mounted, so a step change creates no view (it would hold up React's update, and with it the motion). */}
-      <View pointerEvents="box-none" style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}>
+      <View pointerEvents="box-none" style={stageBox}>
         {steps.map((s, k) =>
           s.targetReps != null ? (
             <StepReps
@@ -252,7 +249,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
               value={props.reps[k] ?? s.targetReps}
               target={s.targetReps}
               confirmed={!!props.confirmed[k]}
-              unitWidth={unit.width}
+              unitWidth={frame.unit.width}
               colors={colors}
               state={stepMotion.state}
               onChange={onSetReps}
@@ -260,7 +257,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
               onReopen={onReopen}
               onEmHeight={onRepsEm}
               active={k === index}
-              cardReps={cardRepsByStep[k] ?? null}
+              cardReps={cardLabels[k]?.reps ?? null}
             />
           ) : null,
         )}
@@ -274,7 +271,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             value={props.reps[k] ?? s.targetReps}
             target={s.targetReps}
             confirmed={!!props.confirmed[k]}
-            unitLeft={left}
+            stage={stage}
             colors={colors}
             state={stepMotion.state}
             onChange={onSetReps}
@@ -301,10 +298,10 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         testID="run-header"
         style={{
           position: 'absolute',
-          left: stageLeft + scene.top.left,
-          top: scene.top.top,
-          width: scene.top.width,
-          height: scene.top.height,
+          left: insets.left + frame.top.left,
+          top: frame.top.top,
+          width: frame.top.width,
+          height: frame.top.height,
           flexDirection: 'row',
           alignItems: 'center',
           gap: 14,

@@ -342,9 +342,10 @@ export function repsCarried(move: Move, t: number, step: number): number | null 
 export type CarryPose = { cx: number; cy: number; scale: number; opacity: number; chrome: number; label: number };
 
 /**
- * Where step `step`'s corner card is. It flies from the step's dial (the
- * reps' line centre, `dialFrom`) to the corner (`corner`), its background and
- * label fading in, and fades away when the run moves on again.
+ * Where step `step`'s corner card is (stage coordinates, like the scenes).
+ * It flies from the step's dial (its reps' line centre) to the corner
+ * (`corner`), its background and label fading in, and fades away when the
+ * run moves on again.
  */
 export function carryPose(
   scenes: readonly Scene[],
@@ -352,7 +353,6 @@ export function carryPose(
   t: number,
   step: number,
   corner: { cx: number; cy: number; width: number },
-  unitLeft: number,
 ): CarryPose | null {
   'worklet';
   const rest: CarryPose = { cx: corner.cx, cy: corner.cy, scale: 1, opacity: 1, chrome: 1, label: 1 };
@@ -362,7 +362,7 @@ export function carryPose(
     const place = scenes[step]?.reps;
     if (!place) return rest;
     // The dial and ✓ line, at the step's reps size.
-    const from = { cx: unitLeft + place.cx, cy: place.top + (DIAL_LINE_HEIGHT / 2) * place.fontSize, width: DIAL_LINE_WIDTH * place.fontSize };
+    const from = { cx: place.cx, cy: place.top + (DIAL_LINE_HEIGHT / 2) * place.fontSize, width: DIAL_LINE_WIDTH * place.fontSize };
     const e = GLIDE(Math.max(0, t));
     const k = from.width / corner.width;
     return {

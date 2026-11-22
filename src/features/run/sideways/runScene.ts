@@ -11,7 +11,6 @@ import {
   STEP_LINE_HEIGHT,
   STEP_SPACE,
   stepTextSize,
-  type Rect,
 } from './runLayout';
 import { measureKey, type TextStyleKey } from './TextMeasurer';
 import { TIME_FONT_SIZE, TIME_LINE_HEIGHT, timeBoxWidth } from './timeMetrics';
@@ -63,11 +62,9 @@ export type GhostLine = {
   words: WordRect[];
 };
 
+/** One step's layout, in stage coordinates (the area left of the side buttons; screenFrame's `unit`). */
 export type Scene = {
   stepIndex: number;
-  unit: Rect;
-  buttons: Rect;
-  top: Rect;
   fontSize: number;
   /** The step's words, and its block's visible box. */
   words: WordRect[];
@@ -212,9 +209,6 @@ export function computeScene({ width, height, steps, stepIndex, widths, repsEmHe
 
   return {
     stepIndex,
-    unit,
-    buttons: frame.buttons,
-    top: frame.top,
     fontSize,
     words,
     stepBox,

@@ -49,7 +49,7 @@ export function useTimeMotion({
   paused,
   timed,
   scenes,
-  stageLeft,
+  stage,
   shownIndex,
   lift,
 }: {
@@ -60,7 +60,8 @@ export function useTimeMotion({
   timed: boolean;
   scenes: Scene[];
   /** Where the stage starts on screen (away from a camera cutout). */
-  stageLeft: number;
+  /** The stage's top left on screen (the scenes are in its coordinates; the time is drawn on a full-screen canvas). */
+  stage: { left: number; top: number };
   /** The step the screen shows (moved at the press, before React catches up). */
   shownIndex: MutableRefObject<number>;
   lift: SharedValue<number>;
@@ -155,16 +156,17 @@ export function useTimeMotion({
     const scene = scenes[shownIndex.current];
     const time = scene?.time;
     if (!time) return;
-    const x = stageLeft + time.cx + scene.unit.left;
+    const x = stage.left + time.cx;
+    const y = stage.top + time.cy;
     scheduleOnUI(() => {
       'worklet';
       frameX.value = x;
-      frameY.value = time.cy;
+      frameY.value = y;
       frameSize.value = time.fontSize;
       frameScale.value = time.scale;
       if (!shown.value && timedSV.value) shown.value = true;
     });
-  }, [frameScale, frameSize, frameX, frameY, scenes, shown, shownIndex, stageLeft, timedSV]);
+  }, [frameScale, frameSize, frameX, frameY, scenes, shown, shownIndex, stage, timedSV]);
 
   /** The time as drawn, and until when (Date.now()) its digits flip; ticks don't touch the arc meanwhile. */
   const shownText = useRef(countdown ? formatClock(countdown.remainingSeconds) : '');
@@ -186,7 +188,7 @@ export function useTimeMotion({
       was,
       full,
       flip: mode === 'flip' ? { slots: digitFlipPlan(was, full, FLIP_MS) } : null,
-      place: time && toScene ? { x: stageLeft + toScene.unit.left + time.cx, cy: time.cy, fontSize: time.fontSize, scale: time.scale } : null,
+      place: time ? { x: stage.left + time.cx, cy: stage.top + time.cy, fontSize: time.fontSize, scale: time.scale } : null,
       remainingMs: (to.timerSeconds ?? 0) * 1000,
     };
   };
