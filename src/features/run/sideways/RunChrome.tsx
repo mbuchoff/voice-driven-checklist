@@ -11,7 +11,6 @@ import { RunIcon } from './RunIcons';
 import { alarmOpacity, ALARM_RED } from './runningOut';
 import { pingPong, type RunClock } from './useRunClock';
 
-
 export type MicState = 'speaking' | 'listening' | 'off';
 
 /** One of the mic's sound bars, rising and falling at its own pace. */

@@ -137,7 +137,7 @@ describe('RunScreen reps', () => {
       fireEvent.press(screen.getByTestId('completion-confirm-1'));
       await flush();
 
-      expect(screen.getByTestId('completion-confirmed-0')).toHaveProp('accessibilityLabel', 'Squats, 15 of 15, confirmed');
+      expect(screen.getByTestId('completion-confirmed-0')).toHaveProp('accessibilityLabel', 'Squats, 15 of 15 reps, confirmed');
       expect(screen.getByTestId('completion-return')).toBeEnabled();
       fireEvent.press(screen.getByTestId('completion-return'));
       await flush();

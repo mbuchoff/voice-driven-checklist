@@ -2,7 +2,8 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { RUN_COLORS } from './runColors';
 import { StepReps } from './RunReps';
-import { REPS_BASE, restingMove, type MoveState } from './stepMoves';
+import { REPS_BASE } from './repsLine';
+import { restingMove, type MoveState } from './stepMoves';
 
 const state = {
   scenes: { value: [] },

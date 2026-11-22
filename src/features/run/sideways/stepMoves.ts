@@ -2,7 +2,7 @@ import type { SharedValue } from 'react-native-reanimated';
 
 import { clamp01, lerp } from './motionMath';
 import { GLIDE } from './bezier';
-import { DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH } from './repsLine';
+import { DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH, REPS_BASE } from './repsLine';
 import type { GhostLine, Scene, WordRect } from './runScene';
 
 /**
@@ -280,8 +280,6 @@ export function planMove(
   };
 }
 
-/** The reps' resting font size, which their layout is built at (they scale from it). */
-export const REPS_BASE = 20;
 
 /** The current step's reps as drawn: top centre, scale from REPS_BASE, and opacity. */
 export type RepsPose = { cx: number; top: number; scale: number; opacity: number };

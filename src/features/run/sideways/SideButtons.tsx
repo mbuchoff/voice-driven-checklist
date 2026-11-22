@@ -56,7 +56,8 @@ export function buttonSpans(height: number, grow: number, pauseRoom: number): Bu
  */
 type ButtonLook = { fill: string; edge: string; shown: SharedValue<number> | DerivedValue<number> | null };
 
-type PieceStyles = { top: ViewStyle; bottom: ViewStyle; middle: ViewStyle };
+/** A button's top cap, stretched middle and bottom cap, each moved by its own animated style. */
+type PieceStyles = Record<'top' | 'middle' | 'bottom', ReturnType<typeof useAnimatedStyle<ViewStyle>>>;
 
 function LookLayer({ look, pieces }: { look: ButtonLook; pieces: PieceStyles }) {
   const { shown } = look;
@@ -124,7 +125,7 @@ function SideButtonLook({
     const fit = Math.min(1, s.height / ICON_BOX);
     return { transform: [{ translateY: s.top + s.height / 2 - ICON_BOX / 2 }, { scale: fit * (pressed.value ? 0.97 : 1) }] };
   });
-  const pieces = { top, bottom, middle } as PieceStyles;
+  const pieces: PieceStyles = { top, bottom, middle };
   return (
     <Animated.View pointerEvents="none" needsOffscreenAlphaCompositing style={[StyleSheet.absoluteFill, group]}>
       {looks.map((look, i) => (
@@ -169,12 +170,7 @@ function SideButtonTarget({
   );
 }
 
-/**
- * Next, Pause and Previous, in a column on the right. While a timer runs,
- * Next is an ordinary button the size of the others; otherwise it's orange
- * and bigger. Pause shrinks away on a step without a timer, and Previous
- * dims when it can do nothing.
- */
+/** The shared values that move Next and Pause between a step with a timer and one without. */
 export type ButtonMotion = {
   /** Next's share of the column (1 while a timer runs, 2.2 otherwise) and its calm look. */
   grow: SharedValue<number>;
@@ -226,6 +222,12 @@ export function useButtonMotion(timed: boolean) {
   return { motion, prepare, start };
 }
 
+/**
+ * Next, Pause and Previous, in a column on the right. While a timer runs,
+ * Next is an ordinary button the size of the others; otherwise it's orange
+ * and bigger. Pause shrinks away on a step without a timer, and Previous
+ * dims when it can do nothing.
+ */
 export const SideButtons = memo(function SideButtons({
   rect,
   colors,

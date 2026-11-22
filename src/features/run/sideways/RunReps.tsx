@@ -5,13 +5,13 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { repsWord } from '@/src/features/routines/reps';
 
-import { DialLine, LABEL_SIZE_STRONG, RepsLabel } from './RepsDial';
+import { confirmedRepsLabel, DialLine, LABEL_SIZE_STRONG, RepsLabel } from './RepsDial';
 import { useCornerFlight, useConfirmFlight, type CountParts } from './repsFlights';
-import { CARD_DIAL_GAP, CHECK_CIRCLE, CHECK_TICK, COUNT_SIZE } from './repsLine';
+import { CARD_DIAL_GAP, CHECK_CIRCLE, CHECK_TICK, COUNT_SIZE, REPS_BASE } from './repsLine';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
-import { cornerPose, REPS_BASE, repsPose, type CardLabel, type LabelPlace, type MoveState } from './stepMoves';
+import { cornerPose, repsPose, type CardLabel, type LabelPlace, type MoveState } from './stepMoves';
 
 /** Where hidden reps and corner cards wait: far off screen, out of reach of touches. */
 const OFF_SCREEN = [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }];
@@ -67,7 +67,7 @@ function ConfirmedPill({
     <Pressable
       testID={testID}
       accessibilityRole="button"
-      accessibilityLabel={`${stepText}, ${value} of ${target} ${repsWord(target)}, confirmed`}
+      accessibilityLabel={confirmedRepsLabel(stepText, value, target)}
       accessibilityHint="Double-tap to change"
       onPress={onPress}
       onLayout={(event) => {

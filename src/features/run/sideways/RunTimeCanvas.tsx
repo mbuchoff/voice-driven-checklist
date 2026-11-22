@@ -46,6 +46,8 @@ const SPRITE_PAD = 0.06 * GLYPH_SIZE;
 /** How many digit images are kept (each about a megabyte). */
 const SPRITES_KEPT = 24;
 const ROOM = cubicBezier(0.45, 0, 0.25, 1);
+/** The old time recedes from its first frame (cubic-bezier(.2,.6,.35,1)). */
+const RECEDE = cubicBezier(0.2, 0.6, 0.35, 1);
 
 type Layer = {
   frame: TimeFrame;
@@ -386,7 +388,3 @@ export default function RunTimeCanvas({
     </Canvas>
   );
 }
-
-/** The old time recedes from its first frame (cubic-bezier(.2,.6,.35,1)). */
-const RECEDE = cubicBezier(0.2, 0.6, 0.35, 1);
-

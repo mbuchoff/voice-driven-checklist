@@ -16,6 +16,7 @@ import { measureKey, type TextStyleKey } from './TextMeasurer';
 import { TIME_FONT_SIZE, TIME_LINE_HEIGHT, timeBoxWidth } from './timeMetrics';
 import { formatClock } from './runningOut';
 import { FLEX_HEIGHT } from './flexMetrics';
+import { REPS_BASE, REPS_UNTIMED } from './repsLine';
 
 /** The gap between the step and its time. */
 export const STEP_TIME_GAP = 14;
@@ -196,7 +197,7 @@ export function computeScene({ width, height, steps, stepIndex, widths, repsEmHe
   // The reps sit under the time (or under the step without a timer).
   let reps: Scene['reps'] = null;
   if (step.targetReps != null) {
-    let fontSize = timed ? 20 : 30;
+    let fontSize = timed ? REPS_BASE : REPS_UNTIMED;
     let top = timed ? time!.bottom + 2 : stepBox.top + stepBox.height + 22;
     const room = unit.height - 10 - top;
     if (repsEmHeight != null) {

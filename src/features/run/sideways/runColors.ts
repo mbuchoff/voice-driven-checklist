@@ -8,7 +8,6 @@ export type RunColors = {
   surface: string;
   border: string;
   accent: string;
-  track: string;
   onAccent: string;
   ringCenter: string;
   card: string;
@@ -29,7 +28,6 @@ export const RUN_COLORS: Record<'light' | 'dark', RunColors> = {
     surface: 'rgba(255,253,249,0.72)',
     border: 'rgba(23,56,46,0.13)',
     accent: '#e97755',
-    track: 'rgba(23,56,46,0.12)',
     onAccent: '#17382e',
     ringCenter: '#fffaf3',
     card: 'rgba(255,252,246,0.78)',
@@ -45,7 +43,6 @@ export const RUN_COLORS: Record<'light' | 'dark', RunColors> = {
     surface: 'rgba(255,255,255,0.06)',
     border: 'rgba(255,255,255,0.15)',
     accent: '#f18f70',
-    track: 'rgba(255,255,255,0.14)',
     onAccent: '#17382e',
     ringCenter: '#193f34',
     card: 'rgba(255,255,255,0.06)',

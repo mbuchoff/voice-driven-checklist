@@ -252,6 +252,11 @@ export function ConfirmButton({
   );
 }
 
+/** What TalkBack reads for a step's confirmed reps (on the run and on "All done"). */
+export function confirmedRepsLabel(stepText: string, value: number, target: number) {
+  return `${stepText}, ${value} of ${target} ${repsWord(target)}, confirmed`;
+}
+
 /**
  * A count waiting for its ✓: the dial and, beside it, the ✓ that confirms the
  * picked number. A step's reps, its corner card and "All done" each show one.
@@ -329,5 +334,3 @@ export function RepsLabel({ text, em, colors, strong = false }: { text: string; 
     </Text>
   );
 }
-
-

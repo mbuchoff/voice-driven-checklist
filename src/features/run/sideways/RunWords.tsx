@@ -10,8 +10,6 @@ import { GHOST_LINE, GHOST_LINE_HEIGHT, type WordRect } from './runScene';
 import { linePose, wordPose, wordsShown, type MoveState } from './stepMoves';
 import { pingPong, WAVE_MS, type RunClock } from './useRunClock';
 
-
-
 /** Android draws a blur filter from version 12; the web always does. */
 const canBlur = Platform.OS === 'web' || (Platform.OS === 'android' && Number(Platform.Version) >= 31);
 

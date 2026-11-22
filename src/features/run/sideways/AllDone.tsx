@@ -6,7 +6,7 @@ import type { Step } from '@/src/features/routines/types';
 
 import type { StepRunReps } from '../types';
 import { GLIDE_EASING } from './bezier';
-import { DialLine } from './RepsDial';
+import { confirmedRepsLabel, DialLine } from './RepsDial';
 import { DIAL_GAP, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH, PICKED_SIZE } from './repsLine';
 import { RunBackground } from './RunChrome';
 import { RUN_COLORS } from './runColors';
@@ -96,7 +96,7 @@ export function AllDone({
                       <Pressable
                         testID={`completion-confirmed-${index}`}
                         accessibilityRole="button"
-                        accessibilityLabel={`${step.text}, ${value} of ${target}, confirmed`}
+                        accessibilityLabel={confirmedRepsLabel(step.text, value, target)}
                         accessibilityHint="Double-tap to change"
                         onPress={() => onReopen(index)}
                         style={{ width: LINE_WIDTH, height: DIAL_LINE_HEIGHT * ROW_EM, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: DIAL_GAP * ROW_EM }}

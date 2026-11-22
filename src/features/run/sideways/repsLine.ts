@@ -4,6 +4,9 @@
  * card's flight all size themselves from these.
  */
 
+/** The reps' font size under a step's time, which their layout is built at (they scale from it), and under a step without a timer. */
+export const REPS_BASE = 20;
+export const REPS_UNTIMED = 30;
 /** The dial's picked number (and confirmed reps on "All done"), and a step's confirmed reps. */
 export const PICKED_SIZE = 1.35;
 export const COUNT_SIZE = 1.5;
