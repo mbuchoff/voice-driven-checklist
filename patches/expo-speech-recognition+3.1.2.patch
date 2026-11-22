@@ -95,23 +95,27 @@ index aaa462a..25b850f 100644
          audioRecorder?.stop()
          audioRecorder?.release()
 diff --git a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechService.kt b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechService.kt
-index 06ff2e0..4261740 100644
+index 06ff2e0..2e38051 100644
 --- a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechService.kt
 +++ b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechService.kt
-@@ -276,7 +276,15 @@ class ExpoSpeechService(
+@@ -276,7 +276,19 @@ class ExpoSpeechService(
              } else if (options.continuous == true) {
                  // Feature: Continuous transcription from microphone using `RecognizerIntent.EXTRA_AUDIO_SOURCE`
                  // This also has the side effect of not playing the "beep" sound when starting and stopping recognition
 -                audioRecorder = ExpoAudioRecorder(reactContext, null)
-+                // Its start and stop run off the main thread; a failure there
-+                // is reported as the same audio-capture error as before.
-+                audioRecorder =
++                // Its start and stop run off the main thread; a failure there is
++                // reported as the same audio-capture error as before, unless a
++                // newer recognition has replaced this recorder meanwhile.
++                var recorder: ExpoAudioRecorder? = null
++                recorder =
 +                    ExpoAudioRecorder(reactContext, null) { e ->
 +                        mainHandler.post {
++                            if (audioRecorder !== recorder) return@post
 +                            sendEvent("error", mapOf("error" to "audio-capture", "message" to (e.localizedMessage ?: "Unknown error"), "code" to -1))
 +                            teardownAndEnd()
 +                        }
 +                    }
++                audioRecorder = recorder
              }
  
              // Set common intent extras if audioRecorder is initialized

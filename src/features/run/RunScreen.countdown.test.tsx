@@ -166,6 +166,22 @@ describe('RunScreen countdowns', () => {
       expect(playback.spoken).toEqual(['Plank', 'Plank']);
     });
 
+    it('restarts the timer when pressed just past 2 s, between two checks of the countdown', async () => {
+      const onCue = jest.fn();
+      const { playback } = setupRunScreen({ snapshot: timed, onCue });
+      await advance(0);
+      await act(async () => playback.completePlayback());
+      await advance(2000);
+      // The countdown last checked the time exactly 2 s in; 2.1 s in is past it.
+      await advance(100);
+
+      fireEvent.press(screen.getByTestId('manual-previous'));
+      await advance(0);
+
+      expect(onCue).toHaveBeenCalledWith('previous');
+      expect(timeLeft()).toBe('5 seconds left');
+    });
+
     it('goes back a step in the first 2 s', async () => {
       setupRunScreen({ snapshot: timed });
       await advance(0);

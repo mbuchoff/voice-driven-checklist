@@ -6,7 +6,7 @@ import { ActivityIndicator, Platform, Text, View } from 'react-native';
 
 import { confirmAction } from '@/src/components/confirm';
 import { useDatabase } from '@/src/db/DatabaseProvider';
-import { RunScreen } from '@/src/features/run/RunScreen';
+import { RunScreen, type RunScreenProps } from '@/src/features/run/RunScreen';
 import { createSnapshot } from '@/src/features/run/snapshot';
 import { requestRunStopConfirmation } from '@/src/features/run/stopConfirmation';
 import type { RoutineRunSnapshot } from '@/src/features/run/types';
@@ -28,7 +28,7 @@ type LoadState =
   | {
       kind: 'ready';
       snapshot: RoutineRunSnapshot;
-      initialAvailability: { spokenPlaybackAvailable: boolean; voiceControlAvailable: boolean };
+      initialAvailability: RunScreenProps['initialAvailability'];
     };
 
 export default function RunRoute() {
@@ -94,9 +94,11 @@ export default function RunRoute() {
       const snapshot = createSnapshot(routine);
       const playbackAvail = await adapters.playback.isAvailable();
       let voiceAvail = await adapters.recognition.isAvailable();
+      let microphoneRefused = false;
       if (voiceAvail) {
         const perm = await adapters.recognition.requestPermissionsIfNeeded();
         if (perm !== 'granted') voiceAvail = false;
+        microphoneRefused = perm === 'denied';
       }
       if (cancelled) return;
       setLoadState({
@@ -105,6 +107,7 @@ export default function RunRoute() {
         initialAvailability: {
           spokenPlaybackAvailable: playbackAvail,
           voiceControlAvailable: voiceAvail,
+          microphoneRefused,
         },
       });
     })();

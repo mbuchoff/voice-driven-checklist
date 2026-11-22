@@ -344,15 +344,22 @@ function MicBar({ ms, clock, color }: { ms: number; clock: RunClock; color: stri
   return <Animated.View style={[{ width: 3, height: 18, borderRadius: 2, backgroundColor: color }, style]} />;
 }
 
-/** The mic: sound bars while a step is read, a ripple while listening, crossed out when voice is off. */
+/**
+ * The mic: sound bars while a step is read, a ripple while listening, and
+ * crossed out when voice or reading aloud isn't available (its card says
+ * which, and what to do).
+ */
 export function MicButton({
   state,
+  readsAloud,
   open,
   colors,
   clock,
   onPress,
 }: {
   state: MicState;
+  /** Steps are read aloud (when not, the mic shows its off state though commands still work). */
+  readsAloud: boolean;
   open: boolean;
   colors: RunColors;
   clock: RunClock;
@@ -365,13 +372,15 @@ export function MicButton({
     return { opacity: 0.7 * (1 - e), transform: [{ scale: 1 + 0.7 * e }] };
   });
   const speaking = state === 'speaking';
-  const off = state === 'off';
+  const voiceOff = state === 'off';
+  const off = voiceOff || !readsAloud;
+  const value = voiceOff ? 'Off' : speaking ? 'Speaking' : readsAloud ? 'Listening' : 'Listening; steps aren’t read aloud';
   return (
     <Pressable
       testID="run-mic"
       accessibilityRole="button"
-      accessibilityLabel={off ? 'Voice is off' : 'Voice commands'}
-      accessibilityValue={{ text: off ? 'Off' : state === 'speaking' ? 'Speaking' : 'Listening' }}
+      accessibilityLabel={voiceOff ? 'Voice is off' : 'Voice commands'}
+      accessibilityValue={{ text: value }}
       accessibilityState={{ expanded: open }}
       onPress={onPress}
       style={{
@@ -412,6 +421,7 @@ export function VoiceCard({
   state,
   previous,
   voiceAvailable,
+  microphoneRefused,
   playbackAvailable,
   colors,
 }: {
@@ -419,6 +429,7 @@ export function VoiceCard({
   state: MicState;
   previous: PreviousMove;
   voiceAvailable: boolean;
+  microphoneRefused: boolean;
   playbackAvailable: boolean;
   colors: RunColors;
 }) {
@@ -483,7 +494,9 @@ export function VoiceCard({
         ))
       ) : (
         <Text testID="voice-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
-          Voice commands aren’t available. Use the buttons on the right.
+          {microphoneRefused
+            ? 'Voice control is off: allow the microphone for Voice Checklist in Settings. The buttons still work.'
+            : 'Voice control is off: speech recognition isn’t available on this phone right now. The buttons still work.'}
         </Text>
       )}
       {!playbackAvailable ? (

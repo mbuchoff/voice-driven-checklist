@@ -56,13 +56,14 @@ function canAcceptCommand(state: RoutineRunState): state is CommandableState {
 
 export function initialRunState(
   snapshot: RoutineRunSnapshot,
-  options: { voiceControlAvailable: boolean; spokenPlaybackAvailable: boolean },
+  options: { voiceControlAvailable: boolean; spokenPlaybackAvailable: boolean; microphoneRefused?: boolean },
 ): RoutineRunState {
   const base: RoutineRunState = {
     status: 'idle',
     snapshot,
     currentStepIndex: 0,
     voiceControlAvailable: options.voiceControlAvailable,
+    microphoneRefused: !options.voiceControlAvailable && !!options.microphoneRefused,
     spokenPlaybackAvailable: options.spokenPlaybackAvailable,
     latestRecognizedPhrase: '',
     playbackTick: 1,
@@ -172,6 +173,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       return {
         ...state,
         voiceControlAvailable: false,
+        microphoneRefused: !!action.microphoneRefused,
         latestRecognizedPhrase: '',
         status: state.status === 'listening' ? 'manual' : state.status,
       };
@@ -198,6 +200,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
         snapshot: null,
         currentStepIndex: 0,
         voiceControlAvailable: state.voiceControlAvailable,
+        microphoneRefused: state.microphoneRefused,
         spokenPlaybackAvailable: state.spokenPlaybackAvailable,
         latestRecognizedPhrase: '',
         playbackTick: 0,

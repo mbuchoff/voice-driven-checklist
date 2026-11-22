@@ -87,6 +87,47 @@ describe('RunScreen', () => {
     });
   });
 
+  describe('when voice or reading aloud isn\'t available', () => {
+    it('says to allow the microphone when it was refused', async () => {
+      setup({ initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false, microphoneRefused: true } });
+      await flush();
+      expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Off' });
+      openVoiceCard();
+      expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(
+        'Voice control is off: allow the microphone for Voice Checklist in Settings. The buttons still work.',
+      );
+    });
+
+    it('says the phone\'s speech recognition isn\'t available otherwise', async () => {
+      setup({ initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false } });
+      await flush();
+      openVoiceCard();
+      expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(
+        'Voice control is off: speech recognition isn\u2019t available on this phone right now. The buttons still work.',
+      );
+    });
+
+    it('says to allow the microphone when it\'s refused during the run', async () => {
+      const { playback, recognition } = setup();
+      await flush();
+      playback.completePlayback();
+      await flush();
+      act(() => recognition.emitError('not-allowed'));
+      await flush();
+      openVoiceCard();
+      expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/allow the microphone/);
+    });
+
+    it('shows the mic off when steps can\'t be read aloud, while its commands still work', async () => {
+      setup({ initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true } });
+      await flush();
+      expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Listening; steps aren\u2019t read aloud' });
+      openVoiceCard();
+      expect(screen.getByText('\u201cNext\u201d')).toBeOnTheScreen();
+      expect(screen.getByTestId('playback-unavailable')).toBeOnTheScreen();
+    });
+  });
+
   describe('voice commands', () => {
     it('advances on "next"', async () => {
       const { playback, recognition } = setup();

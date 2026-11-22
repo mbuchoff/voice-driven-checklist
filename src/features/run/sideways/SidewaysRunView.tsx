@@ -36,6 +36,8 @@ export type SidewaysRunViewProps = {
   arrival: number;
   status: RunStatus;
   voiceAvailable: boolean;
+  /** Voice is off because the microphone was refused. */
+  microphoneRefused: boolean;
   playbackAvailable: boolean;
   paused: boolean;
   countdown: StepCountdown | null;
@@ -338,13 +340,21 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] }}>{index + 1}</Text>
           <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}> of {steps.length}</Text>
         </View>
-        <MicButton state={micState} open={voiceOpen} colors={colors} clock={clock} onPress={() => setVoiceOpen((open) => !open)} />
+        <MicButton
+          state={micState}
+          readsAloud={props.playbackAvailable}
+          open={voiceOpen}
+          colors={colors}
+          clock={clock}
+          onPress={() => setVoiceOpen((open) => !open)}
+        />
       </View>
       <VoiceCard
         open={voiceOpen}
         state={micState}
         previous={props.previous}
         voiceAvailable={props.voiceAvailable}
+        microphoneRefused={props.microphoneRefused}
         playbackAvailable={props.playbackAvailable}
         colors={colors}
       />

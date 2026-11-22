@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { elapsedRealtimeMs } from '@/src/services/clock/elapsedRealtime';
@@ -36,6 +36,8 @@ export type StepCountdown = {
   /** Milliseconds left at the last check, for drawing between checks. */
   remainingMs: number;
   totalSeconds: number;
+  /** Milliseconds left right now (between checks), for rules decided at a press. */
+  remainingNow: () => number;
 };
 
 /**
@@ -132,11 +134,17 @@ export function useStepCountdown({
     return releaseCountdownWakeLock;
   }, [arrival, holdsWakeLock, seconds]);
 
+  const remainingNow = useCallback(
+    () => Math.max(0, heldRef.current ?? deadlineRef.current - elapsedRealtimeMs()),
+    [],
+  );
+
   if (!seconds) return null;
   const ms = left?.arrival === arrival ? left.ms : seconds * 1000;
   return {
     remainingSeconds: Math.ceil(ms / 1000),
     remainingMs: ms,
     totalSeconds: seconds,
+    remainingNow,
   };
 }

@@ -22,7 +22,16 @@ import { useTheme } from '@/src/theme/useTheme';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import { parseCommand, parseInterimCommand } from './commandParser';
-import { allRepsConfirmed, confirmedRepsToSave, initialRunState, isRunActive, previousMove, runReducer, type PreviousMove } from './runReducer';
+import {
+  allRepsConfirmed,
+  confirmedRepsToSave,
+  initialRunState,
+  isRunActive,
+  PREVIOUS_RESTART_AFTER_MS,
+  previousMove,
+  runReducer,
+  type PreviousMove,
+} from './runReducer';
 import { confirmAction, notify } from '@/src/components/confirm';
 import type { ConfirmedReps } from '@/src/features/routines/repository';
 import { repsWords } from '@/src/features/routines/reps';
@@ -57,7 +66,8 @@ export type RunScreenProps = {
   snapshot: RoutineRunSnapshot;
   playback: SpeechPlaybackAdapter;
   recognition: SpeechRecognitionAdapter;
-  initialAvailability: { spokenPlaybackAvailable: boolean; voiceControlAvailable: boolean };
+  /** Whether steps can be read aloud and voice can be used; and whether voice is off because the microphone was refused. */
+  initialAvailability: { spokenPlaybackAvailable: boolean; voiceControlAvailable: boolean; microphoneRefused?: boolean };
   onExit: () => void | Promise<void>;
   onRequestStop: () => void | Promise<void>;
   onCompletion?: () => void | Promise<void>;
@@ -166,9 +176,10 @@ export function RunScreen({
   const arrivalRef = useRef(state.arrival);
   arrivalRef.current = state.arrival;
   const leftArrivalRef = useRef<number | null>(null);
-  // What Previous does now (worked out each render, as its button shows it),
-  // and the state as last rendered, to see where an action is about to lead.
-  const previousRef = useRef<PreviousMove>('none');
+  // What Previous does at a press (its rule needs the time left right then,
+  // not at the countdown's last check), and the state as last rendered, to
+  // see where an action is about to lead.
+  const previousNowRef = useRef<() => PreviousMove>(() => 'none');
   const stateRef = useRef(state);
   stateRef.current = state;
   // Starts the screen's move to a step at once (filled in by the sideways view).
@@ -180,7 +191,7 @@ export function RunScreen({
     (action: 'next' | 'previous' | 'repeat', arrival: number = arrivalRef.current): boolean => {
       // Previous more than 2 s into a timed step starts its timer over; on
       // the first step in its first 2 s it does nothing.
-      const move = action === 'previous' ? previousRef.current : null;
+      const move = action === 'previous' ? previousNowRef.current() : null;
       if (move === 'none') return false;
       if (action !== 'repeat') {
         if (!isRunActive(statusRef.current) || arrival !== arrivalRef.current || leftArrivalRef.current === arrival) return false;
@@ -377,7 +388,7 @@ export function RunScreen({
               });
             } else {
               cancelled = true;
-              dispatch({ type: 'VOICE_UNAVAILABLE' });
+              dispatch({ type: 'VOICE_UNAVAILABLE', microphoneRefused: error === 'not-allowed' });
             }
           },
         })
@@ -419,12 +430,27 @@ export function RunScreen({
     paused: state.paused,
     onExpire: (arrival) => runActionRef.current('next', arrival),
   });
-  const previous = previousMove({
-    index: state.currentStepIndex,
-    timerSeconds: currentStep?.timerSeconds ?? null,
-    remainingMs: countdown?.remainingMs ?? null,
-  });
-  previousRef.current = previous;
+  // What Previous does, as its button shows it (and, read again at a press, as it acts).
+  const previousNow = () =>
+    previousMove({
+      index: state.currentStepIndex,
+      timerSeconds: currentStep?.timerSeconds ?? null,
+      remainingMs: countdown ? countdown.remainingNow() : null,
+    });
+  const previous = previousNow();
+  previousNowRef.current = previousNow;
+  // Previous's rule changes 2 s into a timed step: its button is drawn again
+  // right then, not at the countdown's next check.
+  const [, redrawPrevious] = useReducer((n: number) => n + 1, 0);
+  const remainingNow = countdown?.remainingNow;
+  const totalMs = (countdown?.totalSeconds ?? 0) * 1000;
+  useEffect(() => {
+    if (!remainingNow || !totalMs || state.paused) return;
+    const wait = PREVIOUS_RESTART_AFTER_MS - (totalMs - remainingNow());
+    if (wait < 0) return;
+    const timer = setTimeout(redrawPrevious, wait + 1);
+    return () => clearTimeout(timer);
+  }, [remainingNow, totalMs, state.arrival, state.paused]);
 
   useEffect(() => {
     const seconds = currentStep?.timerSeconds;
@@ -575,6 +601,7 @@ export function RunScreen({
       arrival={state.arrival}
       status={state.status}
       voiceAvailable={state.voiceControlAvailable}
+      microphoneRefused={state.microphoneRefused}
       playbackAvailable={state.spokenPlaybackAvailable}
       paused={state.paused}
       countdown={countdown}
