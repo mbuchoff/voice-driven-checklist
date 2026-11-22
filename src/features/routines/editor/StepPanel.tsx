@@ -4,11 +4,13 @@ import { Pressable, Text, View } from 'react-native';
 import { Icon } from '@/src/components/Icon';
 
 import type { EditorColors } from '../editorColors';
+import { repsWord, repsWords } from '../reps';
 import type { StepSide } from '../routineEditorModel';
 import { formatTimerLong } from '../timerFormat';
 import { stepCaption, stepWords, type StepperState } from '../timers';
+import { Chip, PANEL_LOOK } from './chips';
 import { EditorSheet, SheetActions, SheetButton, SheetTitle } from './EditorSheet';
-import { repsWord, repsWords } from '../reps';
+import { SideSwitch } from './SideSwitch';
 import { PanelQuickPicks } from './TimerChips';
 
 /** A held − or + presses again after this long, then repeatedly. */
@@ -115,114 +117,154 @@ function StepperRow({
   );
 }
 
-/** The panel's Timer | Reps switch, each half showing its value. */
-function PanelSwitch({
-  colors,
-  side,
-  timerSeconds,
-  targetReps,
-  onSide,
-}: {
-  colors: EditorColors;
-  side: StepSide;
-  timerSeconds: number | null;
-  targetReps: number | null;
-  onSide: (side: StepSide) => void;
-}) {
-  const half = (which: StepSide) => {
-    const on = side === which;
-    const set = which === 'timer' ? !!timerSeconds : targetReps != null;
-    const value = which === 'timer'
-      ? (timerSeconds ? formatTimerLong(timerSeconds) : 'Off')
-      : (targetReps != null ? String(targetReps) : 'Off');
-    const color = on || set ? colors.ink : colors.muted;
-    return (
-      <Pressable
-        key={which}
-        testID={`panel-switch-${which}`}
-        accessibilityRole="tab"
-        accessibilityLabel={which === 'timer' ? `Timer: ${value}` : `Reps: ${value}`}
-        accessibilityState={{ selected: on }}
-        onPress={() => onSide(which)}
-        style={{
-          flex: 1,
-          minWidth: 0,
-          minHeight: 48,
-          borderRadius: 22,
-          borderWidth: 1.5,
-          borderColor: on ? colors.ink : 'transparent',
-          backgroundColor: on ? colors.fill : 'transparent',
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: 6,
-        }}
-      >
-        <Icon name={which === 'timer' ? 'clock' : 'tally'} color={color} size={16} strokeWidth={2.4} />
-        <Text numberOfLines={1} style={{ color, fontSize: 15, fontWeight: '600' }}>
-          {which === 'timer' ? 'Timer' : 'Reps'}
-        </Text>
-        <Text numberOfLines={1} style={{ color, fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] }}>
-          {value}
-        </Text>
-      </Pressable>
-    );
-  };
+/** The chosen side's value, between its − and +: bold when set, "Off" when not. */
+function Readout({ colors, testID, value, unit }: { colors: EditorColors; testID: string; value: string | null; unit?: string }) {
   return (
-    <View
-      accessibilityRole="tablist"
+    <Text
+      testID={testID}
+      accessibilityLiveRegion="polite"
       style={{
-        flexDirection: 'row',
-        gap: 4,
-        padding: 3,
-        marginTop: 4,
-        marginBottom: 6,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: 26,
-        backgroundColor: colors.surface,
+        fontSize: 30,
+        lineHeight: 36,
+        fontWeight: value != null ? '800' : '700',
+        color: value != null ? colors.ink : colors.muted,
+        fontVariant: ['tabular-nums'],
       }}
     >
-      {half('timer')}
-      {half('reps')}
-    </View>
+      {value ?? 'Off'}
+      {value != null && unit ? <Text style={{ fontSize: 15, fontWeight: '700', color: colors.muted }}>{` ${unit}`}</Text> : null}
+    </Text>
   );
 }
 
-/** A reps quick pick, or "No reps" (null). */
-function RepsPick({
+/** The panel's timer side: − length +, and the quick picks ending in "No timer". */
+function TimerSide({
   colors,
-  reps,
-  checked,
-  onPress,
+  value,
+  stepper,
+  quickPicks,
+  onStep,
+  onPick,
 }: {
   colors: EditorColors;
-  reps: number | null;
-  checked: boolean;
-  onPress: () => void;
+  value: number | null;
+  stepper: StepperState;
+  quickPicks: number[];
+  onStep: (dir: -1 | 1) => void;
+  onPick: (seconds: number | null) => void;
 }) {
   return (
-    <Pressable
+    <>
+      <StepperRow
+        label="Timer length"
+        minus={(
+          <StepperButton
+            colors={colors}
+            testID="timer-minus"
+            icon="minus"
+            label={`Subtract ${stepWords(stepper, -1)}`}
+            caption={stepCaption(stepper, -1)}
+            disabled={!value}
+            onPress={() => onStep(-1)}
+          />
+        )}
+        plus={(
+          <StepperButton
+            colors={colors}
+            testID="timer-plus"
+            icon="plus"
+            label={`Add ${stepWords(stepper, 1)}`}
+            caption={stepCaption(stepper, 1)}
+            disabled={false}
+            onPress={() => onStep(1)}
+          />
+        )}
+      >
+        <Readout colors={colors} testID="timer-readout" value={value ? formatTimerLong(value) : null} />
+      </StepperRow>
+      <PanelQuickPicks colors={colors} candidates={quickPicks} selected={value} onPick={onPick} />
+    </>
+  );
+}
+
+/** The panel's reps side: − count + (faster when held), and the quick picks ending in "No reps". */
+function RepsSide({
+  colors,
+  targetReps,
+  repsPicks,
+  onStepReps,
+  onPickReps,
+}: {
+  colors: EditorColors;
+  targetReps: number | null;
+  repsPicks: number[];
+  onStepReps: (dir: -1 | 1, repeats: number) => void;
+  onPickReps: (reps: number | null) => void;
+}) {
+  const pick = (reps: number | null) => (
+    <Chip
+      key={reps ?? 'none'}
       testID={`panel-reps-chip-${reps ?? 'none'}`}
-      accessibilityRole="radio"
-      accessibilityLabel={reps == null ? 'No reps' : repsWords(reps)}
-      accessibilityState={{ checked }}
-      onPress={onPress}
-      style={{
-        minHeight: 44,
-        paddingHorizontal: 10,
-        borderWidth: 1,
-        borderColor: checked ? colors.ink : colors.border,
-        borderRadius: 22,
-        backgroundColor: checked ? colors.fill : colors.surface,
-        alignItems: 'center',
-        justifyContent: 'center',
-      }}
-    >
-      <Text style={{ color: checked ? colors.ink : colors.text, fontSize: 17, fontWeight: '700', fontVariant: ['tabular-nums'] }}>
-        {reps == null ? 'No reps' : reps}
-      </Text>
-    </Pressable>
+      colors={colors}
+      look={PANEL_LOOK}
+      label={reps == null ? 'No reps' : String(reps)}
+      spoken={reps == null ? 'No reps' : repsWords(reps)}
+      checked={targetReps === reps}
+      tabular
+      onPress={() => onPickReps(reps)}
+    />
+  );
+  return (
+    <>
+      <StepperRow
+        label="Reps"
+        minus={(
+          <StepperButton
+            colors={colors}
+            testID="reps-minus"
+            icon="minus"
+            label="One fewer rep"
+            caption="−1"
+            disabled={targetReps == null}
+            onPress={(repeats) => onStepReps(-1, repeats)}
+          />
+        )}
+        plus={(
+          <StepperButton
+            colors={colors}
+            testID="reps-plus"
+            icon="plus"
+            label="One more rep"
+            caption="+1"
+            disabled={false}
+            onPress={(repeats) => onStepReps(1, repeats)}
+          />
+        )}
+      >
+        <Readout
+          colors={colors}
+          testID="reps-readout"
+          value={targetReps != null ? String(targetReps) : null}
+          unit={targetReps != null ? repsWord(targetReps) : undefined}
+        />
+      </StepperRow>
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Quick rep counts"
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: PANEL_LOOK.gap,
+          paddingTop: 6,
+          paddingBottom: 12,
+          minHeight: PANEL_LOOK.minHeight + 18,
+        }}
+      >
+        {repsPicks.map(pick)}
+        {pick(null)}
+      </View>
+    </>
   );
 }
 
@@ -278,115 +320,30 @@ export function StepPanel({
         >
           {`Step ${stepNumber}`}
         </Text>
-        <PanelSwitch colors={colors} side={side} timerSeconds={value} targetReps={targetReps} onSide={onSide} />
+        <SideSwitch
+          colors={colors}
+          look="panel"
+          side={side}
+          onPick={onSide}
+          halves={{
+            timer: {
+              testID: 'panel-switch-timer',
+              text: { name: 'Timer', value: value ? formatTimerLong(value) : 'Off' },
+              spoken: `Timer: ${value ? formatTimerLong(value) : 'Off'}`,
+              set: !!value,
+            },
+            reps: {
+              testID: 'panel-switch-reps',
+              text: { name: 'Reps', value: targetReps != null ? String(targetReps) : 'Off' },
+              spoken: `Reps: ${targetReps != null ? String(targetReps) : 'Off'}`,
+              set: targetReps != null,
+            },
+          }}
+        />
         {side === 'timer' ? (
-          <>
-            <StepperRow
-              label="Timer length"
-              minus={(
-                <StepperButton
-                  colors={colors}
-                  testID="timer-minus"
-                  icon="minus"
-                  label={`Subtract ${stepWords(stepper, -1)}`}
-                  caption={stepCaption(stepper, -1)}
-                  disabled={!value}
-                  onPress={() => onStep(-1)}
-                />
-              )}
-              plus={(
-                <StepperButton
-                  colors={colors}
-                  testID="timer-plus"
-                  icon="plus"
-                  label={`Add ${stepWords(stepper, 1)}`}
-                  caption={stepCaption(stepper, 1)}
-                  disabled={false}
-                  onPress={() => onStep(1)}
-                />
-              )}
-            >
-              <Text
-                testID="timer-readout"
-                accessibilityLiveRegion="polite"
-                style={{
-                  fontSize: 30,
-                  lineHeight: 36,
-                  fontWeight: value ? '800' : '700',
-                  color: value ? colors.ink : colors.muted,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {value ? formatTimerLong(value) : 'Off'}
-              </Text>
-            </StepperRow>
-            <PanelQuickPicks colors={colors} candidates={quickPicks} selected={value} onPick={onPick} />
-          </>
+          <TimerSide colors={colors} value={value} stepper={stepper} quickPicks={quickPicks} onStep={onStep} onPick={onPick} />
         ) : (
-          <>
-            <StepperRow
-              label="Reps"
-              minus={(
-                <StepperButton
-                  colors={colors}
-                  testID="reps-minus"
-                  icon="minus"
-                  label="One fewer rep"
-                  caption="−1"
-                  disabled={targetReps == null}
-                  onPress={(repeats) => onStepReps(-1, repeats)}
-                />
-              )}
-              plus={(
-                <StepperButton
-                  colors={colors}
-                  testID="reps-plus"
-                  icon="plus"
-                  label="One more rep"
-                  caption="+1"
-                  disabled={false}
-                  onPress={(repeats) => onStepReps(1, repeats)}
-                />
-              )}
-            >
-              <Text
-                testID="reps-readout"
-                accessibilityLiveRegion="polite"
-                style={{
-                  fontSize: 30,
-                  lineHeight: 36,
-                  fontWeight: targetReps != null ? '800' : '700',
-                  color: targetReps != null ? colors.ink : colors.muted,
-                  fontVariant: ['tabular-nums'],
-                }}
-              >
-                {targetReps != null ? String(targetReps) : 'Off'}
-                {targetReps != null ? (
-                  <Text style={{ fontSize: 15, fontWeight: '700', color: colors.muted }}>
-                    {` ${repsWord(targetReps)}`}
-                  </Text>
-                ) : null}
-              </Text>
-            </StepperRow>
-            <View
-              accessibilityRole="radiogroup"
-              accessibilityLabel="Quick rep counts"
-              style={{
-                flexDirection: 'row',
-                flexWrap: 'wrap',
-                justifyContent: 'center',
-                gap: 6,
-                paddingTop: 6,
-                paddingBottom: 12,
-                minHeight: 62,
-              }}
-            >
-              {repsPicks.map((reps) => (
-                <RepsPick key={reps} colors={colors} reps={reps} checked={targetReps === reps} onPress={() => onPickReps(reps)} />
-              ))}
-              <RepsPick colors={colors} reps={null} checked={targetReps == null} onPress={() => onPickReps(null)} />
-            </View>
-          </>
+          <RepsSide colors={colors} targetReps={targetReps} repsPicks={repsPicks} onStepReps={onStepReps} onPickReps={onPickReps} />
         )}
         <SheetActions>
           <SheetButton colors={colors} variant="done" label="Done" testID="timer-done" onPress={onDone} />
