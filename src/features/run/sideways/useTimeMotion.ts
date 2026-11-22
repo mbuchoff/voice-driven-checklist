@@ -249,6 +249,9 @@ export function useTimeMotion({
   );
 
   // Each tick of the countdown: the digits, the arc, the last seconds' pops and ripples.
+  // The countdown itself runs in React (useStepCountdown, every 250 ms), where
+  // the run's rules live (moving on at zero, cues, the wake lock); a tick
+  // changes no view, and the UI thread eases `remaining` on between ticks.
   const lastSecond = useRef<number | null>(null);
   const remainingMs = countdown?.remainingMs ?? null;
   const remainingSeconds = countdown?.remainingSeconds ?? null;
