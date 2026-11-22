@@ -13,8 +13,8 @@ describe('routine backup', () => {
         title: 'Morning routine',
         colorKey: 'teal-1',
         steps: [
-          { text: 'Wake up', timerSeconds: null },
-          { text: 'Stretch', timerSeconds: 90 },
+          { text: 'Wake up', timerSeconds: null, targetReps: null },
+          { text: 'Stretch', timerSeconds: 90, targetReps: null },
         ],
       },
       { title: 'Empty draft', colorKey: 'slate', steps: [] },
@@ -109,7 +109,7 @@ describe('routine backup', () => {
     });
 
     expect(parseBackup(json)).toEqual([
-      { title: 'Trip', steps: [{ text: 'Pack', timerSeconds: null }] },
+      { title: 'Trip', steps: [{ text: 'Pack', timerSeconds: null, targetReps: null }] },
     ]);
   });
 
@@ -145,7 +145,7 @@ describe('routine backup', () => {
     });
 
     expect(parseBackup(json)).toEqual([
-      { title: 'Old', steps: [{ text: 'Step', timerSeconds: null }] },
+      { title: 'Old', steps: [{ text: 'Step', timerSeconds: null, targetReps: null }] },
     ]);
   });
 
@@ -170,5 +170,66 @@ describe('routine backup', () => {
     });
 
     expect(parseBackup(json)).toEqual([{ title: 'Future', steps: [] }]);
+  });
+  describe('target reps', () => {
+    it('writes each step\'s target reps as "reps" next to "timer", 0 included, and leaves it out when there are none', () => {
+      const parsed = JSON.parse(serializeBackup([
+        {
+          title: 'Morning reset',
+          steps: [
+            { text: 'Squats', timerSeconds: 45, targetReps: 15 },
+            { text: 'Push-ups', timerSeconds: null, targetReps: 0 },
+            { text: 'Open the blinds', timerSeconds: null, targetReps: null },
+          ],
+        },
+      ]));
+
+      expect(parsed.version).toBe(1);
+      expect(parsed.checklists[0].items).toEqual([
+        { text: 'Squats', timer: 45, reps: 15 },
+        { text: 'Push-ups', reps: 0 },
+        { text: 'Open the blinds' },
+      ]);
+    });
+
+    it('round-trips target reps', () => {
+      const inputs: RoutineInput[] = [
+        {
+          title: 'Morning reset',
+          steps: [
+            { text: 'Squats', timerSeconds: 45, targetReps: 15 },
+            { text: 'Push-ups', timerSeconds: null, targetReps: 0 },
+            { text: 'Rest', timerSeconds: null, targetReps: null },
+          ],
+        },
+      ];
+
+      expect(parseBackup(serializeBackup(inputs))).toEqual(inputs);
+    });
+
+    it('reads a backup made before reps as steps without reps', () => {
+      const json = JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        exportedAt: new Date().toISOString(),
+        checklists: [{ title: 'Old', items: [{ text: 'Plank', timer: 45 }] }],
+      });
+
+      expect(parseBackup(json)).toEqual([
+        { title: 'Old', steps: [{ text: 'Plank', timerSeconds: 45, targetReps: null }] },
+      ]);
+    });
+
+    it('rejects reps that are not whole numbers from 0 to 999 (null included)', () => {
+      for (const reps of [-1, 1000, 2.5, '15', null]) {
+        const json = JSON.stringify({
+          format: BACKUP_FORMAT,
+          version: BACKUP_VERSION,
+          exportedAt: new Date().toISOString(),
+          checklists: [{ title: 'Bad', items: [{ text: 'Squats', reps }] }],
+        });
+        expect(() => parseBackup(json)).toThrow(/reps/i);
+      }
+    });
   });
 });

@@ -39,8 +39,8 @@ const saved: Routine = {
   title: 'Morning stretch',
   colorKey: 'teal-1',
   steps: [
-    { id: 's1', text: 'Neck rolls', order: 0, timerSeconds: 30 },
-    { id: 's2', text: 'Breathe', order: 1, timerSeconds: null },
+    { id: 's1', text: 'Neck rolls', order: 0, timerSeconds: 30, targetReps: null },
+    { id: 's2', text: 'Breathe', order: 1, timerSeconds: null, targetReps: null },
   ],
 };
 
@@ -218,7 +218,7 @@ describe('routine editor model', () => {
     it('leaves an undo row in its place when another step moves, so UNDO puts the step back there', () => {
       let state = createEditorState({
         kind: 'edit',
-        routine: { ...saved, steps: ['A', 'B', 'C', 'D'].map((text, order) => ({ id: text, text, order, timerSeconds: null })) },
+        routine: { ...saved, steps: ['A', 'B', 'C', 'D'].map((text, order) => ({ id: text, text, order, timerSeconds: null, targetReps: null })) },
       });
       const b = realSteps(state)[1].localId;
       state = deleteStep(state, b, 56);

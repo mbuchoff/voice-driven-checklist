@@ -164,6 +164,7 @@ describe('RunScreen presentation', () => {
           text: `Step ${index + 1}`,
           order: index,
           timerSeconds: null,
+          targetReps: null,
         })),
       };
       setup({ snapshot: longSnapshot });
@@ -230,8 +231,9 @@ describe('RunScreen presentation', () => {
               text: 'A long step that wraps across several lines on a phone screen',
               order: 0,
               timerSeconds: null,
+              targetReps: null,
             },
-            { id: 'short', text: 'Short step', order: 1, timerSeconds: null },
+            { id: 'short', text: 'Short step', order: 1, timerSeconds: null, targetReps: null },
           ],
         },
       });
@@ -260,6 +262,7 @@ describe('RunScreen presentation', () => {
               text: 'Drink a full glass of water',
               order: 0,
               timerSeconds: null,
+              targetReps: null,
             },
           ],
         },

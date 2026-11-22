@@ -139,7 +139,7 @@ describe('RunScreen stop control', () => {
       snapshot: {
         routineId: 'one-step',
         routineTitle: 'One step',
-        steps: [{ id: 'only', text: 'Only step', order: 0, timerSeconds: null }],
+        steps: [{ id: 'only', text: 'Only step', order: 0, timerSeconds: null, targetReps: null }],
       },
     });
     await flush();

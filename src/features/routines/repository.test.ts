@@ -7,6 +7,7 @@ import {
   listRoutines,
   reorderRoutines,
   restoreRoutine,
+  saveConfirmedReps,
   updateRoutine,
 } from './repository';
 import { isRoutineColorKey } from './routineColors';
@@ -355,7 +356,10 @@ describe('routine repository', () => {
         {
           title: 'Beta',
           colorKey: expect.any(String),
-          steps: [{ text: 'first', timerSeconds: null }, { text: 'second', timerSeconds: null }],
+          steps: [
+            { text: 'first', timerSeconds: null, targetReps: null },
+            { text: 'second', timerSeconds: null, targetReps: null },
+          ],
         },
         { title: 'Later', colorKey: expect.any(String), steps: [] },
       ]);
@@ -687,8 +691,8 @@ describe('routine repository', () => {
           title: 'Stretch',
           colorKey: 'lime-1',
           steps: [
-            { text: 'Plank', timerSeconds: 45 },
-            { text: 'Rest', timerSeconds: null },
+            { text: 'Plank', timerSeconds: 45, targetReps: null },
+            { text: 'Rest', timerSeconds: null, targetReps: null },
           ],
         },
       ]);
@@ -725,6 +729,139 @@ describe('routine repository', () => {
       await restoreRoutine(db, deleted!);
 
       expect((await listRoutines(db)).map((routine) => routine.title)).toEqual(['C', 'B', 'A']);
+    });
+  });
+  describe('target reps', () => {
+    it('saves each step\'s target reps, none by default, and reads them back', async () => {
+      const db = await setup();
+      const created = await createRoutine(db, {
+        title: 'Morning reset',
+        steps: [
+          { text: 'Squats', timerSeconds: 45, targetReps: 15 },
+          { text: 'Push-ups', targetReps: 10 },
+          { text: 'Open the blinds' },
+        ],
+      });
+
+      const loaded = await getRoutine(db, created.id);
+      expect(loaded?.steps.map(({ text, timerSeconds, targetReps }) => ({ text, timerSeconds, targetReps }))).toEqual([
+        { text: 'Squats', timerSeconds: 45, targetReps: 15 },
+        { text: 'Push-ups', timerSeconds: null, targetReps: 10 },
+        { text: 'Open the blinds', timerSeconds: null, targetReps: null },
+      ]);
+    });
+
+    // A finished run can leave 0 (you did none), and the editor keeps it until changed.
+    it('keeps a target of 0 through an update', async () => {
+      const db = await setup();
+      const created = await createRoutine(db, { title: 'R', steps: [{ text: 'Squats', targetReps: 15 }] });
+
+      await updateRoutine(db, created.id, { title: 'R', steps: [{ text: 'Squats', targetReps: 0 }] });
+
+      expect((await getRoutine(db, created.id))?.steps[0].targetReps).toBe(0);
+    });
+
+    it('rejects target reps that are not whole numbers from 0 to 999', async () => {
+      const db = await setup();
+      for (const targetReps of [-1, 1000, 2.5]) {
+        await expect(
+          createRoutine(db, { title: 'Bad', steps: [{ text: 'Step', targetReps }] }),
+        ).rejects.toThrow(/reps/i);
+      }
+      expect(await listRoutines(db)).toEqual([]);
+    });
+
+    it('exports and imports target reps with each step', async () => {
+      const db = await setup();
+      await createRoutine(db, {
+        title: 'Morning reset',
+        colorKey: 'lime-1',
+        steps: [{ text: 'Squats', timerSeconds: 45, targetReps: 15 }, { text: 'Rest' }],
+      });
+
+      const exported = await exportAllRoutines(db);
+      expect(exported).toEqual([
+        {
+          title: 'Morning reset',
+          colorKey: 'lime-1',
+          steps: [
+            { text: 'Squats', timerSeconds: 45, targetReps: 15 },
+            { text: 'Rest', timerSeconds: null, targetReps: null },
+          ],
+        },
+      ]);
+
+      const other = await setup();
+      await importRoutines(other, exported);
+      const [imported] = await listRoutines(other);
+      expect((await getRoutine(other, imported.id))?.steps.map((step) => step.targetReps)).toEqual([15, null]);
+    });
+
+    describe('saving a finished run\'s confirmed reps', () => {
+      it('makes each confirmed reps the step\'s new target, 0 included, and changes nothing else', async () => {
+        const db = await setup();
+        const created = await createRoutine(db, {
+          title: 'Morning reset',
+          steps: [
+            { text: 'Squats', timerSeconds: 45, targetReps: 15 },
+            { text: 'Lunges', timerSeconds: 40, targetReps: 12 },
+            { text: 'Open the blinds' },
+          ],
+        });
+        const [squats, lunges, blinds] = created.steps;
+
+        await saveConfirmedReps(db, created.id, [
+          { stepId: squats.id, reps: 18 },
+          { stepId: lunges.id, reps: 0 },
+        ]);
+
+        expect(await getRoutine(db, created.id)).toEqual({
+          ...created,
+          steps: [
+            { ...squats, targetReps: 18 },
+            { ...lunges, targetReps: 0 },
+            blinds,
+          ],
+        });
+      });
+
+      // Possible only when the routine is saved in another web tab during the run.
+      it('skips steps that no longer exist, silently', async () => {
+        const db = await setup();
+        const created = await createRoutine(db, { title: 'R', steps: [{ text: 'Squats', targetReps: 15 }] });
+        const updated = await updateRoutine(db, created.id, { title: 'R', steps: [{ text: 'Squats', targetReps: 15 }] });
+
+        await saveConfirmedReps(db, created.id, [{ stepId: created.steps[0].id, reps: 20 }]);
+
+        expect((await getRoutine(db, created.id))?.steps).toEqual(updated.steps);
+      });
+
+      it('never touches another routine\'s steps', async () => {
+        const db = await setup();
+        const mine = await createRoutine(db, { title: 'Mine', steps: [{ text: 'Squats', targetReps: 15 }] });
+        const other = await createRoutine(db, { title: 'Other', steps: [{ text: 'Squats', targetReps: 15 }] });
+
+        await saveConfirmedReps(db, mine.id, [{ stepId: other.steps[0].id, reps: 30 }]);
+
+        expect((await getRoutine(db, other.id))?.steps[0].targetReps).toBe(15);
+      });
+
+      it('rejects reps outside 0 to 999 and saves none of them', async () => {
+        const db = await setup();
+        const created = await createRoutine(db, {
+          title: 'R',
+          steps: [{ text: 'Squats', targetReps: 15 }, { text: 'Lunges', targetReps: 12 }],
+        });
+
+        await expect(
+          saveConfirmedReps(db, created.id, [
+            { stepId: created.steps[0].id, reps: 20 },
+            { stepId: created.steps[1].id, reps: 1000 },
+          ]),
+        ).rejects.toThrow(/reps/i);
+
+        expect((await getRoutine(db, created.id))?.steps.map((step) => step.targetReps)).toEqual([15, 12]);
+      });
     });
   });
 });

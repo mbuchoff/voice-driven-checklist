@@ -66,7 +66,7 @@ describe('database migrations', () => {
     });
     await expect(
       db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'),
-    ).resolves.toEqual({ user_version: 4 });
+    ).resolves.toEqual({ user_version: 5 });
     await expect(devicePreference(db)).resolves.toEqual({
       theme: 'system',
       sound: 'chime',
@@ -207,7 +207,7 @@ describe('database migrations', () => {
     });
     await expect(
       db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'),
-    ).resolves.toEqual({ user_version: 4 });
+    ).resolves.toEqual({ user_version: 5 });
   });
 
   it('rolls back version-three ordering when its migration fails', async () => {
@@ -376,7 +376,7 @@ describe('database migrations', () => {
       });
       await expect(
         db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'),
-      ).resolves.toEqual({ user_version: 4 });
+      ).resolves.toEqual({ user_version: 5 });
     });
 
     it('stores the color each routine showed before, as its nearest of the thirty', async () => {
@@ -443,6 +443,99 @@ describe('database migrations', () => {
       await expect(
         db.getAllAsync<{ name: string }>('PRAGMA table_info(checklist_items)'),
       ).resolves.not.toContainEqual(expect.objectContaining({ name: 'timer_seconds' }));
+    });
+  });
+
+  describe('version five: target reps', () => {
+    // The schema migrations 1 to 4 produced, frozen as it shipped (version 4
+    // reached the Play internal track on 2026-11-12), with a small library.
+    const VERSION_FOUR_LIBRARY = `
+      CREATE TABLE account_preferences (
+        id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+        mode TEXT NOT NULL CHECK (mode IN ('unselected', 'local', 'google')),
+        cognito_sub TEXT,
+        display_name TEXT,
+        email TEXT,
+        CHECK (
+          (mode = 'google' AND cognito_sub IS NOT NULL)
+          OR
+          (
+            mode IN ('unselected', 'local')
+            AND cognito_sub IS NULL
+            AND display_name IS NULL
+            AND email IS NULL
+          )
+        )
+      );
+      CREATE TABLE device_preferences (
+        id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+        theme TEXT NOT NULL CHECK (theme IN ('system', 'light', 'dark')),
+        sound TEXT NOT NULL CHECK (sound IN ('chime', 'wood', 'ping', 'quiet'))
+      , routine_reorder_hint_dismissed INTEGER NOT NULL DEFAULT 0
+              CHECK (routine_reorder_hint_dismissed IN (0, 1)));
+      CREATE TABLE "routines" (
+        id TEXT PRIMARY KEY NOT NULL,
+        title TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      , library_position INTEGER, color TEXT NOT NULL DEFAULT 'green-2');
+      CREATE TABLE "steps" (
+        id TEXT PRIMARY KEY NOT NULL,
+        routine_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        text TEXT NOT NULL, timer_seconds INTEGER
+              CHECK (timer_seconds IS NULL OR timer_seconds BETWEEN 1 AND 3600),
+        FOREIGN KEY (routine_id) REFERENCES "routines"(id) ON DELETE CASCADE
+      );
+      CREATE UNIQUE INDEX routines_unique_library_position
+              ON routines (library_position);
+      CREATE UNIQUE INDEX steps_unique_position ON steps (routine_id, position);
+      INSERT INTO account_preferences (id, mode) VALUES (1, 'local');
+      INSERT INTO device_preferences (id, theme, sound, routine_reorder_hint_dismissed)
+      VALUES (1, 'system', 'chime', 0);
+      INSERT INTO routines (id, title, created_at, updated_at, library_position, color)
+      VALUES ('morning', 'Morning reset', 1, 2, 0, 'orange-1');
+      INSERT INTO steps (id, routine_id, position, text, timer_seconds)
+      VALUES
+        ('s1', 'morning', 0, 'Stretch while you wake up', 90),
+        ('s2', 'morning', 1, 'Fill the kettle', NULL),
+        ('s3', 'morning', 2, 'Squats', 45);
+      PRAGMA user_version = 4;
+    `;
+
+    it('gives every step of a version-four library an empty reps target and keeps its timer', async () => {
+      const db = createTestDatabase();
+      await db.execAsync(VERSION_FOUR_LIBRARY);
+
+      await runMigrations(db);
+
+      await expect(
+        db.getAllAsync('SELECT id, text, timer_seconds, reps_target FROM steps ORDER BY position'),
+      ).resolves.toEqual([
+        { id: 's1', text: 'Stretch while you wake up', timer_seconds: 90, reps_target: null },
+        { id: 's2', text: 'Fill the kettle', timer_seconds: null, reps_target: null },
+        { id: 's3', text: 'Squats', timer_seconds: 45, reps_target: null },
+      ]);
+      await expect(
+        db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'),
+      ).resolves.toEqual({ user_version: 5 });
+    });
+
+    // A finished run can store 0 (you did none); the editor itself never sets it.
+    it('accepts reps targets from 0 to 999 and rejects anything else', async () => {
+      const db = createTestDatabase();
+      await db.execAsync(VERSION_FOUR_LIBRARY);
+      await runMigrations(db);
+
+      for (const good of [0, 1, 15, 999]) {
+        await db.runAsync('UPDATE steps SET reps_target = ? WHERE id = ?', good, 's3');
+      }
+      for (const bad of [-1, 1000]) {
+        await expect(
+          db.runAsync('UPDATE steps SET reps_target = ? WHERE id = ?', bad, 's3'),
+        ).rejects.toHaveProperty('message', expect.stringMatching(/constraint/i));
+      }
+      await db.runAsync('UPDATE steps SET reps_target = NULL WHERE id = ?', 's3');
     });
   });
 });

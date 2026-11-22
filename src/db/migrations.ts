@@ -125,6 +125,14 @@ const migrations: Migration[] = [
       );
     }
   },
+  // Target reps on a step. The editor sets 1 to 999; a finished run can also
+  // store 0 (you did none).
+  async (db) => {
+    await db.execAsync(`
+      ALTER TABLE steps ADD COLUMN reps_target INTEGER
+        CHECK (reps_target IS NULL OR reps_target BETWEEN 0 AND 999);
+    `);
+  },
 ];
 
 export async function runMigrations(db: Database): Promise<void> {

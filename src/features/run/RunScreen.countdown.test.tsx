@@ -12,9 +12,9 @@ const timed: RoutineRunSnapshot = {
   routineId: 'stretch',
   routineTitle: 'Stretch',
   steps: [
-    { id: 's1', text: 'Plank', order: 0, timerSeconds: 5 },
-    { id: 's2', text: 'Rest', order: 1, timerSeconds: null },
-    { id: 's3', text: 'Side plank', order: 2, timerSeconds: 3 },
+    { id: 's1', text: 'Plank', order: 0, timerSeconds: 5, targetReps: null },
+    { id: 's2', text: 'Rest', order: 1, timerSeconds: null, targetReps: null },
+    { id: 's3', text: 'Side plank', order: 2, timerSeconds: 3, targetReps: null },
   ],
 };
 

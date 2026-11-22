@@ -32,7 +32,7 @@ it('shares an in-flight open and retains the successfully initialized connection
     expect(await open()).toBe(opened);
     expect(open()).toBe(first);
     expect(mockOpen).toHaveBeenCalledTimes(1);
-    await expect(database.getFirstAsync('PRAGMA user_version')).resolves.toEqual({ user_version: 4 });
+    await expect(database.getFirstAsync('PRAGMA user_version')).resolves.toEqual({ user_version: 5 });
   } finally {
     await database.closeAsync();
   }
@@ -76,7 +76,7 @@ it('closes a failed migration connection and safely retries the same persisted l
 
     const database = await open();
     expect(mockOpen).toHaveBeenCalledTimes(2);
-    await expect(database.getFirstAsync('PRAGMA user_version')).resolves.toEqual({ user_version: 4 });
+    await expect(database.getFirstAsync('PRAGMA user_version')).resolves.toEqual({ user_version: 5 });
     await expect(database.getAllAsync('SELECT id,title,library_position FROM routines'))
       .resolves.toEqual([{ id: 'kept', title: 'Kept routine', library_position: 0 }]);
     await expect(database.getAllAsync('SELECT text FROM steps')).resolves.toEqual([{ text: 'Kept step' }]);
