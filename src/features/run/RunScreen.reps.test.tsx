@@ -180,6 +180,22 @@ describe('RunScreen reps', () => {
         expect(screen.getByText('All done')).toBeOnTheScreen();
       });
 
+      it('asks once when Back is pressed again while it\'s asking, and leaves once', async () => {
+        let answer: (leave: boolean) => void = () => undefined;
+        const confirmLeave = jest.fn(() => new Promise<boolean>((resolve) => { answer = resolve; }));
+        const { onExit } = await finish({ onSaveReps: jest.fn(), confirmLeave });
+
+        await act(async () => {
+          backHandler?.();
+          backHandler?.();
+        });
+        await act(async () => answer(true));
+        await flush();
+
+        expect(confirmLeave).toHaveBeenCalledTimes(1);
+        expect(onExit).toHaveBeenCalledTimes(1);
+      });
+
       it('leaves without saving anything on "Leave"', async () => {
         const onSaveReps = jest.fn();
         const confirmLeave = jest.fn(async () => true);

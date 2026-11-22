@@ -530,6 +530,8 @@ export function RunScreen({
   // Only "Back to Routines" finishes a run; leaving "All done" any other way
   // saves nothing, so Back asks first when there are reps to lose.
   const hasReps = Object.keys(state.reps).length > 0;
+  // While it's asking, Back asks nothing more.
+  const askingToLeaveRef = useRef(false);
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
@@ -537,10 +539,15 @@ export function RunScreen({
         void onRequestStop();
       } else if (!hasReps) {
         void onExit();
-      } else {
-        void confirmLeave().then((leave) => {
-          if (leave) void onExit();
-        });
+      } else if (!askingToLeaveRef.current) {
+        askingToLeaveRef.current = true;
+        void confirmLeave()
+          .then((leave) => {
+            if (leave) void onExit();
+          })
+          .finally(() => {
+            askingToLeaveRef.current = false;
+          });
       }
       return true;
     });
