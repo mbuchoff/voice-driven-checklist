@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, type ReactNode } from 'react';
+import { memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -8,6 +8,7 @@ import Animated, {
   type DerivedValue,
   type SharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnUI } from 'react-native-worklets';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import type { PreviousMove } from '../runReducer';
@@ -202,6 +203,35 @@ export function setButtonMotion(motion: ButtonMotion, timed: boolean, animate: b
   motion.calm.value = withTiming(timed ? 1 : 0, { duration: COLOR_MS });
   motion.pauseRoom.value = withTiming(timed ? 1 : 0, SLIDE);
   motion.pauseFade.value = withTiming(timed ? 1 : 0, { duration: 300 });
+}
+
+/**
+ * Next's and Pause's looks for the step on screen. A step change moves them
+ * at the press (`prepare` says whether they change; the move's worklet calls
+ * setButtonMotion); a step whose timer changes another way moves them here.
+ */
+export function useButtonMotion(timed: boolean) {
+  const grow = useSharedValue(timed ? 1 : 2.2);
+  const calm = useSharedValue(timed ? 1 : 0);
+  const pauseRoom = useSharedValue(timed ? 1 : 0);
+  const pauseFade = useSharedValue(timed ? 1 : 0);
+  const motion = useMemo<ButtonMotion>(() => ({ grow, calm, pauseRoom, pauseFade }), [calm, grow, pauseFade, pauseRoom]);
+  const shownTimed = useRef(timed);
+  useEffect(() => {
+    if (shownTimed.current === timed) return;
+    shownTimed.current = timed;
+    scheduleOnUI(() => {
+      'worklet';
+      setButtonMotion(motion, timed, true);
+    });
+  }, [motion, timed]);
+  /** Whether a move to a step with (or without) a timer changes the buttons (JS thread; the move takes it). */
+  const prepare = (isTimed: boolean) => {
+    const changes = shownTimed.current !== isTimed;
+    shownTimed.current = isTimed;
+    return changes;
+  };
+  return { motion, prepare };
 }
 
 export const SideButtons = memo(function SideButtons({
