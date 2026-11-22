@@ -438,7 +438,8 @@ export function RunScreen({
 
   useEffect(() => {
     const seconds = currentStep?.timerSeconds;
-    const reps = currentStep?.targetReps;
+    // This run's reps for the step (its target until changed).
+    const reps = state.reps[state.currentStepIndex] ?? currentStep?.targetReps;
     if ((!seconds && reps == null) || !talkBackEnabled) return;
     const parts: string[] = [];
     if (seconds) parts.push(`Timed step, ${formatTimerWords(seconds)}`);

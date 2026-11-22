@@ -74,6 +74,20 @@ describe('RunScreen reps', () => {
     expect(announce).toHaveBeenCalledWith('Timed step, 45 seconds. 15 reps.');
   });
 
+  it('announces the reps as dialled in this run on coming back to a step, with TalkBack', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
+    setup({ screenReaderEnabled: true, snapshot: morning });
+    await flush();
+    fireEvent(screen.getByTestId('run-reps-dial-0'), 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
+    await flush();
+    await next();
+
+    fireEvent.press(screen.getByTestId('manual-previous'));
+    await flush();
+
+    expect(announce).toHaveBeenLastCalledWith('16 reps.');
+  });
+
   describe('"All done"', () => {
     async function finish(options: Parameters<typeof setup>[0] = {}) {
       const run = setup({ snapshot: morning, ...options });
