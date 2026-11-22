@@ -185,8 +185,11 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   });
 
   useEffect(() => {
-    clock.paused.value = paused;
-    pausedSV.value = paused;
+    scheduleOnUI(() => {
+      'worklet';
+      clock.paused.value = paused;
+      pausedSV.value = paused;
+    });
   }, [clock.paused, paused, pausedSV]);
 
   const drawing = useMemo(
@@ -200,21 +203,32 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   useLayoutEffect(() => {
     const time = scenes[shownIndex.current]?.time;
     if (!time) return;
-    frameX.value = stageLeft + time.cx + scenes[shownIndex.current].unit.left;
-    frameY.value = time.cy;
-    frameSize.value = time.fontSize;
-    frameScale.value = time.scale;
-    if (!shown.value && timedSV.value) shown.value = true;
+    const x = stageLeft + time.cx + scenes[shownIndex.current].unit.left;
+    scheduleOnUI(() => {
+      'worklet';
+      frameX.value = x;
+      frameY.value = time.cy;
+      frameSize.value = time.fontSize;
+      frameScale.value = time.scale;
+      if (!shown.value && timedSV.value) shown.value = true;
+    });
   }, [frameScale, frameSize, frameX, frameY, scenes, shown, stageLeft, timedSV]);
 
   // ---- Starting a move: the words, lines, lift and time all set off at once.
   const shownText = useRef(countdown ? formatClock(countdown.remainingSeconds) : '');
+  /** Until when (Date.now()) the digits are flipping; ticks don't touch the arc meanwhile. */
+  const flipping = useRef(0);
   const arrivalRef = useRef(arrival);
   arrivalRef.current = arrival;
   const begunArrival = useRef(arrival);
   const confirmedRef = useRef(props.confirmed);
   confirmedRef.current = props.confirmed;
   const liftTarget = useRef(waitingForReps ? -LIFT : 0);
+  const scenesRef = useRef(scenes);
+  scenesRef.current = scenes;
+  // Everything here is plain arithmetic on the JS thread; every shared value
+  // is read and written in one UI-thread task (a JS-thread read of a shared
+  // value waits for the busy UI thread, which delayed the motion).
   const beginMove = useCallback(
     (to: number) => {
       const from = shownIndex.current;
@@ -224,36 +238,17 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       const wasTimed = !!steps[from]?.timerSeconds;
       const isTimed = !!target.timerSeconds;
       const full = isTimed ? formatClock(target.timerSeconds!) : '';
-      const time = scenesSV.value[to]?.time ?? null;
+      const toScene = scenesRef.current[to];
+      const time = toScene?.time ?? null;
       const liftTo = target.targetReps != null && !confirmedRef.current[to] ? -LIFT : 0;
       liftTarget.current = liftTo;
-      // The time: flip between two times, arrive, or recede; and calm down from the last seconds.
-      calmFrom.value = look.value;
-      calmT.value = 0;
-      pop.value = 1;
-      timedSV.value = isTimed;
-      alarm.value = 0;
-      clock.waveMs.value = WAVE_MS;
-      remaining.value = (target.timerSeconds ?? 0) * 1000;
       const mode = isTimed && wasTimed ? 'flip' : isTimed ? 'appear' : wasTimed ? 'recede' : 'none';
-      if (mode === 'flip') {
-        flip.value = { slots: digitFlipPlan(shownText.current, full, FLIP_MS) };
-        flipT.value = 0;
-        text.value = full;
-      } else if (mode === 'appear') {
-        flip.value = null;
-        text.value = full;
-        fraction.value = 1;
-        appear.value = 0;
-      } else if (mode === 'recede') {
-        ghost.value = { text: shownText.current, fraction: fraction.value, frame: frame.value, look: look.value };
-        ghostT.value = 0;
-        shown.value = false;
-        flip.value = null;
-      }
+      const plan = mode === 'flip' ? { slots: digitFlipPlan(shownText.current, full, FLIP_MS) } : null;
+      const was = shownText.current;
       shownText.current = full;
-      swellOn.value = 1;
-      const x = time ? stageLeft + scenesSV.value[to].unit.left + time.cx : 0;
+      flipping.current = mode === 'flip' ? Date.now() + FLIP_MS : 0;
+      const x = time ? stageLeft + toScene.unit.left + time.cx : 0;
+      const remainingTo = (target.timerSeconds ?? 0) * 1000;
       scheduleOnUI(() => {
         'worklet';
         // The words and lines.
@@ -261,8 +256,22 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         moveT.value = 0;
         moveT.value = withTiming(1, { duration: STEP_MOVE_MS, easing: Easing.linear });
         lift.value = withTiming(liftTo, LIFT_MOVE);
-        // The time.
+        // The time: flip between two times, arrive, or recede; and calm down from the last seconds.
+        if (mode === 'recede') {
+          ghost.value = { text: was, fraction: fraction.value, frame: frame.value, look: look.value };
+          ghostT.value = 0;
+          shown.value = false;
+          flip.value = null;
+        }
+        calmFrom.value = look.value;
+        calmT.value = 0;
         calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
+        pop.value = 1;
+        timedSV.value = isTimed;
+        alarm.value = 0;
+        clock.waveMs.value = WAVE_MS;
+        remaining.value = remainingTo;
+        swellOn.value = 1;
         if (time) {
           if (mode === 'flip') {
             frameX.value = withTiming(x, GLIDE_MOVE);
@@ -278,11 +287,18 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           shown.value = true;
         }
         if (mode === 'flip') {
+          flip.value = plan;
+          text.value = full;
+          flipT.value = 0;
           flipT.value = withTiming(FLIP_MS, { duration: FLIP_MS, easing: Easing.linear }, (finished) => {
             if (finished) flip.value = null;
           });
           fraction.value = withTiming(1, { duration: FLIP_MS, easing: Easing.out(Easing.cubic) });
         } else if (mode === 'appear') {
+          flip.value = null;
+          text.value = full;
+          fraction.value = 1;
+          appear.value = 0;
           appear.value = withDelay(120, withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }));
         } else if (mode === 'recede') {
           ghostT.value = withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }, (finished) => {
@@ -326,41 +342,51 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   useEffect(() => {
     if (remainingMs == null || remainingSeconds == null || !totalSeconds) return;
     const ms = remainingMs;
-    remaining.value = paused ? ms : withTiming(Math.max(0, ms - 250), { duration: 250, easing: Easing.linear });
-    if (!flip.value) fraction.value = withTiming(ms / 1000 / totalSeconds, { duration: 350, easing: Easing.linear });
+    const isFlipping = Date.now() < flipping.current;
     const next = formatClock(remainingSeconds);
+    let closeRoom = false;
+    let newText: string | null = null;
     if (next !== shownText.current) {
       const was = shownText.current;
       shownText.current = next;
       // A lost digit's room closes instead of the whole time jumping (10:00 → 9:59).
-      if (!flip.value && was.length > next.length && /^\d/.test(was)) {
+      closeRoom = !isFlipping && was.length > next.length && /^\d/.test(was);
+      newText = next;
+    }
+    const newSecond = remainingSeconds !== lastSecond.current;
+    lastSecond.current = remainingSeconds;
+    const out = runningOut(ms);
+    const lastSeconds = newSecond && !paused && out.inWindow;
+    const calm = newSecond && !(lastSeconds);
+    const popNow = lastSeconds ? secondPop(remainingSeconds, out.stepped) : null;
+    const fill = ms / 1000 / totalSeconds;
+    // Applied on the UI thread, where reading the shared values costs nothing.
+    scheduleOnUI(() => {
+      'worklet';
+      remaining.value = paused ? ms : withTiming(Math.max(0, ms - 250), { duration: 250, easing: Easing.linear });
+      if (!isFlipping) fraction.value = withTiming(fill, { duration: 350, easing: Easing.linear });
+      if (closeRoom) {
         closingWidth.value = 0.7217 - 0.015;
         closing.value = 0;
         closing.value = withTiming(1, { duration: 400, easing: Easing.linear });
       }
-      text.value = next;
-    }
-    const second = remainingSeconds;
-    if (second !== lastSecond.current) {
-      lastSecond.current = second;
-      const out = runningOut(ms);
-      if (!paused && out.inWindow) {
+      if (newText != null) text.value = newText;
+      if (lastSeconds) {
         alarm.value = out.stepped;
         clock.beatMs.value = out.beatMs;
         clock.waveMs.value = 2 * out.beatMs;
         if (swellOn.value === 1) swellOn.value = withTiming(0, { duration: 350, easing: Easing.bezier(0.22, 0.75, 0.2, 1) });
-        const popNow = secondPop(second, out.stepped);
         if (popNow) {
           pop.value = popNow.scale;
           pop.value = withTiming(1, { duration: popNow.durationMs, easing: Easing.bezier(0.2, 0.8, 0.3, 1) });
           if (popNow.ripple) ripples.value = [...ripples.value.filter((r) => clock.now.value - r.start < 800), { to: popNow.ripple, start: clock.now.value }];
         }
-      } else {
+      } else if (calm) {
         alarm.value = 0;
         clock.waveMs.value = WAVE_MS;
       }
-    }
-  }, [alarm, clock.beatMs, clock.now, clock.waveMs, closing, closingWidth, flip, fraction, paused, pop, remaining, remainingMs, remainingSeconds, ripples, swellOn, text, totalSeconds]);
+    });
+  }, [alarm, clock.beatMs, clock.now, clock.waveMs, closing, closingWidth, fraction, paused, pop, remaining, remainingMs, remainingSeconds, ripples, swellOn, text, totalSeconds]);
 
   // A timer that reaches zero sends out one bigger ripple as the run moves on.
   const prevRemaining = useRef(remainingMs);
@@ -368,7 +394,10 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     const was = prevRemaining.current;
     prevRemaining.current = remainingMs;
     if (was != null && was > 0 && remainingMs != null && remainingMs <= 0) {
-      ripples.value = [...ripples.value, { to: 2.4, start: clock.now.value }];
+      scheduleOnUI(() => {
+        'worklet';
+        ripples.value = [...ripples.value, { to: 2.4, start: clock.now.value }];
+      });
     }
   }, [clock.now, remainingMs, ripples]);
 
@@ -377,11 +406,14 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   useEffect(() => {
     if (wasPaused.current === paused) return;
     wasPaused.current = paused;
-    calmFrom.value = look.value;
-    calmT.value = 0;
-    calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
-    swellOn.value = withTiming(paused ? 0 : 1, { duration: 350 });
-    if (paused) alarm.value = 0;
+    scheduleOnUI(() => {
+      'worklet';
+      calmFrom.value = look.value;
+      calmT.value = 0;
+      calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
+      swellOn.value = withTiming(paused ? 0 : 1, { duration: 350 });
+      if (paused) alarm.value = 0;
+    });
   }, [alarm, calmFrom, calmT, look, paused, swellOn]);
 
   // ---- Measuring text first.
