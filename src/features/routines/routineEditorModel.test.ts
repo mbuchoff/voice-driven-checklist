@@ -84,14 +84,14 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: saved });
       const neck = realSteps(state)[0].localId;
       state = openStep(state, neck, RECENT);
-      return { state: openStepPanel(state, neck, RECENT), neck };
+      return { state: openStepPanel(state, neck, RECENT, 'timer'), neck };
     }
     const timer = (state: EditorState, id: string) => realSteps(state).find((step) => step.localId === id)!.timerSeconds;
-    const captions = (state: EditorState) => [stepCaption(state.panel!.stepper, -1), stepCaption(state.panel!.stepper, 1)];
+    const captions = (state: EditorState) => [stepCaption(state.panel!.timer.stepper, -1), stepCaption(state.panel!.timer.stepper, 1)];
 
     it('opens with its quick picks, stepping by the smallest unit the step’s time uses', () => {
       const { state } = panelOnNeckRolls();
-      expect(state.panel).toMatchObject({ openedValue: 30, quickPicks: [30, 90, 60, 120] });
+      expect(state.panel?.timer).toMatchObject({ openedValue: 30, quickPicks: [30, 90, 60, 120] });
       expect(captions(state)).toEqual(['−15s', '+15s']);
     });
 
@@ -381,11 +381,11 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: morning });
       const [squats] = ids(state);
       state = openStepPanel(openStep(state, squats, RECENT), squats, RECENT, 'reps');
-      expect(state.panel).toMatchObject({ stepId: squats, side: 'reps', repsPicks: [5, 10, 15, 20] });
+      expect(state.panel).toMatchObject({ stepId: squats, side: 'reps', reps: { picks: [5, 10, 15, 20] } });
 
       state = switchPanelSide(state, 'timer');
       expect(state.panel?.side).toBe('timer');
-      expect(openStepPanel(state, squats, RECENT).panel?.side).toBe('timer');
+      expect(openStepPanel(state, squats, RECENT, 'timer').panel?.side).toBe('timer');
     });
 
     it('steps reps by one, turns them off below 1, gives 1 from off, and steps by five deep into a hold', () => {
@@ -409,7 +409,7 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: morning });
       const [squats, , pushUps] = ids(state);
       state = openStepPanel(openStep(state, pushUps, RECENT), pushUps, RECENT, 'reps');
-      expect(state.panel?.repsPicks).toEqual([0, 5, 10, 15]);
+      expect(state.panel?.reps.picks).toEqual([0, 5, 10, 15]);
       state = pressPanelReps(state, 1);
       state = pressPanelReps(state, -1);
       expect(realSteps(state)[2].targetReps).toBe(0);

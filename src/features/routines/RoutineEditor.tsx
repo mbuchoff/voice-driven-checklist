@@ -426,7 +426,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
         rowWidth={rowWidth}
         recent={recent}
         stepTimers={steps.map((step) => step.timerSeconds)}
-        shownSets={[model.open?.timeChips ?? NO_CANDIDATES, panel?.quickPicks ?? []]}
+        shownSets={[model.open?.timeChips ?? NO_CANDIDATES, panel?.timer.quickPicks ?? []]}
       >
         <EditorTopBar
           colors={colors}
@@ -648,10 +648,10 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
             stepText={panelStep.text}
             side={panel.side}
             value={panelStep.timerSeconds}
-            stepper={panel.stepper}
-            quickPicks={panel.quickPicks}
+            stepper={panel.timer.stepper}
+            quickPicks={panel.timer.quickPicks}
             targetReps={panelStep.targetReps}
-            repsPicks={panel.repsPicks}
+            repsPicks={panel.reps.picks}
             onSide={(side) => update((state) => switchPanelSide(state, side))}
             onStep={(dir) => update((state) => pressPanelStepper(state, dir))}
             onPick={(seconds) => update((state) => pickPanelTime(state, seconds))}

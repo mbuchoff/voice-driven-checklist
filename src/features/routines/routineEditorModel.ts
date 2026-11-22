@@ -61,13 +61,15 @@ export type StepPanelSession = {
   stepId: string;
   /** The side the panel shows. */
   side: StepSide;
-  /** The step's time when the panel opened. */
-  openedValue: number | null;
-  stepper: StepperState;
-  /** Fixed while the panel is open. */
-  quickPicks: number[];
+  timer: {
+    /** The step's time when the panel opened. */
+    openedValue: number | null;
+    stepper: StepperState;
+    /** Fixed while the panel is open. */
+    quickPicks: number[];
+  };
   /** The reps side's quick picks, fixed while the panel is open. */
-  repsPicks: number[];
+  reps: { picks: number[] };
 };
 
 /** A new routine starts with its color; an existing one with what's saved. */
@@ -346,7 +348,7 @@ export function openStepPanel(
   state: EditorState,
   id: string,
   recent: readonly number[],
-  side: StepSide = 'timer',
+  side: StepSide,
 ): EditorState {
   const step = findStep(state, id);
   if (!step) return state;
@@ -355,10 +357,12 @@ export function openStepPanel(
     panel: {
       stepId: id,
       side,
-      openedValue: step.timerSeconds,
-      stepper: initialStepper(step.timerSeconds),
-      quickPicks: chipCandidates(step.timerSeconds, recent),
-      repsPicks: repsCandidates(step.targetReps),
+      timer: {
+        openedValue: step.timerSeconds,
+        stepper: initialStepper(step.timerSeconds),
+        quickPicks: chipCandidates(step.timerSeconds, recent),
+      },
+      reps: { picks: repsCandidates(step.targetReps) },
     },
   };
 }
@@ -391,8 +395,8 @@ export function pressPanelStepper(state: EditorState, dir: -1 | 1): EditorState 
   const panel = state.panel;
   const step = panel ? findStep(state, panel.stepId) : undefined;
   if (!panel || !step) return state;
-  const next = pressStepper(panel.stepper, step.timerSeconds, dir);
-  return { ...setStepTimer(state, panel.stepId, next.value), panel: { ...panel, stepper: next.state } };
+  const next = pressStepper(panel.timer.stepper, step.timerSeconds, dir);
+  return { ...setStepTimer(state, panel.stepId, next.value), panel: { ...panel, timer: { ...panel.timer, stepper: next.state } } };
 }
 
 /**
@@ -403,7 +407,7 @@ export function pickPanelTime(state: EditorState, seconds: number | null): Edito
   const panel = state.panel;
   const step = panel ? findStep(state, panel.stepId) : undefined;
   if (!panel || !step || seconds === step.timerSeconds) return state;
-  return { ...setStepTimer(state, panel.stepId, seconds), panel: { ...panel, stepper: initialStepper(seconds) } };
+  return { ...setStepTimer(state, panel.stepId, seconds), panel: { ...panel, timer: { ...panel.timer, stepper: initialStepper(seconds) } } };
 }
 
 /**
@@ -419,6 +423,6 @@ export function closeStepPanel(
   const value = findStep(state, panel.stepId)?.timerSeconds ?? null;
   return {
     state: refreshOpenCandidates({ ...state, panel: null, open: state.open && { ...state.open, side: null } }, recent),
-    used: value && value !== panel.openedValue ? value : null,
+    used: value && value !== panel.timer.openedValue ? value : null,
   };
 }
