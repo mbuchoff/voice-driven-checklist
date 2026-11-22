@@ -11,6 +11,8 @@ import {
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { scheduleOnUI } from 'react-native-worklets';
 
+import { afterFirstDraw } from './startAfterMount';
+
 import type { Step } from '@/src/features/routines/types';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
@@ -327,7 +329,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       shown.value = false;
       flip.value = null;
     }
-    scheduleOnUI(() => {
+    afterFirstDraw(() => {
       'worklet';
       // Ease back out of the running-out look.
       calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
