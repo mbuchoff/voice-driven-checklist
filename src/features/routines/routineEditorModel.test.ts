@@ -2,7 +2,7 @@ import {
   addStep,
   canRun,
   canSave,
-  closeTimerPanel,
+  closeStepPanel,
   countedStepCount,
   createEditorState,
   deleteStep,
@@ -14,7 +14,7 @@ import {
   moveStep,
   needsSave,
   openStep,
-  openTimerPanel,
+  openStepPanel,
   pickOpenSide,
   pickPanelReps,
   pickPanelTime,
@@ -33,6 +33,7 @@ import {
   undoDeleteStep,
   type EditorState,
 } from './routineEditorModel';
+import { REPS_FAST_AFTER_REPEATS } from './reps';
 import { stepCaption } from './timers';
 import type { Routine } from './types';
 
@@ -83,7 +84,7 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: saved });
       const neck = realSteps(state)[0].localId;
       state = openStep(state, neck, RECENT);
-      return { state: openTimerPanel(state, neck, RECENT), neck };
+      return { state: openStepPanel(state, neck, RECENT), neck };
     }
     const timer = (state: EditorState, id: string) => realSteps(state).find((step) => step.localId === id)!.timerSeconds;
     const captions = (state: EditorState) => [stepCaption(state.panel!.stepper, -1), stepCaption(state.panel!.stepper, 1)];
@@ -113,14 +114,14 @@ describe('routine editor model', () => {
 
     it('closes back to typing with the step’s times again, remembering a changed time but not Off', () => {
       const { state, neck } = panelOnNeckRolls();
-      const changed = closeTimerPanel(pickPanelTime(state, 120), RECENT);
+      const changed = closeStepPanel(pickPanelTime(state, 120), RECENT);
       expect(changed.used).toBe(120);
       expect(changed.state.panel).toBeNull();
       expect(changed.state.openId).toBe(neck);
       expect(changed.state.openCandidates[0]).toBe(120);
 
-      expect(closeTimerPanel(state, RECENT).used).toBeNull();
-      expect(closeTimerPanel(pickPanelTime(state, null), RECENT).used).toBeNull();
+      expect(closeStepPanel(state, RECENT).used).toBeNull();
+      expect(closeStepPanel(pickPanelTime(state, null), RECENT).used).toBeNull();
     });
   });
 
@@ -379,18 +380,18 @@ describe('routine editor model', () => {
     it('opens the panel on the side it was opened from, and switches sides', () => {
       let state = createEditorState({ kind: 'edit', routine: morning });
       const [squats] = ids(state);
-      state = openTimerPanel(openStep(state, squats, RECENT), squats, RECENT, 'reps');
+      state = openStepPanel(openStep(state, squats, RECENT), squats, RECENT, 'reps');
       expect(state.panel).toMatchObject({ stepId: squats, side: 'reps', repsPicks: [5, 10, 15, 20] });
 
       state = switchPanelSide(state, 'timer');
       expect(state.panel?.side).toBe('timer');
-      expect(openTimerPanel(state, squats, RECENT).panel?.side).toBe('timer');
+      expect(openStepPanel(state, squats, RECENT).panel?.side).toBe('timer');
     });
 
-    it('steps reps by one, turns them off below 1, and gives 1 from off', () => {
+    it('steps reps by one, turns them off below 1, gives 1 from off, and steps by five deep into a hold', () => {
       let state = createEditorState({ kind: 'edit', routine: morning });
       const [squats] = ids(state);
-      state = openTimerPanel(openStep(state, squats, RECENT), squats, RECENT, 'reps');
+      state = openStepPanel(openStep(state, squats, RECENT), squats, RECENT, 'reps');
 
       state = pressPanelReps(state, 1);
       expect(realSteps(state)[0].targetReps).toBe(16);
@@ -399,7 +400,7 @@ describe('routine editor model', () => {
       expect(realSteps(state)[0].targetReps).toBeNull();
       state = pressPanelReps(state, 1);
       expect(realSteps(state)[0].targetReps).toBe(1);
-      state = pressPanelReps(state, 1, 5);
+      state = pressPanelReps(state, 1, REPS_FAST_AFTER_REPEATS + 1);
       expect(realSteps(state)[0].targetReps).toBe(5);
     });
 
@@ -407,7 +408,7 @@ describe('routine editor model', () => {
     it('reaches 0 only on a step that was saved with 0', () => {
       let state = createEditorState({ kind: 'edit', routine: morning });
       const [squats, , pushUps] = ids(state);
-      state = openTimerPanel(openStep(state, pushUps, RECENT), pushUps, RECENT, 'reps');
+      state = openStepPanel(openStep(state, pushUps, RECENT), pushUps, RECENT, 'reps');
       expect(state.panel?.repsPicks).toEqual([0, 5, 10, 15]);
       state = pressPanelReps(state, 1);
       state = pressPanelReps(state, -1);
@@ -415,7 +416,7 @@ describe('routine editor model', () => {
       state = pressPanelReps(state, -1);
       expect(realSteps(state)[2].targetReps).toBeNull();
 
-      state = openTimerPanel(openStep(state, squats, RECENT), squats, RECENT, 'reps');
+      state = openStepPanel(openStep(state, squats, RECENT), squats, RECENT, 'reps');
       state = pickPanelReps(state, 1);
       state = pressPanelReps(state, -1);
       expect(realSteps(state)[0].targetReps).toBeNull();
@@ -425,10 +426,10 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: morning });
       const [squats] = ids(state);
       state = pickOpenSide(openStep(state, squats, RECENT), 'reps');
-      state = openTimerPanel(state, squats, RECENT, 'reps');
+      state = openStepPanel(state, squats, RECENT, 'reps');
       state = pickPanelReps(state, 25);
 
-      state = closeTimerPanel(state, RECENT).state;
+      state = closeStepPanel(state, RECENT).state;
 
       expect(state.panel).toBeNull();
       expect(state.openSide).toBeNull();

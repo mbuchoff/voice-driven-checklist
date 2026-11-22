@@ -6,6 +6,7 @@ import type { Step } from '@/src/features/routines/types';
 
 import { repsWord } from '@/src/features/routines/reps';
 
+import { GLIDE_EASING } from './bezier';
 import { ConfirmButton, RepsDial } from './RepsDial';
 import { DIAL_GAP, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH } from './repsLine';
 import { RunBackground } from './RunChrome';
@@ -56,7 +57,7 @@ export function AllDone({
   const rise = useSharedValue(0);
   useEffect(() => {
     shown.value = withTiming(1, { duration: 450, easing: Easing.bezier(0.25, 0.1, 0.25, 1) });
-    rise.value = withTiming(1, { duration: 500, easing: Easing.bezier(0.22, 0.75, 0.2, 1) });
+    rise.value = withTiming(1, { duration: 500, easing: GLIDE_EASING });
   }, [rise, shown]);
   const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
   const lift = useAnimatedStyle(() => ({ transform: [{ translateY: 10 * (1 - rise.value) }] }));

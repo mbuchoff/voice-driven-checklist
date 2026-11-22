@@ -1,7 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 
 import { moveItem } from './reorder';
-import { pressRepsStepper, repsCandidates } from './reps';
+import { pressRepsStepper, repsCandidates, repsStepSize } from './reps';
 import type { RoutineColorKey } from './routineColors';
 import { chipCandidates, initialStepper, pressStepper, type StepperState } from './timers';
 import type { Routine, RoutineInput } from './types';
@@ -53,10 +53,10 @@ export type EditorState = {
   /** The open step's rep chips, fixed while it's open. */
   openRepsCandidates: number[];
   /** The panel (timer and reps), open over the open step. */
-  panel: TimerPanelSession | null;
+  panel: StepPanelSession | null;
 };
 
-export type TimerPanelSession = {
+export type StepPanelSession = {
   stepId: string;
   /** The side the panel shows. */
   side: StepSide;
@@ -356,7 +356,7 @@ export function displayTitle(state: EditorState, savedTitle?: string): string {
  * The panel opens on step `id`, on the side it was opened from, with a fresh
  * stepper and both sides' quick picks.
  */
-export function openTimerPanel(
+export function openStepPanel(
   state: EditorState,
   id: string,
   recent: readonly number[],
@@ -382,8 +382,12 @@ export function switchPanelSide(state: EditorState, side: StepSide): EditorState
   return state.panel ? { ...state, panel: { ...state.panel, side } } : state;
 }
 
-/** One press of the reps − or +, by 1, or by 5 while held long (see pressRepsStepper). */
-export function pressPanelReps(state: EditorState, dir: -1 | 1, size: 1 | 5 = 1): EditorState {
+/**
+ * One press of the reps − or +, `repeats` presses into a hold (0 for a tap):
+ * by 1, then by 5 once the hold has run a while (see pressRepsStepper).
+ */
+export function pressPanelReps(state: EditorState, dir: -1 | 1, repeats = 0): EditorState {
+  const size = repsStepSize(repeats);
   const panel = state.panel;
   const step = panel ? findStep(state, panel.stepId) : undefined;
   if (!panel || !step) return state;
@@ -420,7 +424,7 @@ export function pickPanelTime(state: EditorState, seconds: number | null): Edito
  * Done: back to typing in the step, with its times again (its new one
  * among them), and the time it used, if it changed and isn't Off.
  */
-export function closeTimerPanel(
+export function closeStepPanel(
   state: EditorState,
   recent: readonly number[],
 ): { state: EditorState; used: number | null } {

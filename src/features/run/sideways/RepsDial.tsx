@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -12,6 +11,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { TARGET_REPS_MAX } from '@/src/features/routines/validation';
 
+import { GLIDE_EASING } from './bezier';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
@@ -19,7 +19,7 @@ import { CHECK_CIRCLE, CHECK_TICK, DIAL_HEIGHT, DIAL_ITEM, DIAL_WIDTH } from './
 
 /** A drag this far (px) is a drag, not a tap. */
 const DRAG_SLOP = 4;
-const SETTLE = { duration: 250, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
+const SETTLE = { duration: 250, easing: GLIDE_EASING };
 
 /** The numbers the dial runs to: twice the target, or ten past the count. */
 export function dialMax(target: number, value: number) {

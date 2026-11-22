@@ -1,3 +1,5 @@
+import { FLEX_ASCENT, FLEX_DESCENT } from './flexMetrics';
+
 /**
  * The time's measurements, per font size (Roboto Flex at its largest optical
  * size, tabular digits). Advances are for the resting width and weight
@@ -10,9 +12,11 @@ export const TIME_LETTER_SPACING = -0.015;
 export const TIME_PADDING = 0.08;
 const DIGIT_ADVANCE = 0.7217;
 const COLON_ADVANCE = 0.2588;
-/** The font's ascent, per font size (USE_TYPO_METRICS: 1900 / 2048). */
-export const TIME_ASCENT = 1900 / 2048;
-export const TIME_DESCENT = 500 / 2048;
+/** One digit's room in the time, per font size: its advance and the letter spacing. */
+export const DIGIT_ROOM = DIGIT_ADVANCE + TIME_LETTER_SPACING;
+/** The font's ascent and descent, per font size. */
+export const TIME_ASCENT = FLEX_ASCENT;
+export const TIME_DESCENT = FLEX_DESCENT;
 /** Where the swell and flips turn, down from the top of the box (CSS transform-origin 50% 55%). */
 export const TIME_ORIGIN_Y = 0.55;
 

@@ -9,7 +9,7 @@ import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import type { RunStatus } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
-import { EASE_IN_OUT, GLIDE } from './bezier';
+import { EASE_IN_OUT, GLIDE, GLIDE_EASING } from './bezier';
 import { AlarmGlow, MicButton, RunBackground, setButtonMotion, SideButtons, VoiceCard, type MicState } from './RunChrome';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
@@ -17,19 +17,19 @@ import { arcFlickerOpacity, ALARM_RED, digitFlipPlan, formatClock, mixColor, run
 import { StepCarry, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure, type Scene } from './runScene';
 import { RunTime } from './RunTime';
-import { STEP_MOVE_MS, StepLine, StepWords, type MoveState } from './RunWords';
-import { lineIn, planMove, restingMove, type CardLabel, type LabelPlace } from './stepMoves';
+import { STEP_MOVE_MS, StepLine, StepWords } from './RunWords';
+import { lineIn, planMove, restingMove, type CardLabel, type LabelPlace, type MoveState } from './stepMoves';
 import { measureKey, TextMeasurer } from './TextMeasurer';
 import type { FlipState, GhostState, RippleState, TimeFrame, TimeLook } from './timeDrawing';
-import { TIME_GLYPH_SIZE } from './timeMetrics';
+import { DIGIT_ROOM, TIME_GLYPH_SIZE } from './timeMetrics';
 import { pingPong, useRunClock, WAVE_MS } from './useRunClock';
 
 /** Between two timed steps (or on a restart) the digits flip over 900 ms and the arc refills. */
 const FLIP_MS = 900;
 const RECEDE_MS = 520;
 const CALM_MS = 450;
-const LIFT_MOVE = { duration: 500, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
-const GLIDE_MOVE = { duration: STEP_MOVE_MS, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
+const LIFT_MOVE = { duration: 500, easing: GLIDE_EASING };
+const GLIDE_MOVE = { duration: STEP_MOVE_MS, easing: GLIDE_EASING };
 
 export type SidewaysRunViewProps = {
   title: string;
@@ -124,7 +124,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const ghost = useSharedValue<GhostState | null>(null);
   const ghostT = useSharedValue(0);
   const ripples = useSharedValue<RippleState[]>([]);
-  const rippleColor = useSharedValue(colors.accent);
   const frameX = useSharedValue(0);
   const frameY = useSharedValue(0);
   const frameSize = useSharedValue(0);
@@ -193,8 +192,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     return Math.ceil(((PixelRatio.get() * biggest * 1.05) / TIME_GLYPH_SIZE) * 8) / 8;
   }, [scenes]);
   const drawing = useMemo(
-    () => ({ shown, frame, lift, text, flip, flipT, closing, closingWidth, fraction, look, appear, ghost, ghostT, ripples, now: clock.now, rippleColor }),
-    [appear, clock.now, closing, closingWidth, flip, flipT, fraction, frame, ghost, ghostT, lift, look, ripples, rippleColor, shown, text],
+    () => ({ shown, frame, lift, text, flip, flipT, closing, closingWidth, fraction, look, appear, ghost, ghostT, ripples, now: clock.now, rippleColor: colors.accent }),
+    [appear, clock.now, closing, closingWidth, colors.accent, flip, flipT, fraction, frame, ghost, ghostT, lift, look, ripples, shown, text],
   );
 
   // Where the time sits for the step on screen, set straight away (first
@@ -416,7 +415,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       remaining.value = paused ? ms : withTiming(Math.max(0, ms - 250), { duration: 250, easing: Easing.linear });
       if (!isFlipping) fraction.value = withTiming(fill, { duration: 350, easing: Easing.linear });
       if (closeRoom) {
-        closingWidth.value = 0.7217 - 0.015;
+        closingWidth.value = DIGIT_ROOM;
         closing.value = 0;
         closing.value = withTiming(1, { duration: 400, easing: Easing.linear });
       }
@@ -425,7 +424,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         alarm.value = out.stepped;
         clock.beatMs.value = out.beatMs;
         clock.waveMs.value = 2 * out.beatMs;
-        if (swellOn.value === 1) swellOn.value = withTiming(0, { duration: 350, easing: Easing.bezier(0.22, 0.75, 0.2, 1) });
+        if (swellOn.value === 1) swellOn.value = withTiming(0, { duration: 350, easing: GLIDE_EASING });
         if (popNow) {
           pop.value = popNow.scale;
           pop.value = withTiming(1, { duration: popNow.durationMs, easing: Easing.bezier(0.2, 0.8, 0.3, 1) });
@@ -467,10 +466,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   }, [alarm, calmFrom, calmT, look, paused, swellOn]);
 
   // Stable handlers, so the reps aren't re-rendered on every countdown tick.
-  const { onSetReps: setReps, onConfirm: confirm, onReopen: reopen } = props;
-  const onSetReps = useCallback((k: number, n: number) => setReps(k, n), [setReps]);
-  const onConfirm = useCallback((k: number) => confirm(k), [confirm]);
-  const onReopen = useCallback((k: number) => reopen(k), [reopen]);
+  // RunScreen keeps these stable, so the reps aren't re-rendered on every countdown tick.
+  const { onSetReps, onConfirm, onReopen } = props;
   const onRepsEm = useCallback((h: number) => setRepsEm((was) => (was != null && Math.abs(was - h) < 0.01 ? was : h)), []);
 
   // ---- Measuring text first.

@@ -14,8 +14,6 @@ import { PanelQuickPicks } from './TimerChips';
 /** A held − or + presses again after this long, then repeatedly. */
 export const HOLD_REPEAT_DELAY_MS = 400;
 export const HOLD_REPEAT_MS = 150;
-/** A reps − or + held this many repeats moves by five from then on. */
-export const REPS_FAST_AFTER_REPEATS = 10;
 
 function StepperButton({
   colors,
@@ -233,7 +231,7 @@ function RepsPick({
  * Reps switch showing both values, and the chosen side's − value +, quick
  * picks ending in "No timer" or "No reps", and one Done.
  */
-export function TimerPanel({
+export function StepPanel({
   colors,
   stepNumber,
   stepText,
@@ -263,12 +261,12 @@ export function TimerPanel({
   onStep: (dir: -1 | 1) => void;
   /** A time, or null for "No timer". */
   onPick: (seconds: number | null) => void;
-  onStepReps: (dir: -1 | 1, size: 1 | 5) => void;
+  /** One press of the reps − or +, `repeats` presses into a hold (0 for a tap). */
+  onStepReps: (dir: -1 | 1, repeats: number) => void;
   /** A count, or null for "No reps". */
   onPickReps: (reps: number | null) => void;
   onDone: () => void;
 }) {
-  const fast = (repeats: number): 1 | 5 => (repeats > REPS_FAST_AFTER_REPEATS ? 5 : 1);
   return (
     <EditorSheet colors={colors} onDismiss={onDone} testID="timer-panel" accessibilityLabel="Timer and reps">
       {/* One block, so the sheet's gap doesn't space out the panel's parts. */}
@@ -336,7 +334,7 @@ export function TimerPanel({
                   label="One fewer rep"
                   caption="−1"
                   disabled={targetReps == null}
-                  onPress={(repeats) => onStepReps(-1, fast(repeats))}
+                  onPress={(repeats) => onStepReps(-1, repeats)}
                 />
               )}
               plus={(
@@ -347,7 +345,7 @@ export function TimerPanel({
                   label="One more rep"
                   caption="+1"
                   disabled={false}
-                  onPress={(repeats) => onStepReps(1, fast(repeats))}
+                  onPress={(repeats) => onStepReps(1, repeats)}
                 />
               )}
             >

@@ -16,6 +16,7 @@ import {
 import { measureKey, type TextStyleKey } from './TextMeasurer';
 import { TIME_FONT_SIZE, TIME_LINE_HEIGHT, timeBoxWidth } from './timeMetrics';
 import { formatClock } from './runningOut';
+import { FLEX_HEIGHT } from './flexMetrics';
 
 /** The gap between the step and its time. */
 export const STEP_TIME_GAP = 14;
@@ -23,7 +24,7 @@ export const STEP_TIME_GAP = 14;
 const PREVIOUS_GAP = 4;
 /** A neighbouring step's line: its height (CSS min-height) and line height per font size. */
 export const GHOST_LINE = 22;
-export const GHOST_LINE_HEIGHT = (1900 + 500) / 2048;
+export const GHOST_LINE_HEIGHT = FLEX_HEIGHT;
 /** How far everything above the reps rises while they wait for a ✓. */
 export const LIFT = 30;
 

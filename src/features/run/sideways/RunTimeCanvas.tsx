@@ -359,7 +359,7 @@ export default function RunTimeCanvas({
           blur: 0,
           ripples: d.ripples.value,
           now: d.now.value,
-          rippleColor: d.rippleColor.value,
+          rippleColor: d.rippleColor,
         }, fonts, store, sprites, glyphPixels);
       }
     }, { width, height });

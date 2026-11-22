@@ -29,6 +29,14 @@ export function repsCandidates(own: number | null): number[] {
   return reps.sort((a, b) => a - b);
 }
 
+/** A reps − or + held this many repeats moves by five from then on. */
+export const REPS_FAST_AFTER_REPEATS = 10;
+
+/** How far one press of a reps − or + moves, `repeats` presses into a hold (0 for the touch itself). */
+export function repsStepSize(repeats: number): 1 | 5 {
+  return repeats > REPS_FAST_AFTER_REPEATS ? 5 : 1;
+}
+
 /**
  * One press of the reps − or +, by `size` (1, or 5 to a multiple of five once
  * a hold has run a while). `lowest` is the lowest number the editor offers:

@@ -1,6 +1,6 @@
 import type { SharedValue } from 'react-native-reanimated';
 
-import { TIME_LINE_HEIGHT } from './timeMetrics';
+import type { DigitSlot } from './runningOut';
 
 type Readable<T> = Readonly<SharedValue<T>>;
 
@@ -38,7 +38,7 @@ export type TimeFrame = {
 
 export type FlipState = {
   /** Where each flip started (ms on the flip clock) and its plan. */
-  slots: { from: string; to: string; changed: boolean; outDelay: number; outMs: number; inDelay: number; inMs: number; widthWindow: { delay: number; ms: number } | null }[];
+  slots: DigitSlot[];
 };
 
 export type GhostState = {
@@ -73,7 +73,7 @@ export type TimeDrawing = {
   /** Ripples spreading from the time (800 ms each), on the run clock. */
   ripples: Readable<RippleState[]>;
   now: Readable<number>;
-  rippleColor: Readable<string>;
+  /** The ripples' colour (the scheme's accent). */
+  rippleColor: string;
 };
 
-export { TIME_LINE_HEIGHT };

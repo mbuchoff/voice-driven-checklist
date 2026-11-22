@@ -41,7 +41,7 @@ import { KeyboardHolder, useStepFocus } from './editor/stepFocus';
 import { LIST_PAD_X } from './editor/stepRowMetrics';
 import { StepRepsChips, StepSwitch } from './editor/StepRepsControls';
 import { ChipSizesProvider, StepTimerChips } from './editor/TimerChips';
-import { TimerPanel } from './editor/TimerPanel';
+import { StepPanel } from './editor/StepPanel';
 import { useRecentTimes } from './recentTimes';
 import { createRoutine, deleteRoutine, updateRoutine } from './repository';
 import { moveItem } from './reorder';
@@ -49,7 +49,7 @@ import {
   addStep,
   canRun,
   canSave,
-  closeTimerPanel,
+  closeStepPanel,
   countedStepCount,
   createEditorState,
   deleteStep,
@@ -62,7 +62,7 @@ import {
   moveStep,
   needsSave,
   openStep,
-  openTimerPanel,
+  openStepPanel,
   pickOpenSide,
   pickPanelReps,
   pickPanelTime,
@@ -292,7 +292,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
   // The panel's rules are the model's; it opens on the side its ⋯ was on,
   // and puts typing aside while it's up.
   const openPanel = (id: string, side: StepSide) => {
-    update((state) => openTimerPanel(state, id, recent, side));
+    update((state) => openStepPanel(state, id, recent, side));
     focus.putTypingAside();
   };
 
@@ -302,7 +302,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
   const closePanel = () => {
     const stepId = modelRef.current.panel?.stepId;
     if (!stepId) return;
-    const closed = closeTimerPanel(modelRef.current, recent);
+    const closed = closeStepPanel(modelRef.current, recent);
     update(() => closed.state);
     if (closed.used) remember(closed.used);
     focus.resumeTyping(stepId);
@@ -640,7 +640,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
         ) : null}
 
         {panel && panelStep ? (
-          <TimerPanel
+          <StepPanel
             colors={colors}
             stepNumber={numbers[panel.stepId]}
             stepText={panelStep.text}
@@ -653,7 +653,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
             onSide={(side) => update((state) => switchPanelSide(state, side))}
             onStep={(dir) => update((state) => pressPanelStepper(state, dir))}
             onPick={(seconds) => update((state) => pickPanelTime(state, seconds))}
-            onStepReps={(dir, size) => update((state) => pressPanelReps(state, dir, size))}
+            onStepReps={(dir, repeats) => update((state) => pressPanelReps(state, dir, repeats))}
             onPickReps={(reps) => update((state) => pickPanelReps(state, reps))}
             onDone={closePanel}
           />

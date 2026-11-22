@@ -1,3 +1,5 @@
+import { Easing } from 'react-native-reanimated';
+
 /**
  * A CSS `cubic-bezier()` timing function, usable on the UI thread, for
  * animations driven frame by frame (the word wave, the time's swell, the
@@ -51,3 +53,5 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
 export const EASE_IN_OUT = cubicBezier(0.42, 0, 0.58, 1);
 export const EASE_OUT = cubicBezier(0, 0, 0.58, 1);
 export const GLIDE = cubicBezier(0.22, 0.75, 0.2, 1);
+/** The same glide, for Reanimated's timings. */
+export const GLIDE_EASING = Easing.bezier(0.22, 0.75, 0.2, 1);

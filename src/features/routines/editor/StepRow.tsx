@@ -20,7 +20,7 @@ import {
   STEP_TEXT_BOX,
 } from './stepRowMetrics';
 import { useWordGlide } from './StepWordGlide';
-import { TimeBadge } from './TimeBadge';
+import { StepBadge } from './StepBadge';
 import { useStepSwipe } from './useStepSwipe';
 
 /** The step's own text steps aside, unseen, while its words glide (it keeps focus). */
@@ -259,7 +259,7 @@ export function StepRow(props: StepRowProps) {
             </View>
           </GestureDetector>
           {hasBadge ? (
-            <TimeBadge
+            <StepBadge
               colors={colors}
               seconds={timerSeconds}
               reps={targetReps}

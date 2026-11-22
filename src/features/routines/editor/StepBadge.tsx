@@ -28,7 +28,7 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
  * closes up (with the row's gap before it) to give the words its room.
  * Reports its width, which the open step's words gain.
  */
-export function TimeBadge({
+export function StepBadge({
   colors,
   seconds,
   reps,

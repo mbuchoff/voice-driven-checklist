@@ -1,3 +1,5 @@
+import type { SharedValue } from 'react-native-reanimated';
+
 import { GLIDE } from './bezier';
 import { DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH } from './repsLine';
 import type { GhostLine, Scene, WordRect } from './runScene';
@@ -32,6 +34,14 @@ export type Move = {
   intoCard: boolean;
   /** …and the one already waiting there, which goes as the run moves on. */
   carryBefore: number | null;
+};
+
+/** What every word and line reads on the UI thread to know where it is. */
+export type MoveState = {
+  scenes: SharedValue<Scene[]>;
+  move: SharedValue<Move>;
+  t: SharedValue<number>;
+  lift: SharedValue<number>;
 };
 
 /** Resting on a step (or restarting its timer: nothing moves). */

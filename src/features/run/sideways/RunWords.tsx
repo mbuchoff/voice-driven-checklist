@@ -1,30 +1,21 @@
 import { memo } from 'react';
 import { Platform, StyleSheet } from 'react-native';
-import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { EASE_IN_OUT } from './bezier';
+import { FLEX_HEIGHT } from './flexMetrics';
 import { RUN_FONT } from './runFonts';
 import { GHOST_FONT_SIZE, GHOST_MAX_WIDTH, STEP_LETTER_SPACING, STEP_LINE_HEIGHT } from './runLayout';
-import { GHOST_LINE, GHOST_LINE_HEIGHT, type Scene, type WordRect } from './runScene';
-import { linePose, wordPose, wordsShown, type Move } from './stepMoves';
-import { WAVE_MS, type RunClock } from './useRunClock';
+import { GHOST_LINE, GHOST_LINE_HEIGHT, type WordRect } from './runScene';
+import { linePose, wordPose, wordsShown, type MoveState } from './stepMoves';
+import { pingPong, WAVE_MS, type RunClock } from './useRunClock';
 
-/** Roboto Flex's ascent plus descent, per font size (1900 + 500 of 2048). */
-const FONT_HEIGHT = (1900 + 500) / 2048;
 
 /** A step change's glide (650 ms, cubic-bezier(.22,.75,.2,1)). */
 export const STEP_MOVE_MS = 650;
 
 /** Android draws a blur filter from version 12; the web always does. */
 const canBlur = Platform.OS === 'web' || (Platform.OS === 'android' && Number(Platform.Version) >= 31);
-
-/** What every word and line reads on the UI thread to know where it is. */
-export type MoveState = {
-  scenes: SharedValue<Scene[]>;
-  move: SharedValue<Move>;
-  t: SharedValue<number>;
-  lift: SharedValue<number>;
-};
 
 function Word({
   step,
@@ -67,13 +58,8 @@ function Word({
   const inner = useAnimatedStyle(() => {
     if (!wordsShown(state.move.value, state.t.value, step)) return { opacity: 1 };
     const phase = clock.wave.value - (index * 150) / Math.max(100, clock.waveMs.value || WAVE_MS);
-    const p = ((phase % 1) + 1) % 1;
-    const low = 2 * wave * 0.3;
-    const high = -6 * wave * 0.3;
-    const dim = 1 - wave * 0.2;
-    const e = p < 0.5 ? EASE_IN_OUT(p * 2) : EASE_IN_OUT((p - 0.5) * 2);
-    const y = p < 0.5 ? low + (high - low) * e : high + (low - high) * e;
-    const o = p < 0.5 ? dim + (1 - dim) * e : 1 + (dim - 1) * e;
+    const y = pingPong(phase, 2 * wave * 0.3, -6 * wave * 0.3, EASE_IN_OUT);
+    const o = pingPong(phase, 1 - wave * 0.2, 1, EASE_IN_OUT);
     return { opacity: o, transform: [{ translateY: y }] };
   });
   return (
@@ -99,7 +85,7 @@ function Word({
           {
             position: 'absolute',
             left: 0,
-            top: ((STEP_LINE_HEIGHT - FONT_HEIGHT) / 2) * fontSize,
+            top: ((STEP_LINE_HEIGHT - FLEX_HEIGHT) / 2) * fontSize,
             fontFamily: RUN_FONT.display760,
             fontSize,
             letterSpacing: STEP_LETTER_SPACING * fontSize,

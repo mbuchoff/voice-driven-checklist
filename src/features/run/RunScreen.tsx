@@ -550,9 +550,9 @@ export function RunScreen({
         reps={state.reps}
         confirmed={state.confirmed}
         scheme={theme.mode}
-        onSetReps={(index, reps) => dispatch({ type: 'SET_REPS', index, reps })}
-        onConfirm={(index) => dispatch({ type: 'CONFIRM_REPS', index })}
-        onReopen={(index) => dispatch({ type: 'REOPEN_REPS', index })}
+        onSetReps={onSetReps}
+        onConfirm={onConfirm}
+        onReopen={onReopen}
         onFinish={finishRun}
       />
     );

@@ -1,6 +1,16 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type LayoutRectangle, type TextStyle } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, type AnimatedStyle } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withTiming,
+  type AnimatedStyle,
+  type SharedValue,
+  type WithTimingConfig,
+} from 'react-native-reanimated';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { repsWord } from '@/src/features/routines/reps';
@@ -11,9 +21,8 @@ import { CARD_DIAL_GAP, CHECK_CIRCLE, CHECK_TICK, DIAL_GAP, DIAL_LINE_HEIGHT, DI
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
-import type { MoveState } from './RunWords';
-import { timingAfterMount } from './startAfterMount';
-import { carryPose, landing, REPS_BASE, repsCarried, repsPose, type CardLabel, type LabelPlace } from './stepMoves';
+
+import { carryPose, landing, REPS_BASE, repsCarried, repsPose, type CardLabel, type LabelPlace, type MoveState } from './stepMoves';
 
 /** Confirming or reopening a count: its flights (560 ms). */
 const FLY_MS = 560;
@@ -27,6 +36,26 @@ const OFF_SCREEN = [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }];
 const STILL = [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }];
 /** The dial's label: its first word flies into the corner card's "reps" when the reps go there. */
 const REPS_FIRST = 'reps';
+
+/**
+ * Animates `value` from `from` to `to`, starting once the flight's views
+ * have been drawn (the task runs on the UI thread after the mount, waits out
+ * the next frame, and starts on the frame after): started earlier, the slow
+ * first draw would show as a jump.
+ */
+function timingAfterMount(value: SharedValue<number>, from: number, to: number, config: WithTimingConfig, onDone: () => void) {
+  value.value = from;
+  scheduleOnUI(() => {
+    'worklet';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        value.value = withTiming(to, config, (finished) => {
+          if (finished) scheduleOnRN(onDone);
+        });
+      });
+    });
+  });
+}
 
 type PillLayout = { left: number; numberX: number; numberY: number; checkX: number; checkY: number };
 
@@ -67,12 +96,13 @@ function ConfirmedPill({
   onPress?: () => void;
   hideParts: boolean;
   restOpacity?: AnimatedStyle<TextStyle>;
-  onLayoutParts?: (parts: { pill: LayoutChangeEvent['nativeEvent']['layout']; number?: LayoutChangeEvent['nativeEvent']['layout']; check?: LayoutChangeEvent['nativeEvent']['layout'] }) => void;
+  onLayoutParts?: (parts: { pill: LayoutRectangle; number?: LayoutRectangle; check?: LayoutRectangle }) => void;
   testID?: string;
 }) {
-  const parts = useRef<{ pill?: any; number?: any; check?: any }>({});
+  const parts = useRef<{ pill?: LayoutRectangle; number?: LayoutRectangle; check?: LayoutRectangle }>({});
   const report = () => {
-    if (parts.current.pill) onLayoutParts?.(parts.current as never);
+    const { pill, number, check } = parts.current;
+    if (pill) onLayoutParts?.({ pill, number, check });
   };
   return (
     <Pressable

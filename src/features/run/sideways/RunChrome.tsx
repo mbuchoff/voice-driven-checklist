@@ -1,7 +1,6 @@
 import { memo, useEffect, useMemo, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -11,7 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-import { EASE_IN_OUT } from './bezier';
+import { EASE_IN_OUT, GLIDE_EASING } from './bezier';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
@@ -21,7 +20,7 @@ import { pingPong, type RunClock } from './useRunClock';
 
 const FLEX_MS = 550;
 const COLOR_MS = 400;
-const SLIDE = { duration: FLEX_MS, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
+const SLIDE = { duration: FLEX_MS, easing: GLIDE_EASING };
 const BUTTON_GAP = 10;
 
 /** The side buttons' corner radius, and the height their stretched middles are laid out at. */
