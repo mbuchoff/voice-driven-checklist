@@ -1,0 +1,16 @@
+{
+  "format": "voice-driven-checklist-backup",
+  "version": 1,
+  "exportedAt": "2026-11-22T00:00:00.000Z",
+  "checklists": [
+    {
+      "title": "E2E Reps Routine",
+      "color": "teal-1",
+      "items": [
+        { "text": "Jumping jacks", "timer": 30 },
+        { "text": "Squats", "reps": 15 },
+        { "text": "Stretch" }
+      ]
+    }
+  ]
+}
