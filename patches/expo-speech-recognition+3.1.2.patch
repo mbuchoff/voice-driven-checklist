@@ -1,0 +1,80 @@
+diff --git a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoAudioRecorder.kt b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoAudioRecorder.kt
+index aaa462a..18f135d 100644
+--- a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoAudioRecorder.kt
++++ b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoAudioRecorder.kt
+@@ -15,6 +15,7 @@ import java.io.File
+ import java.io.FileOutputStream
+ import java.io.IOException
+ import java.util.UUID
++import java.util.concurrent.Executors
+ import kotlin.concurrent.thread
+ 
+ interface AudioRecorder {
+@@ -34,7 +35,7 @@ class ExpoAudioRecorder(
+     // Optional output file path
+     private val outputFilePath: String?,
+ ) : AudioRecorder {
+-    private var audioRecorder: AudioRecord? = null
++    @Volatile private var audioRecorder: AudioRecord? = null
+ 
+     var outputFile: File? = null
+     var outputFileUri = "file://$outputFilePath"
+@@ -63,11 +64,22 @@ class ExpoAudioRecorder(
+     private val bufferSizeInBytes = AudioRecord.getMinBufferSize(sampleRateInHz, channelConfig, audioFormat)
+ 
+     private var recordingThread: Thread? = null
+-    private var isRecordingAudio = false
++    @Volatile private var isRecordingAudio = false
+ 
+     companion object {
+         private const val TAG = "ExpoAudioRecorder"
+ 
++        /**
++         * Creating, starting and stopping an AudioRecord wait on the audio
++         * server, for tens of milliseconds. Done on the main thread, that
++         * stalls the app's drawing; they run here instead, one at a time and
++         * in order (a recorder is always released before the next starts).
++         */
++        private val audioThread =
++            Executors.newSingleThreadExecutor { runnable ->
++                Thread(runnable, "ExpoAudioRecorder").apply { isDaemon = true }
++            }
++
+         private fun shortReverseBytes(s: Short): Int =
+             java.lang.Short
+                 .reverseBytes(s)
+@@ -142,6 +154,17 @@ class ExpoAudioRecorder(
+         )
+ 
+     override fun start() {
++        // A recording kept as a file starts and stops as before, on the caller's thread.
++        if (outputFilePath != null) {
++            startNow()
++        } else {
++            audioThread.execute { startNow() }
++        }
++    }
++
++    private fun startNow() {
++        // Stopped before it got going.
++        if (outputStream == null) return
+         createRecorder().apply {
+             audioRecorder = this
+ 
+@@ -162,6 +185,16 @@ class ExpoAudioRecorder(
+     }
+ 
+     override fun stop() {
++        isRecordingAudio = false
++        // A recording kept as a file must be written before the caller reads it.
++        if (outputFilePath != null) {
++            stopNow()
++        } else {
++            audioThread.execute { stopNow() }
++        }
++    }
++
++    private fun stopNow() {
+         isRecordingAudio = false
+         audioRecorder?.stop()
+         audioRecorder?.release()
