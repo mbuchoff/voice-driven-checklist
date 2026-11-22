@@ -4,16 +4,18 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 
 import type { Step } from '@/src/features/routines/types';
 
-import { ConfirmButton, DIAL_WIDTH, RepsDial, repsWord } from './RepsDial';
-import { Backdrop } from './RunChrome';
+import { repsWord } from '@/src/features/routines/reps';
+
+import { ConfirmButton, RepsDial } from './RepsDial';
+import { DIAL_GAP, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH } from './repsLine';
+import { RunBackground } from './RunChrome';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
 import { RunIcon } from './RunIcons';
-import { useRunClock } from './useRunClock';
 
 /** The rows' font size: their dials are sized in it. */
 const ROW_EM = 18;
-const LINE_WIDTH = (DIAL_WIDTH + 0.35 + 1.9) * ROW_EM;
+const LINE_WIDTH = DIAL_LINE_WIDTH * ROW_EM;
 
 /**
  * "All done": a finished run's reps, one row per step with reps. A confirmed
@@ -45,8 +47,6 @@ export function AllDone({
   const colors = RUN_COLORS[scheme];
   const fontsReady = useRunFonts();
   const window = useWindowDimensions();
-  const clock = useRunClock();
-  const alarm = useSharedValue(0);
   const [finishing, setFinishing] = useState(false);
   const rows = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.targetReps != null);
   const ready = rows.every(({ index }) => confirmed[index]);
@@ -66,7 +66,7 @@ export function AllDone({
 
   return (
     <Animated.View testID="completion-screen" style={[{ flex: 1, backgroundColor: colors.background2 }, fade]}>
-      <Backdrop width={window.width} height={window.height} colors={colors} clock={clock} alarm={alarm} lines={false} />
+      <RunBackground width={window.width} height={window.height} colors={colors} lines={false} />
       <View testID="completion-content" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
         <Animated.Text
           accessibilityRole="header"
@@ -95,13 +95,13 @@ export function AllDone({
                       accessibilityLabel={`${step.text}, ${value} of ${target}, confirmed`}
                       accessibilityHint="Double-tap to change"
                       onPress={() => onReopen(index)}
-                      style={{ width: LINE_WIDTH, height: 2.3 * ROW_EM, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 0.35 * ROW_EM }}
+                      style={{ width: LINE_WIDTH, height: DIAL_LINE_HEIGHT * ROW_EM, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: DIAL_GAP * ROW_EM }}
                     >
                       <Text style={{ fontFamily: RUN_FONT.text800, fontSize: 1.35 * ROW_EM, color: colors.text, fontVariant: ['tabular-nums'] }}>{value}</Text>
                       <RunIcon name="check" size={ROW_EM} color={colors.ring} />
                     </Pressable>
                   ) : (
-                    <View style={{ width: LINE_WIDTH, flexDirection: 'row', alignItems: 'center', gap: 0.35 * ROW_EM }}>
+                    <View style={{ width: LINE_WIDTH, flexDirection: 'row', alignItems: 'center', gap: DIAL_GAP * ROW_EM }}>
                       <RepsDial
                         value={value}
                         target={target}

@@ -9,7 +9,7 @@ import { CHIP_FOLD_MS, CSS_EASE } from '../motion';
 import type { StepSide } from '../routineEditorModel';
 import { formatTimerLong, formatTimerWords } from '../timerFormat';
 import { CHIP_STRIP_INSET } from './stepRowMetrics';
-import { repsWords } from './TimeBadge';
+import { repsWords } from '../reps';
 
 /**
  * Folds its content open under an open step's words, and away again, the

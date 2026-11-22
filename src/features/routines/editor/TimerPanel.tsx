@@ -8,7 +8,7 @@ import type { StepSide } from '../routineEditorModel';
 import { formatTimerLong } from '../timerFormat';
 import { stepCaption, stepWords, type StepperState } from '../timers';
 import { EditorSheet, SheetActions, SheetButton, SheetTitle } from './EditorSheet';
-import { repsWords } from './TimeBadge';
+import { repsWord, repsWords } from '../reps';
 import { PanelQuickPicks } from './TimerChips';
 
 /** A held − or + presses again after this long, then repeatedly. */
@@ -365,7 +365,7 @@ export function TimerPanel({
                 {targetReps != null ? String(targetReps) : 'Off'}
                 {targetReps != null ? (
                   <Text style={{ fontSize: 15, fontWeight: '700', color: colors.muted }}>
-                    {targetReps === 1 ? ' rep' : ' reps'}
+                    {` ${repsWord(targetReps)}`}
                   </Text>
                 ) : null}
               </Text>

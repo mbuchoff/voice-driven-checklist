@@ -56,6 +56,23 @@ describe('RunScreen speech start-up', () => {
   });
 });
 
+describe('RunScreen voice commands that do nothing', () => {
+  it('keeps listening after "previous" on the first step, so "next" still moves on', async () => {
+    const { playback, recognition } = setup();
+    await flush();
+    playback.completePlayback();
+    await flush();
+
+    act(() => recognition.emitResult({ transcript: 'previous', isFinal: true }));
+    await flush();
+    expect(recognition.isListening()).toBe(true);
+
+    act(() => recognition.emitResult({ transcript: 'next', isFinal: true }));
+    await flush();
+    expect(playback.spoken).toEqual(['Item one', 'Item two']);
+  });
+});
+
 describe('StopRunControl hold sizing', () => {
   it('grows with the pointer contact and stays centered as the pointer moves', () => {
     expect(getHeldStopControlSize(1, 1)).toBe(66);

@@ -1,4 +1,4 @@
-import { computeScene, planStepChange, stepWordStyle, ghostWordStyle, type SceneInput } from './runScene';
+import { computeScene, stepWordStyle, ghostWordStyle, type SceneInput } from './runScene';
 import { measureKey } from './TextMeasurer';
 
 const steps = [
@@ -19,7 +19,7 @@ for (const step of steps) {
 }
 
 const scene = (stepIndex: number, extra: Partial<SceneInput> = {}) =>
-  computeScene({ width: 915, height: 412, steps, stepIndex, timeText: null, widths, repsEmHeight: null, ...extra });
+  computeScene({ width: 915, height: 412, steps, stepIndex, widths, repsEmHeight: null, ...extra });
 
 describe('computeScene', () => {
   it('centres the step and its time in the unit, the time 14 under the step', () => {
@@ -29,7 +29,7 @@ describe('computeScene', () => {
     expect(squats.words[0].cx).toBeCloseTo(408.5, 5);
     expect(squats.words[0].cy).toBeCloseTo(top + 37.8, 5);
     expect(squats.time?.cy).toBeCloseTo(top + 75.6 + 14 + (0.86 * 246.4) / 2, 5);
-    expect(squats.fit.scale).toBe(1);
+    expect(squats.time?.scale).toBe(1);
   });
 
   it('puts the previous step just above the step, and the later ones in a list below it', () => {
@@ -69,30 +69,5 @@ describe('computeScene', () => {
   it('keeps the reps on screen, above the bottom edge', () => {
     const squats = scene(1, { repsEmHeight: 4 });
     expect(squats.reps!.top).toBeLessThanOrEqual(412 - 80 - 10);
-  });
-});
-
-describe('planStepChange', () => {
-  it('going on: the new step flies out of the list, the old one into the line above', () => {
-    const before = scene(1);
-    const after = scene(2);
-    const change = planStepChange(before, after, 1);
-    expect(change.arriveFrom).toEqual(before.future[0].words);
-    expect(change.arriveOpacity).toBeCloseTo(0.22, 5);
-    expect(change.leaveTo).toEqual(after.previous!.words);
-    expect(change.leaveOpacity).toBe(0.16);
-    expect(change.futureFrom).toEqual([before.future[1]]);
-    expect(change.previousLeaves?.text).toBe('Fill the kettle');
-  });
-
-  it('going back: the new step flies down from the line above, the old one onto the top of the list', () => {
-    const before = scene(2);
-    const after = scene(1);
-    const change = planStepChange(before, after, -1);
-    expect(change.arriveFrom).toEqual(before.previous!.words);
-    expect(change.leaveTo).toEqual(after.future[0].words);
-    expect(change.futureWaits).toBe(true);
-    expect(change.futureFrom).toEqual([null, before.future[0]]);
-    expect(change.previousArrives).toBe(true);
   });
 });

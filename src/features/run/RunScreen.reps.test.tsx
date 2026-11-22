@@ -1,5 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { AccessibilityInfo, BackHandler, Platform } from 'react-native';
+import { AccessibilityInfo, Alert, BackHandler, Platform } from 'react-native';
 
 import { flushRunEffects as flush, setupRunScreen as setup } from './RunScreen.testSupport';
 import type { RoutineRunSnapshot } from './types';
@@ -121,6 +121,26 @@ describe('RunScreen reps', () => {
         { stepId: 'squats', reps: 15 },
         { stepId: 'lunges', reps: 0 },
       ]);
+      expect(onExit).toHaveBeenCalledTimes(1);
+    });
+
+    it('says so when the reps can\'t be saved, and stays so it can be tried again', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+      const onSaveReps = jest.fn().mockRejectedValueOnce(new Error('database is locked')).mockResolvedValueOnce(undefined);
+      const { onExit } = await finish({ onSaveReps });
+      fireEvent.press(screen.getByTestId('completion-confirm-0'));
+      fireEvent.press(screen.getByTestId('completion-confirm-1'));
+      await flush();
+
+      fireEvent.press(screen.getByTestId('completion-return'));
+      await flush();
+      expect(alert).toHaveBeenCalledWith('Couldn\u2019t save your reps', expect.any(String));
+      expect(onExit).not.toHaveBeenCalled();
+      expect(screen.getByTestId('completion-return')).toBeEnabled();
+
+      fireEvent.press(screen.getByTestId('completion-return'));
+      await flush();
+      expect(onSaveReps).toHaveBeenCalledTimes(2);
       expect(onExit).toHaveBeenCalledTimes(1);
     });
 

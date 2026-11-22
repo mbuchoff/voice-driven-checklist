@@ -23,12 +23,14 @@ import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import { parseCommand, parseInterimCommand } from './commandParser';
 import { allRepsConfirmed, confirmedRepsToSave, initialRunState, isRunActive, runReducer } from './runReducer';
-import { confirmAction } from '@/src/components/confirm';
+import { confirmAction, notify } from '@/src/components/confirm';
 import type { ConfirmedReps } from '@/src/features/routines/repository';
+import { repsWords } from '@/src/features/routines/reps';
 
 import { AllDone } from './sideways/AllDone';
 import { previousMove } from './sideways/runningOut';
 import { SidewaysRunView } from './sideways/SidewaysRunView';
+import { RUN_COLORS } from './sideways/runColors';
 import { SIDEWAYS_STOP_SIZE, StopRunControl } from './StopRunControl';
 import type { RoutineRunSnapshot } from './types';
 import { useStepCountdown, type StepCountdown } from './useStepCountdown';
@@ -170,8 +172,10 @@ export function RunScreen({
   // Starts the screen's move to a step at once (filled in by the sideways view).
   const moveRef = useRef<((to: number) => void) | null>(null);
 
+  // Returns whether it acted (a command that can't do anything, such as
+  // Previous on the first step, leaves everything as it was).
   const runAction = useCallback(
-    (action: 'next' | 'previous' | 'repeat', arrival: number = arrivalRef.current) => {
+    (action: 'next' | 'previous' | 'repeat', arrival: number = arrivalRef.current): boolean => {
       // Previous more than 2 s into a timed step starts its timer over; on
       // the first step in its first 2 s it does nothing.
       const move = action === 'previous'
@@ -181,9 +185,9 @@ export function RunScreen({
             remainingMs: countdownRef.current?.remainingMs ?? null,
           })
         : null;
-      if (move === 'none') return;
+      if (move === 'none') return false;
       if (action !== 'repeat') {
-        if (!isRunActive(statusRef.current) || arrival !== arrivalRef.current || leftArrivalRef.current === arrival) return;
+        if (!isRunActive(statusRef.current) || arrival !== arrivalRef.current || leftArrivalRef.current === arrival) return false;
         leftArrivalRef.current = arrival;
       }
       const completes =
@@ -216,6 +220,7 @@ export function RunScreen({
       else if (action === 'previous') dispatch({ type: 'PREVIOUS', arrival });
       else dispatch({ type: 'REPEAT' });
       startCue?.();
+      return true;
     },
     [onCue, state.currentStepIndex, state.snapshot],
   );
@@ -348,10 +353,10 @@ export function RunScreen({
             if (result.isFinal) {
               dispatch({ type: 'RECOGNIZED_PHRASE', phrase: result.transcript });
             }
-            if (!cmd) return;
+            // A command that does nothing leaves the session listening.
+            if (!cmd || !runAction(cmd)) return;
             cancelled = true;
             void recognition.stopListening();
-            runAction(cmd);
           },
           onError: (error) => {
             if (cancelled) return;
@@ -417,7 +422,7 @@ export function RunScreen({
     if ((!seconds && reps == null) || !talkBackEnabled) return;
     const parts: string[] = [];
     if (seconds) parts.push(`Timed step, ${formatTimerWords(seconds)}`);
-    if (reps != null) parts.push(`${reps} ${reps === 1 ? 'rep' : 'reps'}`);
+    if (reps != null) parts.push(repsWords(reps));
     AccessibilityInfo.announceForAccessibility(`${parts.join('. ')}.`);
     // Announced once per arrival at a step with a timer or reps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -525,7 +530,13 @@ export function RunScreen({
 
   const finishRun = useCallback(async () => {
     if (!allRepsConfirmed(state)) return;
-    await onSaveReps?.(confirmedRepsToSave(state));
+    try {
+      await onSaveReps?.(confirmedRepsToSave(state));
+    } catch {
+      // The save is one transaction, so nothing was written: say so, and stay to try again.
+      await notify('Couldn’t save your reps', 'Your reps from this run weren’t saved as your next targets. Try again.');
+      return;
+    }
     await onExit();
   }, [onExit, onSaveReps, state]);
 
@@ -566,11 +577,12 @@ export function RunScreen({
         remainingMs: countdown?.remainingMs ?? null,
       })}
       scheme={scheme}
+      talkBack={talkBackEnabled}
       holdingStop={holdingStop}
       moveRef={moveRef}
       stopControl={
         <StopRunControl
-          theme={theme}
+          colors={RUN_COLORS[scheme]}
           talkBackEnabled={talkBackEnabled}
           holdingStop={holdingStop}
           stopHoldProgress={stopHoldProgress}

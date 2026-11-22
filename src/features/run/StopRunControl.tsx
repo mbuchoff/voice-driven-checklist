@@ -16,7 +16,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { Icon } from '@/src/components/Icon';
-import type { Palette } from '@/src/theme/palette';
+import type { RunColors } from './sideways/runColors';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
@@ -64,7 +64,7 @@ export function getStopControlPosition(
 }
 
 export function StopRunControl({
-  theme,
+  colors,
   talkBackEnabled,
   holdingStop,
   stopHoldProgress,
@@ -74,7 +74,8 @@ export function StopRunControl({
   restSize = STOP_CONTROL_REST_SIZE,
 }: {
   restSize?: number;
-  theme: Palette;
+  /** The run screen's colours. */
+  colors: RunColors;
   talkBackEnabled: boolean;
   holdingStop: boolean;
   stopHoldProgress: SharedValue<number>;
@@ -186,8 +187,8 @@ export function StopRunControl({
                 height: restSize,
                 borderRadius: restSize / 2,
                 borderWidth: 1,
-                borderColor: theme.runBorder,
-                backgroundColor: theme.runSurface,
+                borderColor: colors.border,
+                backgroundColor: colors.surface,
                 alignItems: 'center',
                 justifyContent: 'center',
               },
@@ -198,13 +199,13 @@ export function StopRunControl({
             {holdingStop ? (
               <HoldProgressRing
                 progress={stopHoldProgress}
-                color={theme.accent}
-                trackColor={theme.runBorder}
+                color={colors.accent}
+                trackColor={colors.border}
               />
             ) : null}
             <Icon
               name="close"
-              color={theme.runText}
+              color={colors.text}
               size={holdingStop ? 26 : 20}
               testID="stop-run-icon"
             />
@@ -213,8 +214,8 @@ export function StopRunControl({
             <Text
               numberOfLines={1}
               style={{
-                color: '#17382e',
-                backgroundColor: theme.accent,
+                color: colors.onAccent,
+                backgroundColor: colors.accent,
                 borderRadius: 9,
                 paddingHorizontal: 12,
                 paddingVertical: 6,

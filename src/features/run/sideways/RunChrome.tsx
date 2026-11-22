@@ -466,27 +466,21 @@ export function VoiceCard({
 }
 
 /**
- * The screen's background: a soft gradient with faint lines, and the red
- * alarm that creeps in from the edges in the last ten seconds.
+ * The screen's background: a soft gradient, with faint ruled lines on the
+ * run screen ("All done" has none). It never changes while shown.
  */
-export function Backdrop({
+export const RunBackground = memo(function RunBackground({
   width,
   height,
   colors,
-  clock,
-  alarm,
   lines: ruled = true,
 }: {
   width: number;
   height: number;
   colors: RunColors;
-  clock: RunClock;
-  /** The running-out colour step (0..1); 0 when calm. */
-  alarm: SharedValue<number>;
-  /** The faint ruled lines ("All done" has none). */
+  /** The faint ruled lines. */
   lines?: boolean;
 }) {
-  const alarmStyle = useAnimatedStyle(() => ({ opacity: alarm.value > 0 ? alarmOpacity(clock.beat.value, alarm.value) : 0 }));
   const lines: number[] = [];
   if (ruled) for (let y = 0; y < height; y += 18) lines.push(y);
   return (
@@ -504,18 +498,36 @@ export function Backdrop({
           <Rect key={y} x={0} y={y} width={width} height={1} fill={colors.text} opacity={0.03} />
         ))}
       </Svg>
-      <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width, height }, alarmStyle]}>
-        <Svg width={width} height={height}>
-          <Defs>
-            <RadialGradient id="runAlarm" cx={width / 2} cy={height * 0.55} rx={width / 2} ry={height * 0.45} fx={width / 2} fy={height * 0.55} gradientUnits="userSpaceOnUse">
-              <Stop offset="0.4" stopColor={ALARM_RED} stopOpacity={0} />
-              <Stop offset="1" stopColor={ALARM_RED} stopOpacity={0.38} />
-            </RadialGradient>
-          </Defs>
-          <Rect x={0} y={0} width={width} height={height} fill="url(#runAlarm)" />
-        </Svg>
-      </Animated.View>
     </View>
+  );
+});
+
+/** The red that creeps in from the edges in the last ten seconds, on the running-out beat. */
+export function AlarmGlow({
+  width,
+  height,
+  clock,
+  alarm,
+}: {
+  width: number;
+  height: number;
+  clock: RunClock;
+  /** The running-out colour step (0..1); 0 when calm. */
+  alarm: SharedValue<number>;
+}) {
+  const alarmStyle = useAnimatedStyle(() => ({ opacity: alarm.value > 0 ? alarmOpacity(clock.beat.value, alarm.value) : 0 }));
+  return (
+    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width, height }, alarmStyle]}>
+      <Svg width={width} height={height}>
+        <Defs>
+          <RadialGradient id="runAlarm" cx={width / 2} cy={height * 0.55} rx={width / 2} ry={height * 0.45} fx={width / 2} fy={height * 0.55} gradientUnits="userSpaceOnUse">
+            <Stop offset="0.4" stopColor={ALARM_RED} stopOpacity={0} />
+            <Stop offset="1" stopColor={ALARM_RED} stopOpacity={0.38} />
+          </RadialGradient>
+        </Defs>
+        <Rect x={0} y={0} width={width} height={height} fill="url(#runAlarm)" />
+      </Svg>
+    </Animated.View>
   );
 }
 

@@ -15,12 +15,8 @@ import { TARGET_REPS_MAX } from '@/src/features/routines/validation';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
+import { CHECK_CIRCLE, CHECK_TICK, DIAL_HEIGHT, DIAL_ITEM, DIAL_WIDTH } from './repsLine';
 
-/** One number's room on the dial, and the dial's size, in em. */
-export const DIAL_ITEM = 1.8;
-export const DIAL_WIDTH = 9.5;
-export const DIAL_HEIGHT = 2.3;
-export const CONFIRM_SIZE = 2;
 /** A drag this far (px) is a drag, not a tap. */
 const DRAG_SLOP = 4;
 const SETTLE = { duration: 250, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
@@ -231,7 +227,7 @@ export function ConfirmButton({
   label: string;
   testID?: string;
 }) {
-  const size = CONFIRM_SIZE * em * 0.95;
+  const size = CHECK_CIRCLE * em;
   return (
     <Pressable
       testID={testID}
@@ -250,7 +246,7 @@ export function ConfirmButton({
         opacity: hidden ? 0 : 1,
       }}
     >
-      <RunIcon name="check" size={1.05 * 0.95 * em} color="#ffffff" />
+      <RunIcon name="check" size={CHECK_TICK * em} color="#ffffff" />
     </Pressable>
   );
 }
@@ -276,6 +272,4 @@ export function RepsLabel({ text, em, colors, strong = false }: { text: string; 
   );
 }
 
-export function repsWord(n: number) {
-  return n === 1 ? 'rep' : 'reps';
-}
+

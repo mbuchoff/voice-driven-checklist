@@ -45,6 +45,7 @@ describe('RunScreen', () => {
     useAndroidHardwareBack();
     setup({
       snapshot: { ...runSnapshot, steps: runSnapshot.steps.map((step) => ({ ...step, timerSeconds: 30 })) },
+      screenReaderEnabled: true,
     });
     await flush();
 

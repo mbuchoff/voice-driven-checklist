@@ -68,8 +68,6 @@ export type Scene = {
   buttons: Rect;
   top: Rect;
   fontSize: number;
-  /** The fit: its centre (unit coordinates) and scale. */
-  fit: { cx: number; cy: number; scale: number };
   /** The step's words, and its block's visible box. */
   words: WordRect[];
   stepBox: { left: number; top: number; width: number; height: number };
@@ -86,8 +84,6 @@ export type SceneInput = {
   height: number;
   steps: readonly { text: string; timerSeconds: number | null; targetReps: number | null }[];
   stepIndex: number;
-  /** The time shown now (it sets the time box's width). */
-  timeText: string | null;
   widths: Record<string, number>;
   /** The reps' measured height per font size (they're sized in em), if shown. */
   repsEmHeight: number | null;
@@ -107,7 +103,7 @@ function ghostWords(text: string, widths: Record<string, number>, cx: number, cy
 }
 
 /** Lays out the whole sideways run screen for one step. */
-export function computeScene({ width, height, steps, stepIndex, timeText, widths, repsEmHeight }: SceneInput): Scene {
+export function computeScene({ width, height, steps, stepIndex, widths, repsEmHeight }: SceneInput): Scene {
   const frame = screenFrame(width, height);
   const unit = frame.unit;
   const step = steps[stepIndex];
@@ -116,7 +112,7 @@ export function computeScene({ width, height, steps, stepIndex, timeText, widths
   const wordWidths = splitWords(step.text).map((word) => widths[measureKey(word, stepWordStyle(fontSize))] ?? 0);
   const block = layOutWords(wordWidths, STEP_SPACE * fontSize, unit.width, lineHeight);
   const timed = !!step.timerSeconds;
-  const clock = timeText ?? (timed ? formatClock(step.timerSeconds!) : '');
+  const clock = timed ? formatClock(step.timerSeconds!) : '';
   const fit = fitUnit({
     unit,
     stepHeight: block.height,
@@ -219,52 +215,11 @@ export function computeScene({ width, height, steps, stepIndex, timeText, widths
     buttons: frame.buttons,
     top: frame.top,
     fontSize,
-    fit: { cx, cy, scale: k },
     words,
     stepBox,
     time,
     previous,
     future,
     reps,
-  };
-}
-
-export type StepChange = {
-  /** Where each of the new step's words starts, and how faint. */
-  arriveFrom: WordRect[] | null;
-  arriveOpacity: number;
-  /** Where each of the old step's words goes, and how faint it ends. */
-  leaveTo: WordRect[] | null;
-  leaveOpacity: number;
-  /** For each new list line: the old line it slides from (by index), or null to fade in. */
-  futureFrom: (GhostLine | null)[];
-  /** The new list's first line is where the old step lands (going back): it waits. */
-  futureWaits: boolean;
-  /** The step two back leaves upward (going on); the new previous line fades down in (going back). */
-  previousLeaves: GhostLine | null;
-  previousArrives: boolean;
-};
-
-/**
- * Steps move along the list: going on, the next step's words fly out of the
- * list into place and the old step's words fly into the line above; going
- * back, the reverse. The list slides one place along.
- */
-export function planStepChange(before: Scene, after: Scene, direction: 1 | -1): StepChange {
-  const forward = direction > 0;
-  const source = forward ? before.future[0] : before.previous;
-  const target = forward ? after.previous : after.future[0];
-  const arriveFrom = source && source.words.length === after.words.length ? source.words : null;
-  const leaveTo = target && target.words.length === before.words.length ? target.words : null;
-  const futureFrom = after.future.map((_, i) => before.future[i + direction] ?? null);
-  return {
-    arriveFrom,
-    arriveOpacity: source?.opacity ?? 0,
-    leaveTo,
-    leaveOpacity: target?.opacity ?? 0,
-    futureFrom: forward ? futureFrom : futureFrom.map((line, i) => (i === 0 ? null : line)),
-    futureWaits: !forward,
-    previousLeaves: forward ? before.previous : null,
-    previousArrives: !forward && !!after.previous,
   };
 }

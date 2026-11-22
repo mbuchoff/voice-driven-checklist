@@ -17,7 +17,7 @@ for (const step of steps) {
   }
 }
 const scenes: Scene[] = steps.map((_, stepIndex) =>
-  computeScene({ width: 915, height: 412, steps, stepIndex, timeText: null, widths, repsEmHeight: null }),
+  computeScene({ width: 915, height: 412, steps, stepIndex, widths, repsEmHeight: null }),
 );
 
 describe('wordPose', () => {

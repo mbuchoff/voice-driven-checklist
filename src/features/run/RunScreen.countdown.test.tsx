@@ -1,6 +1,6 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 
-import { setupRunScreen } from './RunScreen.testSupport';
+import { setupRunScreen as setupBase } from './RunScreen.testSupport';
 import type { RoutineRunSnapshot } from './types';
 
 jest.mock('@/src/services/power/countdownWakeLock', () => ({
@@ -17,6 +17,9 @@ const timed: RoutineRunSnapshot = {
     { id: 's3', text: 'Side plank', order: 2, timerSeconds: 3, targetReps: null },
   ],
 };
+
+/** These runs have TalkBack on: it reads the drawn time's label, kept to the second. */
+const setupRunScreen = (options: Parameters<typeof setupBase>[0]) => setupBase({ screenReaderEnabled: true, ...options });
 
 /** What TalkBack reads for the drawn time. */
 const timeLeft = () => screen.getByTestId('run-countdown').props.accessibilityLabel as string;

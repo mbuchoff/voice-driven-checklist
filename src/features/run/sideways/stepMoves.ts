@@ -1,4 +1,5 @@
 import { GLIDE } from './bezier';
+import { DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH } from './repsLine';
 import type { GhostLine, Scene, WordRect } from './runScene';
 
 /**
@@ -346,8 +347,8 @@ export function carryPose(
     if (t >= 1 || move.direction <= 0) return rest;
     const place = scenes[step]?.reps;
     if (!place) return rest;
-    // The dial and ✓ line, at the step's reps size: 2.3 em tall, 11.75 em wide.
-    const from = { cx: unitLeft + place.cx, cy: place.top + 1.15 * place.fontSize, width: 11.75 * place.fontSize };
+    // The dial and ✓ line, at the step's reps size.
+    const from = { cx: unitLeft + place.cx, cy: place.top + (DIAL_LINE_HEIGHT / 2) * place.fontSize, width: DIAL_LINE_WIDTH * place.fontSize };
     const e = GLIDE(Math.max(0, t));
     const k = from.width / corner.width;
     return {

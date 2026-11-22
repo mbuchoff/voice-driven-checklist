@@ -10,7 +10,7 @@ import { formatTimerWords } from '@/src/features/routines/timerFormat';
 import type { RunStatus } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
 import { EASE_IN_OUT, GLIDE } from './bezier';
-import { Backdrop, MicButton, setButtonMotion, SideButtons, VoiceCard, type MicState } from './RunChrome';
+import { AlarmGlow, MicButton, RunBackground, setButtonMotion, SideButtons, VoiceCard, type MicState } from './RunChrome';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
 import { arcFlickerOpacity, ALARM_RED, digitFlipPlan, formatClock, mixColor, runningOut, secondPop, TIME_BLUR, TIME_WEIGHT, TIME_WIDTH } from './runningOut';
@@ -18,7 +18,7 @@ import { StepCarry, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure, type Scene } from './runScene';
 import { RunTime } from './RunTime';
 import { STEP_MOVE_MS, StepLine, StepWords, type MoveState } from './RunWords';
-import { planMove, restingMove, type CardLabel, type LabelPlace } from './stepMoves';
+import { lineIn, planMove, restingMove, type CardLabel, type LabelPlace } from './stepMoves';
 import { measureKey, TextMeasurer } from './TextMeasurer';
 import type { FlipState, GhostState, RippleState, TimeFrame, TimeLook } from './timeDrawing';
 import { TIME_GLYPH_SIZE } from './timeMetrics';
@@ -46,6 +46,8 @@ export type SidewaysRunViewProps = {
   carryIndex: number | null;
   previous: 'restart' | 'back' | 'none';
   scheme: 'light' | 'dark';
+  /** TalkBack is on: the time's label follows it to the second. */
+  talkBack: boolean;
   /** Today's hold-to-stop control, at the top-left. */
   stopControl: ReactNode;
   /** While the ✕ is held, its "Keep holding" takes the title's place. */
@@ -93,7 +95,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const measured = !!widths && fontsReady;
   const guessed = useMemo(() => guessWidths(steps), [steps]);
   const scenes = useMemo(
-    () => steps.map((_, stepIndex) => computeScene({ width, height, steps, stepIndex, timeText: null, widths: widths ?? guessed, repsEmHeight: repsEm })),
+    () => steps.map((_, stepIndex) => computeScene({ width, height, steps, stepIndex, widths: widths ?? guessed, repsEmHeight: repsEm })),
     [guessed, height, repsEm, steps, width, widths],
   );
   const scene = scenes[index];
@@ -486,7 +488,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways">
-      <Backdrop width={window.width} height={height} colors={colors} clock={clock} alarm={alarm} />
+      <RunBackground width={window.width} height={height} colors={colors} />
+      <AlarmGlow width={window.width} height={height} clock={clock} alarm={alarm} />
       {measurer}
       <View style={{ position: 'absolute', left: 0, top: 0, width: window.width, height, opacity: measured ? 1 : 0 }} pointerEvents="box-none">
 
@@ -498,7 +501,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}
       >
         {steps.map((s, k) => (
-          <StepLine key={k} step={k} text={s.text} blur={k > index ? (k - index - 1) * 0.3 : 0} state={moveState} color={colors.text} />
+          <StepLine key={k} step={k} text={s.text} blur={lineIn(scene, k)?.blur ?? 0} state={moveState} color={colors.text} />
         ))}
       </View>
 
@@ -538,7 +541,9 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         <View
           testID="run-countdown"
           accessible
-          accessibilityLabel={`${formatTimerWords(countdown.remainingSeconds)} left`}
+          // Rewritten every second only for TalkBack: each change is a React
+          // commit, and every commit re-applies all the animated views' props.
+          accessibilityLabel={props.talkBack ? `${formatTimerWords(countdown.remainingSeconds)} left` : 'Time left'}
           style={{
             position: 'absolute',
             left: left + scene.time.cx - 120,

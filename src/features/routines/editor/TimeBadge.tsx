@@ -7,6 +7,7 @@ import { Icon } from '@/src/components/Icon';
 import type { EditorColors } from '../editorColors';
 import { formatTimerLong, formatTimerWords } from '../timerFormat';
 import { ROW_GAP, TIME_BADGE_HEIGHT } from './stepRowMetrics';
+import { repsWords } from '../reps';
 
 /** The time badge's look, shared with the hidden copy that measures it. */
 const TIME_BADGE = {
@@ -100,7 +101,6 @@ export function TimeBadge({
   );
 }
 
-export const repsWords = (reps: number) => (reps === 1 ? '1 rep' : `${reps} reps`);
 
 function badgeLabel(stepNumber: number, seconds: number | null, reps: number | null): string {
   if (reps == null) return `Timer for step ${stepNumber}: ${formatTimerWords(seconds ?? 0)}`;

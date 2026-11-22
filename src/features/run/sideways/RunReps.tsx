@@ -1,10 +1,13 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type LayoutRectangle, type TextStyle } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, type AnimatedStyle } from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useDerivedValue, useSharedValue, withTiming, type AnimatedStyle } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { repsWord } from '@/src/features/routines/reps';
+
 import { GLIDE } from './bezier';
-import { ConfirmButton, CONFIRM_SIZE, DIAL_HEIGHT, DIAL_WIDTH, LABEL_SIZE, LABEL_SIZE_STRONG, RepsDial, RepsLabel, repsWord } from './RepsDial';
+import { ConfirmButton, LABEL_SIZE, LABEL_SIZE_STRONG, RepsDial, RepsLabel } from './RepsDial';
+import { CARD_DIAL_GAP, CHECK_CIRCLE, CHECK_TICK, DIAL_GAP, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH, DIAL_WIDTH } from './repsLine';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
@@ -14,12 +17,10 @@ import { carryPose, landing, REPS_BASE, repsCarried, repsPose, type CardLabel, t
 
 /** Confirming or reopening a count: its flights (560 ms). */
 const FLY_MS = 560;
-const DIAL_GAP = 0.35;
-/** The dial and its ✓, in em: width, and where the picked number and the ✓ sit from its centre. */
-const LINE_WIDTH = DIAL_WIDTH + DIAL_GAP + CONFIRM_SIZE * 0.95;
-const NUMBER_X = -LINE_WIDTH / 2 + DIAL_WIDTH / 2;
-const CHECK_X = LINE_WIDTH / 2 - (CONFIRM_SIZE * 0.95) / 2;
-const LINE_Y = DIAL_HEIGHT / 2;
+/** Where the dial's picked number and its ✓ sit from the line's top centre, in em. */
+const NUMBER_X = -DIAL_LINE_WIDTH / 2 + DIAL_WIDTH / 2;
+const CHECK_X = DIAL_LINE_WIDTH / 2 - CHECK_CIRCLE / 2;
+const LINE_Y = DIAL_LINE_HEIGHT / 2;
 /** Where hidden reps and corner cards wait: far off screen, out of reach of touches. */
 const OFF_SCREEN = [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }];
 /** A word that isn't flying (the same array each time, so nothing is sent). */
@@ -189,8 +190,11 @@ export const StepReps = memo(function StepReps({
   }, [confirmed, progress, stepIndex]);
 
   const half = unitWidth / 2;
+  // Where the reps are, and how far through flying to the corner card: worked out once a frame for all their styles.
+  const place = useDerivedValue(() => repsPose(state.scenes.value, state.move.value, state.t.value, stepIndex));
+  const carried = useDerivedValue(() => repsCarried(state.move.value, state.t.value, stepIndex));
   const placeStyle = useAnimatedStyle(() => {
-    const pose = repsPose(state.scenes.value, state.move.value, state.t.value, stepIndex);
+    const pose = place.value;
     // Hidden reps go far off screen, so they never take a touch. (The same
     // array each time, so a hidden view isn't updated every frame.)
     if (!pose) return { opacity: 0, transform: OFF_SCREEN };
@@ -235,16 +239,16 @@ export const StepReps = memo(function StepReps({
     if (!block) return;
     repsRef.current?.measureLayout(block, (x, y, width, height) => setRepsRest({ cx: x + width / 2, cy: y + height / 2 }));
   };
-  const dialCarried = useAnimatedStyle(() => ({ opacity: repsCarried(state.move.value, state.t.value, stepIndex) == null ? 1 : 0 }));
+  const dialCarried = useAnimatedStyle(() => ({ opacity: carried.value == null ? 1 : 0 }));
   const restCarried = useAnimatedStyle(() => {
-    if (repsCarried(state.move.value, state.t.value, stepIndex) == null) return { opacity: 1 };
+    if (carried.value == null) return { opacity: 1 };
     return { opacity: Math.max(0, 1 - state.t.value / 0.35) };
   });
   const repsFlight = useAnimatedStyle(() => {
-    const e = repsCarried(state.move.value, state.t.value, stepIndex);
+    const e = carried.value;
     if (e == null) return { opacity: 1, transform: STILL };
     const t = state.t.value;
-    const pose = repsPose(state.scenes.value, state.move.value, t, stepIndex);
+    const pose = place.value;
     if (!pose || !cardReps || !repsRest) return { opacity: Math.max(0, 1 - t / 0.35), transform: STILL };
     // The card's "reps", in this block's own (unscaled) coordinates.
     const s = pose.scale;
@@ -256,7 +260,7 @@ export const StepReps = memo(function StepReps({
 
   // Where the number and the ✓ fly between (centres, from the reps' top centre).
   const dialNumber = { x: NUMBER_X * em, y: LINE_Y * em, size: 1.35 * em };
-  const dialCheck = { x: CHECK_X * em, y: LINE_Y * em, icon: 1.05 * 0.95 * em };
+  const dialCheck = { x: CHECK_X * em, y: LINE_Y * em, icon: CHECK_TICK * em };
   const pillNumber = pill ? { x: pill.numberX, y: pill.numberY, size: 1.5 * em } : null;
   const pillCheck = pill ? { x: pill.checkX, y: pill.checkY, icon: em } : null;
 
@@ -398,13 +402,13 @@ export const StepReps = memo(function StepReps({
           </Animated.View>
           <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: half, top: 0, width: 0, height: 0, alignItems: 'center', justifyContent: 'center' }, checkFlight]}>
             <Animated.View
-              style={[{ position: 'absolute', width: CONFIRM_SIZE * 0.95 * em, height: CONFIRM_SIZE * 0.95 * em, borderRadius: em, backgroundColor: colors.ring }, checkCircle]}
+              style={[{ position: 'absolute', width: CHECK_CIRCLE * em, height: CHECK_CIRCLE * em, borderRadius: em, backgroundColor: colors.ring }, checkCircle]}
             />
             <View style={{ position: 'absolute' }}>
-              <RunIcon name="check" size={1.05 * 0.95 * em} color={colors.ring} />
+              <RunIcon name="check" size={CHECK_TICK * em} color={colors.ring} />
             </View>
             <Animated.View style={[{ position: 'absolute' }, checkWhite]}>
-              <RunIcon name="check" size={1.05 * 0.95 * em} color="#ffffff" />
+              <RunIcon name="check" size={CHECK_TICK * em} color="#ffffff" />
             </Animated.View>
           </Animated.View>
         </>
@@ -480,8 +484,13 @@ export const StepCarry = memo(function StepCarry({
   useEffect(() => {
     out.value = withTiming(confirmed ? 1 : 0, { duration: confirmed ? 450 : 0, easing: Easing.bezier(0.42, 0, 1, 1) });
   }, [confirmed, out]);
+  // Where the card is: worked out once a frame for all its styles.
+  const measured = !!card && !!line;
+  const place = useDerivedValue(() =>
+    measured ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null,
+  );
   const cardStyle = useAnimatedStyle(() => {
-    const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
+    const pose = place.value;
     if (!pose) return { opacity: 0, transform: OFF_SCREEN };
     const leave = out.value;
     return {
@@ -494,14 +503,8 @@ export const StepCarry = memo(function StepCarry({
     };
   });
   // The card's background, border and shadow fade in as it flies to the corner.
-  const chromeStyle = useAnimatedStyle(() => {
-    const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
-    return { opacity: pose ? pose.chrome : 0 };
-  });
-  const labelStyle = useAnimatedStyle(() => {
-    const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
-    return { opacity: pose ? pose.label : 0 };
-  });
+  const chromeStyle = useAnimatedStyle(() => ({ opacity: place.value ? place.value.chrome : 0 }));
+  const labelStyle = useAnimatedStyle(() => ({ opacity: place.value ? place.value.label : 0 }));
   return (
     <Animated.View
       testID={`run-carry-${stepIndex}`}
@@ -565,7 +568,7 @@ export const StepCarry = memo(function StepCarry({
         </View>
       </Animated.View>
       <View
-        style={{ flexDirection: 'row', alignItems: 'center', gap: 0.3 * em }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: CARD_DIAL_GAP * em }}
         onLayout={(event) => {
           const { x, y, width, height } = event.nativeEvent.layout;
           setLine({ cx: x + width / 2, cy: y + height / 2, width });

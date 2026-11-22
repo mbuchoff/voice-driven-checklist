@@ -22,6 +22,7 @@ import {
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
 import { cubicBezier, GLIDE } from './bezier';
+import { TIME_WEIGHT, TIME_WIDTH } from './runningOut';
 import type { FlipState, RippleState, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
 import { TIME_BASELINE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
 
@@ -211,13 +212,17 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   if (look.blur > 0.01) ink.setImageFilter(Skia.ImageFilter.MakeBlur(look.blur / k, look.blur / k, TileMode.Decal, null));
   const inkWidth = total + gSize;
   canvas.saveLayer(ink, Skia.XYWHRect(-inkWidth / 2, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8));
+  // The digits' images hold only the time's resting width and weight. While
+  // those change (the last ten seconds, and easing back from them), a new
+  // pair comes every few frames, too often to draw images for: the digits
+  // are drawn as text then.
+  const resting = variationWidth === Math.round(TIME_WIDTH * 2) / 2 && variationWeight === TIME_WEIGHT;
   let x = -total / 2 + closingRoom;
   slots.forEach((slot, i) => {
     const room = rooms[i];
     const draw = (char: string, advance: number, angle: number, alpha: number) => {
       if (!char || alpha <= 0.001 || Math.abs(angle) >= 89.9) return;
-      const image = sprite(sprites, cache, fonts, char, variationWidth, variationWeight, pixels);
-      if (!image) return;
+      const image = resting ? sprite(sprites, cache, fonts, char, variationWidth, variationWeight, pixels) : null;
       const left = x + (room.room - advance) / 2;
       canvas.save();
       if (angle !== 0) {
@@ -240,8 +245,15 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
         fade = Skia.Paint();
         fade.setAlphaf(alpha);
       }
-      const at = Skia.XYWHRect(left + image.left, top + image.top, image.width, image.height);
-      canvas.drawImageRectOptions(image.image, image.src, at, FilterMode.Linear, MipmapMode.Linear, fade);
+      if (image) {
+        const at = Skia.XYWHRect(left + image.left, top + image.top, image.width, image.height);
+        canvas.drawImageRectOptions(image.image, image.src, at, FilterMode.Linear, MipmapMode.Linear, fade);
+      } else {
+        const g = glyph(cache, fonts, char, gSize, variationWidth, variationWeight);
+        if (fade) canvas.saveLayer(fade, Skia.XYWHRect(left - gSize * 0.2, top - gSize * 0.4, advance + gSize * 0.4, gLine + gSize * 0.8));
+        g.paragraph.paint(canvas, left, top + TIME_BASELINE * gSize - g.baseline);
+        if (fade) canvas.restore();
+      }
       canvas.restore();
     };
     if (!slot.changed) {

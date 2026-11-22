@@ -1,5 +1,15 @@
 import { TARGET_REPS_MAX } from './validation';
 
+/** "rep" or "reps", for a count of `n`. */
+export function repsWord(n: number) {
+  return n === 1 ? 'rep' : 'reps';
+}
+
+/** A count with its word: "1 rep", "15 reps". */
+export function repsWords(n: number) {
+  return `${n} ${repsWord(n)}`;
+}
+
 /** Rep chips fill in with these until there are four. */
 export const REPS_FILLERS = [5, 10, 15, 20];
 const REPS_CHIP_COUNT = 4;

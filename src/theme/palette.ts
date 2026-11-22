@@ -22,11 +22,6 @@ export interface Palette {
   accentSoft: string;
   success: string;
   shadow: string;
-  runBackground: string;
-  runSurface: string;
-  runBorder: string;
-  runText: string;
-  runTextMuted: string;
 }
 
 export const light: Palette = {
@@ -53,11 +48,6 @@ export const light: Palette = {
   accentSoft: '#fdf0eb',
   success: '#3e6c55',
   shadow: 'rgba(28, 48, 41, 0.12)',
-  runBackground: '#edf1e9',
-  runSurface: 'rgba(255, 253, 249, 0.72)',
-  runBorder: 'rgba(23, 56, 46, 0.13)',
-  runText: '#17382e',
-  runTextMuted: 'rgba(23, 56, 46, 0.57)',
 };
 
 export const dark: Palette = {
@@ -84,9 +74,4 @@ export const dark: Palette = {
   accentSoft: '#332723',
   success: '#99c5ac',
   shadow: 'rgba(0, 0, 0, 0.28)',
-  runBackground: '#15352c',
-  runSurface: 'rgba(255, 255, 255, 0.06)',
-  runBorder: 'rgba(255, 255, 255, 0.15)',
-  runText: '#f8f4eb',
-  runTextMuted: 'rgba(248, 244, 235, 0.56)',
 };
