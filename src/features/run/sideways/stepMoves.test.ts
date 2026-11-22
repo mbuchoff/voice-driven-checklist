@@ -1,5 +1,5 @@
 import { computeScene, ghostWordStyle, stepWordStyle, type Scene } from './runScene';
-import { carryPose, linePose, planMove, repsPose, restingMove, wordPose, wordsShown } from './stepMoves';
+import { carryPose, CARD_LABEL_OPACITY, linePose, planMove, repsCarried, repsPose, restingMove, wordPose, wordsShown } from './stepMoves';
 import { measureKey } from './TextMeasurer';
 
 const steps = [
@@ -116,16 +116,79 @@ describe('repsPose', () => {
   it('reps not confirmed, going on, fly off as the corner card instead', () => {
     const move = planMove(scenes, 1, 2, restingMove(1), 1, true);
     expect(move.carry).toBe(1);
-    expect(repsPose(scenes, move, 0.1, 1)).toBeNull();
+    // Its reps stay where they were (their label leaves from there); the dial flies as the card.
+    expect(repsPose(scenes, move, 0.1, 1)).toEqual({ cx: scenes[1].reps!.cx, top: scenes[1].reps!.top, scale: 1, opacity: 1 });
+    expect(repsCarried(move, 0.1, 1)).toBeGreaterThan(0);
+    expect(repsCarried(move, 1, 1)).toBeNull();
+    expect(repsCarried(move, 0.1, 2)).toBeNull();
     const corner = { cx: 120, cy: 360, width: 188 };
     const start = carryPose(scenes, move, 0, 1, corner, 20)!;
     expect(start.cx).toBeCloseTo(20 + scenes[1].reps!.cx, 5);
     expect(start.chrome).toBe(0);
     expect(carryPose(scenes, move, 1, 1, corner, 20)).toEqual({ cx: 120, cy: 360, scale: 1, opacity: 1, chrome: 1, label: 1 });
+    // Restarting the next step's timer, the card stays where it waits.
+    const restart = planMove(scenes, 2, 2, move, 1);
+    expect(carryPose(scenes, restart, 0, 1, corner, 20)).toEqual({ cx: 120, cy: 360, scale: 1, opacity: 1, chrome: 1, label: 1 });
     // Moving on again, the card goes.
     const next = planMove(scenes, 2, 3, move, 1);
     expect(next.carryBefore).toBe(1);
     expect(carryPose(scenes, next, 0.2, 1, corner, 20)!.opacity).toBeCloseTo(0.5, 5);
     expect(carryPose(scenes, next, 0.5, 1, corner, 20)).toBeNull();
+  });
+});
+
+describe('a step whose reps go to the corner card', () => {
+  // The card's label "Squats · reps": where "Squats" sits, in stage coordinates.
+  const place = { left: 30, cy: 330, width: 48, height: 11.5 };
+
+  it('flies its name into the card\'s label, landing there as the label fades in', () => {
+    const move = planMove(scenes, 1, 2, restingMove(1), 1, true, place);
+    expect(move.intoCard).toBe(true);
+    const start = wordPose(scenes, move, 0, 1, 0)!;
+    expect(start.cx).toBeCloseTo(scenes[1].words[0].cx, 5);
+    expect(start.opacity).toBe(1);
+
+    const landing = wordPose(scenes, move, 0.8, 1, 0)!;
+    expect(landing.opacity).toBeCloseTo(CARD_LABEL_OPACITY, 1);
+    const end = wordPose(scenes, move, 0.999999, 1, 0)!;
+    expect(end.cx).toBeCloseTo(place.left + place.width / 2, 3);
+    expect(end.cy).toBeCloseTo(place.cy, 3);
+    expect(end.w).toBeCloseTo(place.width, 3);
+    expect(end.h).toBeCloseTo(place.height, 3);
+    expect(end.opacity).toBeCloseTo(0, 3);
+
+    const corner = { cx: 120, cy: 360, width: 188 };
+    expect(carryPose(scenes, move, 0.8, 1, corner, 20)!.label).toBe(0);
+    expect(carryPose(scenes, move, 1, 1, corner, 20)!.label).toBe(1);
+  });
+
+  it('lets its faint line above the next step fade in on its own', () => {
+    const move = planMove(scenes, 1, 2, restingMove(1), 1, true, place);
+    const line = scenes[2].previous!;
+    expect(line.stepIndex).toBe(1);
+    expect(linePose(scenes, move, 0, 1)!.opacity).toBe(0);
+    const end = linePose(scenes, move, 0.999999, 1)!;
+    expect(end.cy).toBeCloseTo(line.cy, 3);
+    expect(end.opacity).toBeCloseTo(line.opacity, 3);
+  });
+
+  it('keeps a name of several words in order along the label', () => {
+    const twoWords: Scene[] = scenes.map((scene) => ({ ...scene }));
+    const [a, b] = [scenes[0].words[0], scenes[0].words[1]];
+    twoWords[1] = { ...scenes[1], words: [a, b], reps: scenes[1].reps };
+    twoWords[2] = { ...scenes[2], previous: scenes[2].previous && { ...scenes[2].previous, words: [a, b] } };
+    const move = planMove(twoWords, 1, 2, restingMove(1), 1, true, place);
+    const first = wordPose(twoWords, move, 0.999999, 1, 0)!;
+    const second = wordPose(twoWords, move, 0.999999, 1, 1)!;
+    expect(first.cx - first.w / 2).toBeCloseTo(place.left, 3);
+    expect(second.cx + second.w / 2).toBeCloseTo(place.left + place.width, 3);
+    expect(first.cx + first.w / 2).toBeLessThan(second.cx - second.w / 2);
+  });
+
+  it('without a measured label, leaves as before: into its line above the next step', () => {
+    const move = planMove(scenes, 1, 2, restingMove(1), 1, true);
+    expect(move.intoCard).toBe(false);
+    const end = wordPose(scenes, move, 0.999999, 1, 0)!;
+    expect(end.cx).toBeCloseTo(scenes[2].previous!.words[0].cx, 3);
   });
 });

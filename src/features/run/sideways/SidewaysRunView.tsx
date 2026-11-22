@@ -18,7 +18,7 @@ import { StepCarry, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure, type Scene } from './runScene';
 import { RunTime } from './RunTime';
 import { STEP_MOVE_MS, StepLine, StepWords, type MoveState } from './RunWords';
-import { planMove, restingMove } from './stepMoves';
+import { planMove, restingMove, type CardLabel, type LabelPlace } from './stepMoves';
 import { measureKey, TextMeasurer } from './TextMeasurer';
 import type { FlipState, GhostState, RippleState, TimeFrame, TimeLook } from './timeDrawing';
 import { TIME_GLYPH_SIZE } from './timeMetrics';
@@ -229,6 +229,25 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   }, [buttonMotion, timed]);
   const buttonsRect = useMemo(() => ({ ...scene.buttons, left: stageLeft + scene.buttons.left }), [scene.buttons, stageLeft]);
 
+  // ---- Where each corner card's label sits (measured by the card), for the
+  // step name and "reps" that fly into it.
+  const [cardLabels, setCardLabels] = useState<Record<number, CardLabel>>({});
+  const cardLabelsRef = useRef(cardLabels);
+  cardLabelsRef.current = cardLabels;
+  const onCardLabel = useCallback((k: number, label: CardLabel) => {
+    setCardLabels((was) => (sameLabel(was[k], label) ? was : { ...was, [k]: label }));
+  }, []);
+  const stageLeft0 = stageLeft + scene.unit.left;
+  const stageTop0 = scene.unit.top;
+  // Each card's "reps" in stage coordinates (the same object until it moves, so the reps aren't re-rendered).
+  const cardRepsByStep = useMemo(() => {
+    const out: Record<number, LabelPlace> = {};
+    for (const [k, label] of Object.entries(cardLabels)) {
+      out[Number(k)] = { ...label.reps, left: label.reps.left - stageLeft0, cy: label.reps.cy - stageTop0 };
+    }
+    return out;
+  }, [cardLabels, stageLeft0, stageTop0]);
+
   // ---- Starting a move: the words, lines, lift and time all set off at once.
   const shownText = useRef(countdown ? formatClock(countdown.remainingSeconds) : '');
   /** Until when (Date.now()) the digits are flipping; ticks don't touch the arc meanwhile. */
@@ -267,10 +286,20 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       flipping.current = mode === 'flip' ? Date.now() + FLIP_MS : 0;
       const x = time ? stageLeft + toScene.unit.left + time.cx : 0;
       const remainingTo = (target.timerSeconds ?? 0) * 1000;
+      // Carried reps take the step's name with them, into the card's label
+      // (stage coordinates, less the lift the words end the move with).
+      const label = carries ? cardLabelsRef.current[from] : undefined;
+      const cardName = label
+        ? {
+            ...label.name,
+            left: label.name.left - stageLeft - toScene.unit.left,
+            cy: label.name.cy - toScene.unit.top - liftTo,
+          }
+        : null;
       scheduleOnUI(() => {
         'worklet';
         // The words and lines.
-        move.value = planMove(scenesSV.value, from, to, move.value, moveT.value, carries);
+        move.value = planMove(scenesSV.value, from, to, move.value, moveT.value, carries, cardName);
         moveT.value = 0;
         moveT.value = withTiming(1, { duration: STEP_MOVE_MS, easing: Easing.linear });
         lift.value = withTiming(liftTo, LIFT_MOVE);
@@ -539,6 +568,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
               onReopen={onReopen}
               onEmHeight={onRepsEm}
               active={k === index}
+              cardReps={cardRepsByStep[k] ?? null}
             />
           ) : null,
         )}
@@ -557,6 +587,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             state={moveState}
             onChange={onSetReps}
             onConfirm={onConfirm}
+            onLabel={onCardLabel}
             active={k === props.carryIndex}
           />
         ) : null,
@@ -613,6 +644,12 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       </View>
     </View>
   );
+}
+
+function sameLabel(a: CardLabel | undefined, b: CardLabel) {
+  const same = (p: LabelPlace, q: LabelPlace) =>
+    Math.abs(p.left - q.left) < 0.5 && Math.abs(p.cy - q.cy) < 0.5 && Math.abs(p.width - q.width) < 0.5 && p.height === q.height;
+  return !!a && same(a.name, b.name) && same(a.reps, b.reps);
 }
 
 /** A first guess at each word's width (before it's measured): about half its font size per letter. */

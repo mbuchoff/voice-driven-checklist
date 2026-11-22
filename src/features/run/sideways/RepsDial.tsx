@@ -255,14 +255,18 @@ export function ConfirmButton({
   );
 }
 
+/** The reps label's text size, in em: under a dial, and (strong) on a corner card. */
+export const LABEL_SIZE = 0.62;
+export const LABEL_SIZE_STRONG = 0.72;
+
 export function RepsLabel({ text, em, colors, strong = false }: { text: string; em: number; colors: RunColors; strong?: boolean }) {
   return (
     <Text
       numberOfLines={1}
       style={{
         fontFamily: strong ? RUN_FONT.text800 : RUN_FONT.text700,
-        fontSize: (strong ? 0.72 : 0.62) * em,
-        letterSpacing: strong ? 0 : 0.02 * 0.62 * em,
+        fontSize: (strong ? LABEL_SIZE_STRONG : LABEL_SIZE) * em,
+        letterSpacing: strong ? 0 : 0.02 * LABEL_SIZE * em,
         color: colors.muted,
         includeFontPadding: false,
       }}

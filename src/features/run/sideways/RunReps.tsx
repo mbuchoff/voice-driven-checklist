@@ -1,16 +1,16 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Pressable, Text, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type LayoutRectangle, type TextStyle } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming, type AnimatedStyle } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { GLIDE } from './bezier';
-import { ConfirmButton, CONFIRM_SIZE, DIAL_HEIGHT, DIAL_WIDTH, RepsDial, RepsLabel, repsWord } from './RepsDial';
+import { ConfirmButton, CONFIRM_SIZE, DIAL_HEIGHT, DIAL_WIDTH, LABEL_SIZE, LABEL_SIZE_STRONG, RepsDial, RepsLabel, repsWord } from './RepsDial';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
 import type { MoveState } from './RunWords';
 import { timingAfterMount } from './startAfterMount';
-import { carryPose, REPS_BASE, repsPose } from './stepMoves';
+import { carryPose, landing, REPS_BASE, repsCarried, repsPose, type CardLabel, type LabelPlace } from './stepMoves';
 
 /** Confirming or reopening a count: its flights (560 ms). */
 const FLY_MS = 560;
@@ -22,6 +22,10 @@ const CHECK_X = LINE_WIDTH / 2 - (CONFIRM_SIZE * 0.95) / 2;
 const LINE_Y = DIAL_HEIGHT / 2;
 /** Where hidden reps and corner cards wait: far off screen, out of reach of touches. */
 const OFF_SCREEN = [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }];
+/** A word that isn't flying (the same array each time, so nothing is sent). */
+const STILL = [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }];
+/** The dial's label: its first word flies into the corner card's "reps" when the reps go there. */
+const REPS_FIRST = 'reps';
 
 type PillLayout = { left: number; numberX: number; numberY: number; checkX: number; checkY: number };
 
@@ -118,7 +122,12 @@ function ConfirmedPill({
 }
 
 function labelFor(value: number, target: number) {
-  return value === target ? `reps · target ${target} · drag to change, ✓ to accept` : `reps · target ${target} · ✓ to accept`;
+  return `${REPS_FIRST}${labelRest(value, target)}`.replace(/\u00a0/g, ' ');
+}
+
+/** The label after its first word (a no-break space first: a text's leading space can be dropped). */
+function labelRest(value: number, target: number) {
+  return value === target ? `\u00a0· target ${target} · drag to change, ✓ to accept` : `\u00a0· target ${target} · ✓ to accept`;
 }
 
 /**
@@ -145,6 +154,7 @@ export const StepReps = memo(function StepReps({
   onReopen,
   onEmHeight,
   active,
+  cardReps,
 }: {
   stepIndex: number;
   stepText: string;
@@ -160,6 +170,8 @@ export const StepReps = memo(function StepReps({
   onConfirm: (step: number) => void;
   onReopen: (step: number) => void;
   onEmHeight: (height: number) => void;
+  /** Where its corner card's "reps" sits (stage coordinates), once measured. */
+  cardReps: LabelPlace | null;
 }) {
   const em = REPS_BASE;
   const [flight, setFlight] = useState<'accept' | 'reopen' | null>(null);
@@ -210,6 +222,36 @@ export const StepReps = memo(function StepReps({
   const labelIn = useAnimatedStyle(() => {
     if (flight !== 'reopen') return { opacity: 1 };
     return { opacity: Math.max(0, Math.min(1, (progress.value - 0.4) / 0.6)) };
+  });
+
+  // Going on with these reps not confirmed: the dial goes as the corner card
+  // (StepCarry), the label's "reps" flies into the card's label, and the rest
+  // of the label (and the haze) fades where it is.
+  const blockRef = useRef<View>(null);
+  const repsRef = useRef<View>(null);
+  const [repsRest, setRepsRest] = useState<{ cx: number; cy: number } | null>(null);
+  const measureReps = () => {
+    const block = blockRef.current;
+    if (!block) return;
+    repsRef.current?.measureLayout(block, (x, y, width, height) => setRepsRest({ cx: x + width / 2, cy: y + height / 2 }));
+  };
+  const dialCarried = useAnimatedStyle(() => ({ opacity: repsCarried(state.move.value, state.t.value, stepIndex) == null ? 1 : 0 }));
+  const restCarried = useAnimatedStyle(() => {
+    if (repsCarried(state.move.value, state.t.value, stepIndex) == null) return { opacity: 1 };
+    return { opacity: Math.max(0, 1 - state.t.value / 0.35) };
+  });
+  const repsFlight = useAnimatedStyle(() => {
+    const e = repsCarried(state.move.value, state.t.value, stepIndex);
+    if (e == null) return { opacity: 1, transform: STILL };
+    const t = state.t.value;
+    const pose = repsPose(state.scenes.value, state.move.value, t, stepIndex);
+    if (!pose || !cardReps || !repsRest) return { opacity: Math.max(0, 1 - t / 0.35), transform: STILL };
+    // The card's "reps", in this block's own (unscaled) coordinates.
+    const s = pose.scale;
+    const dx = half + (cardReps.left + cardReps.width / 2 - pose.cx) / s - repsRest.cx;
+    const dy = (cardReps.cy - pose.top) / s - repsRest.cy;
+    const size = cardReps.height / (LABEL_SIZE * em * s);
+    return { opacity: landing(t), transform: [{ translateX: dx * e }, { translateY: dy * e }, { scale: 1 + (size - 1) * e }] };
   });
 
   // Where the number and the ✓ fly between (centres, from the reps' top centre).
@@ -272,6 +314,7 @@ export const StepReps = memo(function StepReps({
 
   return (
     <Animated.View
+      ref={blockRef}
       style={[{ position: 'absolute', left: 0, top: 0, width: unitWidth, alignItems: 'center', transformOrigin: 'top' }, placeStyle]}
       pointerEvents={active ? 'box-none' : 'none'}
       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
@@ -281,7 +324,9 @@ export const StepReps = memo(function StepReps({
         style={{ alignItems: 'center' }}
         onLayout={(event) => onEmHeight(event.nativeEvent.layout.height / em)}
       >
-        <Haze colors={colors} />
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, restCarried]}>
+          <Haze colors={colors} />
+        </Animated.View>
         {confirmed ? (
           <ConfirmedPill
             testID={`run-reps-confirmed-${stepIndex}`}
@@ -296,9 +341,16 @@ export const StepReps = memo(function StepReps({
           />
         ) : (
           <Animated.View style={[{ alignItems: 'center', gap: 6 }, dialIn]}>
-            {dialLine(flight === 'reopen', true)}
+            <Animated.View style={dialCarried}>{dialLine(flight === 'reopen', true)}</Animated.View>
             <Animated.View style={labelIn}>
-              <RepsLabel text={labelFor(value, target)} em={em} colors={colors} />
+              <View style={{ flexDirection: 'row' }} accessible accessibilityLabel={labelFor(value, target)}>
+                <Animated.View ref={repsRef} onLayout={measureReps} style={repsFlight}>
+                  <RepsLabel text={REPS_FIRST} em={em} colors={colors} />
+                </Animated.View>
+                <Animated.View style={restCarried}>
+                  <RepsLabel text={labelRest(value, target)} em={em} colors={colors} />
+                </Animated.View>
+              </View>
             </Animated.View>
           </Animated.View>
         )}
@@ -378,6 +430,7 @@ export const StepCarry = memo(function StepCarry({
   state,
   onChange,
   onConfirm,
+  onLabel,
   active,
 }: {
   stepIndex: number;
@@ -387,6 +440,8 @@ export const StepCarry = memo(function StepCarry({
   confirmed: boolean;
   /** It's waiting in the corner: TalkBack and touches reach it. */
   active: boolean;
+  /** Told where its label's step name and "reps" sit on screen, so they can fly there. */
+  onLabel: (step: number, label: CardLabel) => void;
   unitLeft: number;
   colors: RunColors;
   state: MoveState;
@@ -402,6 +457,24 @@ export const StepCarry = memo(function StepCarry({
     if (!card || !line) return;
     corner.value = { cx: card.x + line.cx, cy: card.y + line.cy, width: line.width };
   }, [card, corner, line]);
+  // Where the label's step name and "reps" sit (measured), for the words flying in.
+  const labelParts = useRef<{ row?: LayoutRectangle; name?: LayoutRectangle; reps?: LayoutRectangle }>({});
+  const [label, setLabel] = useState<{ row: LayoutRectangle; name: LayoutRectangle; reps: LayoutRectangle } | null>(null);
+  const noteLabel = (part: 'row' | 'name' | 'reps') => (event: LayoutChangeEvent) => {
+    labelParts.current[part] = event.nativeEvent.layout;
+    const { row, name, reps } = labelParts.current;
+    if (row && name && reps) setLabel({ row, name, reps });
+  };
+  useEffect(() => {
+    if (!card || !label) return;
+    const at = (piece: LayoutRectangle): LabelPlace => ({
+      left: card.x + label.row.x + piece.x,
+      cy: card.y + label.row.y + piece.y + piece.height / 2,
+      width: piece.width,
+      height: LABEL_SIZE_STRONG * em,
+    });
+    onLabel(stepIndex, { name: at(label.name), reps: at(label.reps) });
+  }, [card, label, onLabel, stepIndex]);
   // Confirmed in the card: it shrinks away.
   const out = useSharedValue(0);
   useEffect(() => {
@@ -477,8 +550,19 @@ export const StepCarry = memo(function StepCarry({
           chromeStyle,
         ]}
       />
-      <Animated.View style={labelStyle}>
-        <RepsLabel text={`${stepText} · reps`} em={em} colors={colors} strong />
+      <Animated.View
+        style={[{ flexDirection: 'row' }, labelStyle]}
+        accessible
+        accessibilityLabel={`${stepText} · reps`}
+        onLayout={noteLabel('row')}
+      >
+        <View onLayout={noteLabel('name')}>
+          <RepsLabel text={stepText} em={em} colors={colors} strong />
+        </View>
+        <RepsLabel text={'\u00a0·\u00a0'} em={em} colors={colors} strong />
+        <View onLayout={noteLabel('reps')}>
+          <RepsLabel text="reps" em={em} colors={colors} strong />
+        </View>
       </Animated.View>
       <View
         style={{ flexDirection: 'row', alignItems: 'center', gap: 0.3 * em }}
