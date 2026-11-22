@@ -60,22 +60,22 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: saved });
       const neck = realSteps(state)[0].localId;
       state = openStep(state, neck, RECENT);
-      expect(state.openCandidates).toEqual([30, 90, 60, 120]);
+      expect(state.open?.timeChips).toEqual([30, 90, 60, 120]);
 
       state = setStepTimer(state, neck, 45);
-      expect(state.openCandidates).toEqual([30, 90, 60, 120]);
+      expect(state.open?.timeChips).toEqual([30, 90, 60, 120]);
 
       // Back from the timer panel, its new time is among them.
       state = refreshOpenCandidates(state, [45, ...RECENT]);
-      expect(state.openCandidates).toEqual([45, 90, 30, 60]);
+      expect(state.open?.timeChips).toEqual([45, 90, 30, 60]);
     });
 
     it('are the recent ones for a new step, and none once no step is open', () => {
       let state = addStep(createEditorState({ kind: 'edit', routine: saved }), 'n1', RECENT);
-      expect(state.openCandidates).toEqual([90, 30, 60, 120]);
+      expect(state.open?.timeChips).toEqual([90, 30, 60, 120]);
 
       state = leaveOpenStep(state);
-      expect(state.openCandidates).toEqual([]);
+      expect(state.open).toBeNull();
     });
   });
 
@@ -117,8 +117,8 @@ describe('routine editor model', () => {
       const changed = closeStepPanel(pickPanelTime(state, 120), RECENT);
       expect(changed.used).toBe(120);
       expect(changed.state.panel).toBeNull();
-      expect(changed.state.openId).toBe(neck);
-      expect(changed.state.openCandidates[0]).toBe(120);
+      expect(changed.state.open?.id).toBe(neck);
+      expect(changed.state.open?.timeChips[0]).toBe(120);
 
       expect(closeStepPanel(state, RECENT).used).toBeNull();
       expect(closeStepPanel(pickPanelTime(state, null), RECENT).used).toBeNull();
@@ -133,7 +133,7 @@ describe('routine editor model', () => {
       state = setStepText(state, id, '');
       state = leaveOpenStep(state);
       expect(texts(state)).toEqual(['Neck rolls', 'Breathe']);
-      expect(state.openId).toBeNull();
+      expect(state.open).toBeNull();
     });
 
     it('drops a new step left blank, including a timer set on it', () => {
@@ -158,7 +158,7 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: saved });
       state = openStep(state, realSteps(state)[1].localId, RECENT);
       state = pressEnter(state, 'unused', RECENT);
-      expect(state.openId).toBeNull();
+      expect(state.open).toBeNull();
       expect(texts(state)).toEqual(['Neck rolls', 'Breathe']);
     });
 
@@ -167,7 +167,7 @@ describe('routine editor model', () => {
       state = addStep(state, 'n1', RECENT);
       state = setStepText(state, 'n1', 'Plank');
       state = pressEnter(state, 'n2', RECENT);
-      expect(state.openId).toBe('n2');
+      expect(state.open?.id).toBe('n2');
       expect(realSteps(state).map((step) => step.localId).slice(-2)).toEqual(['n1', 'n2']);
     });
 
@@ -175,7 +175,7 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: saved });
       state = addStep(state, 'n1', RECENT);
       state = pressEnter(state, 'n2', RECENT);
-      expect(state.openId).toBeNull();
+      expect(state.open).toBeNull();
       expect(texts(state)).toEqual(['Neck rolls', 'Breathe']);
     });
   });
@@ -346,14 +346,14 @@ describe('routine editor model', () => {
       let state = createEditorState({ kind: 'edit', routine: morning });
       const [squats] = ids(state);
       state = openStep(state, squats, RECENT);
-      expect(state.openSide).toBeNull();
+      expect(state.open?.side).toBeNull();
 
       state = pickOpenSide(state, 'reps');
-      expect(state.openSide).toBe('reps');
+      expect(state.open?.side).toBe('reps');
       state = pickOpenSide(state, 'timer');
-      expect(state.openSide).toBe('timer');
+      expect(state.open?.side).toBe('timer');
       state = pickOpenSide(state, 'timer');
-      expect(state.openSide).toBeNull();
+      expect(state.open?.side).toBeNull();
     });
 
     it('closes the switch with the step, and opens the next step with neither half chosen', () => {
@@ -362,18 +362,18 @@ describe('routine editor model', () => {
       state = pickOpenSide(openStep(state, squats, RECENT), 'reps');
 
       state = openStep(state, lunges, RECENT);
-      expect(state.openSide).toBeNull();
-      expect(leaveOpenStep(state).openSide).toBeNull();
+      expect(state.open?.side).toBeNull();
+      expect(leaveOpenStep(state).open).toBeNull();
     });
 
     it('fixes the open step\'s rep chips while it stays open, its own count among them', () => {
       let state = createEditorState({ kind: 'edit', routine: morning });
       const [, lunges] = ids(state);
       state = openStep(state, lunges, RECENT);
-      expect(state.openRepsCandidates).toEqual([5, 10, 12, 15]);
+      expect(state.open?.repsChips).toEqual([5, 10, 12, 15]);
 
       state = setStepReps(state, lunges, 20);
-      expect(state.openRepsCandidates).toEqual([5, 10, 12, 15]);
+      expect(state.open?.repsChips).toEqual([5, 10, 12, 15]);
       expect(realSteps(state)[1].targetReps).toBe(20);
     });
 
@@ -432,8 +432,8 @@ describe('routine editor model', () => {
       state = closeStepPanel(state, RECENT).state;
 
       expect(state.panel).toBeNull();
-      expect(state.openSide).toBeNull();
-      expect(state.openRepsCandidates).toEqual([5, 10, 15, 25]);
+      expect(state.open?.side).toBeNull();
+      expect(state.open?.repsChips).toEqual([5, 10, 15, 25]);
     });
 
     it('saves target reps, and changing them marks the routine changed', () => {
@@ -449,7 +449,7 @@ describe('routine editor model', () => {
     it('gives a new step no reps', () => {
       const state = addStep(createEditorState({ kind: 'edit', routine: morning }), 'n1', RECENT);
       expect(realSteps(state)[4]).toMatchObject({ localId: 'n1', targetReps: null });
-      expect(state.openRepsCandidates).toEqual([5, 10, 15, 20]);
+      expect(state.open?.repsChips).toEqual([5, 10, 15, 20]);
     });
   });
 });

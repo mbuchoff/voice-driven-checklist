@@ -40,20 +40,21 @@ export type EditorState = {
   colorKey: RoutineColorKey;
   rows: EditorRow[];
   /** The step open for typing, if any. */
-  openId: string | null;
-  /** The open step's words when it was opened, to give back if emptied. */
-  openedText: string;
-  /**
-   * The open step's times, fixed when it opens so they don't change under
-   * the finger; none while no step is open.
-   */
-  openCandidates: number[];
-  /** The open step's switch half whose chips show; neither when it opens. */
-  openSide: StepSide | null;
-  /** The open step's rep chips, fixed while it's open. */
-  openRepsCandidates: number[];
+  open: OpenStep | null;
   /** The panel (timer and reps), open over the open step. */
   panel: StepPanelSession | null;
+};
+
+/** The step open for typing, and what it keeps while it stays open. */
+export type OpenStep = {
+  id: string;
+  /** Its words when it was opened, to give back if emptied. */
+  text: string;
+  /** Its time chips and rep chips, fixed when it opens so they don't change under the finger. */
+  timeChips: number[];
+  repsChips: number[];
+  /** The switch half whose chips show; neither when it opens. */
+  side: StepSide | null;
 };
 
 export type StepPanelSession = {
@@ -87,11 +88,7 @@ export function createEditorState(start: EditorStart): EditorState {
       lowestReps: step.targetReps === 0 ? 0 : 1,
       fresh: false,
     })),
-    openId: null,
-    openedText: '',
-    openCandidates: [],
-    openSide: null,
-    openRepsCandidates: [],
+    open: null,
     panel: null,
   };
 }
@@ -121,17 +118,9 @@ function removeRow(state: EditorState, id: string): EditorState {
   return { ...state, rows: state.rows.filter((row) => row.localId !== id) };
 }
 
-/** No step open: no words to give back, no times or reps, no panel. */
+/** No step open, and no panel. */
 function withNoStepOpen(state: EditorState): EditorState {
-  return {
-    ...state,
-    openId: null,
-    openedText: '',
-    openCandidates: [],
-    openSide: null,
-    openRepsCandidates: [],
-    panel: null,
-  };
+  return { ...state, open: null, panel: null };
 }
 
 /**
@@ -140,8 +129,8 @@ function withNoStepOpen(state: EditorState): EditorState {
  * left empty gets back the words it had when opened.
  */
 export function leaveOpenStep(state: EditorState): EditorState {
-  const id = state.openId;
-  if (!id) return state;
+  if (!state.open) return state;
+  const { id, text: openedText } = state.open;
   const closed = withNoStepOpen(state);
   const step = findStep(state, id);
   if (!step) return closed;
@@ -152,25 +141,18 @@ export function leaveOpenStep(state: EditorState): EditorState {
       : removeRow(closed, id);
   }
   if (hasWords) return closed;
-  return state.openedText.trim()
-    ? updateStep(closed, id, () => ({ text: state.openedText }))
+  return openedText.trim()
+    ? updateStep(closed, id, () => ({ text: openedText }))
     : removeRow(closed, id);
 }
 
 /** Opens a step for typing, with its times from `recent` (the recent times, see recentTimes.tsx). */
 export function openStep(state: EditorState, id: string, recent: readonly number[]): EditorState {
-  if (state.openId === id) return state;
+  if (state.open?.id === id) return state;
   const left = leaveOpenStep(state);
   const step = findStep(left, id);
   if (!step) return left;
-  return {
-    ...left,
-    openId: id,
-    openedText: step.text,
-    openCandidates: chipCandidates(step.timerSeconds, recent),
-    openSide: null,
-    openRepsCandidates: repsCandidates(step.targetReps),
-  };
+  return { ...left, open: opened(step, recent) };
 }
 
 /** Appends a blank step at the end and opens it. */
@@ -182,29 +164,33 @@ export function addStep(state: EditorState, newId: string, recent: readonly numb
       ...left.rows,
       { kind: 'step', localId: newId, text: '', timerSeconds: null, targetReps: null, lowestReps: 1, fresh: true },
     ],
-    openId: newId,
-    openedText: '',
-    openCandidates: chipCandidates(null, recent),
-    openSide: null,
-    openRepsCandidates: repsCandidates(null),
+    open: { id: newId, text: '', timeChips: chipCandidates(null, recent), repsChips: repsCandidates(null), side: null },
+  };
+}
+
+/** A step just opened: its words to give back, its chips, and neither switch half chosen. */
+function opened(step: EditorStep, recent: readonly number[]): OpenStep {
+  return {
+    id: step.localId,
+    text: step.text,
+    timeChips: chipCandidates(step.timerSeconds, recent),
+    repsChips: repsCandidates(step.targetReps),
+    side: null,
   };
 }
 
 /** The open step's times and rep chips again, its own among them (back from the panel). */
 export function refreshOpenCandidates(state: EditorState, recent: readonly number[]): EditorState {
-  const step = state.openId ? findStep(state, state.openId) : undefined;
-  return step
-    ? {
-      ...state,
-      openCandidates: chipCandidates(step.timerSeconds, recent),
-      openRepsCandidates: repsCandidates(step.targetReps),
-    }
+  const step = state.open ? findStep(state, state.open.id) : undefined;
+  return step && state.open
+    ? { ...state, open: { ...state.open, timeChips: chipCandidates(step.timerSeconds, recent), repsChips: repsCandidates(step.targetReps) } }
     : state;
 }
 
 /** Tapping a half of the open step's switch shows its chips; tapping it again hides them. */
 export function pickOpenSide(state: EditorState, side: StepSide): EditorState {
-  return { ...state, openSide: state.openSide === side ? null : side };
+  if (!state.open) return state;
+  return { ...state, open: { ...state.open, side: state.open.side === side ? null : side } };
 }
 
 /**
@@ -212,7 +198,7 @@ export function pickOpenSide(state: EditorState, side: StepSide): EditorState {
  * with words and opens another new step, and removes a blank new step.
  */
 export function pressEnter(state: EditorState, newId: string, recent: readonly number[]): EditorState {
-  const step = state.openId ? findStep(state, state.openId) : undefined;
+  const step = state.open ? findStep(state, state.open.id) : undefined;
   if (step?.fresh && step.text.trim()) return addStep(state, newId, recent);
   return leaveOpenStep(state);
 }
@@ -240,7 +226,7 @@ export function setColor(state: EditorState, colorKey: RoutineColorKey): EditorS
 
 /** Swipe-delete: the step's place, at its height, becomes an undo row. */
 export function deleteStep(state: EditorState, id: string, height: number): EditorState {
-  const closed = state.openId === id ? withNoStepOpen(state) : state;
+  const closed = state.open?.id === id ? withNoStepOpen(state) : state;
   return {
     ...closed,
     rows: closed.rows.map((row) =>
@@ -432,7 +418,7 @@ export function closeStepPanel(
   if (!panel) return { state, used: null };
   const value = findStep(state, panel.stepId)?.timerSeconds ?? null;
   return {
-    state: refreshOpenCandidates({ ...state, panel: null, openSide: null }, recent),
+    state: refreshOpenCandidates({ ...state, panel: null, open: state.open && { ...state.open, side: null } }, recent),
     used: value && value !== panel.openedValue ? value : null,
   };
 }

@@ -4,11 +4,11 @@ import { Pressable, Text, View } from 'react-native';
 import { Icon } from '@/src/components/Icon';
 
 import type { EditorColors } from '../editorColors';
-import { repsWord, repsWords } from '../reps';
+import { repsWord } from '../reps';
 import type { StepSide } from '../routineEditorModel';
 import { formatTimerLong } from '../timerFormat';
 import { stepCaption, stepWords, type StepperState } from '../timers';
-import { Chip, PANEL_LOOK } from './chips';
+import { PANEL_LOOK, RepsChip } from './chips';
 import { EditorSheet, SheetActions, SheetButton, SheetTitle } from './EditorSheet';
 import { SideSwitch } from './SideSwitch';
 import { PanelQuickPicks } from './TimerChips';
@@ -202,15 +202,13 @@ function RepsSide({
   onPickReps: (reps: number | null) => void;
 }) {
   const pick = (reps: number | null) => (
-    <Chip
+    <RepsChip
       key={reps ?? 'none'}
       testID={`panel-reps-chip-${reps ?? 'none'}`}
       colors={colors}
       look={PANEL_LOOK}
-      label={reps == null ? 'No reps' : String(reps)}
-      spoken={reps == null ? 'No reps' : repsWords(reps)}
+      reps={reps}
       checked={targetReps === reps}
-      tabular
       onPress={() => onPickReps(reps)}
     />
   );

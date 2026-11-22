@@ -4,7 +4,7 @@ import type { EditorColors } from '../editorColors';
 import { repsWords } from '../reps';
 import type { StepSide } from '../routineEditorModel';
 import { formatTimerLong, formatTimerWords } from '../timerFormat';
-import { Chip, Fold, MoreChip, STRIP_LOOK } from './chips';
+import { Fold, MoreChip, RepsChip, STRIP_LOOK } from './chips';
 import { SideSwitch } from './SideSwitch';
 import { CHIP_STRIP_INSET } from './stepRowMetrics';
 
@@ -90,16 +90,14 @@ export function StepRepsChips({
   onMore: () => void;
 }) {
   const chip = (reps: number | null) => (
-    <Chip
+    <RepsChip
       key={reps ?? 'none'}
       testID={`step-reps-chip-${index}-${reps ?? 'none'}`}
       colors={colors}
       look={STRIP_LOOK}
-      label={reps == null ? 'No reps' : String(reps)}
-      spoken={reps == null ? 'No reps' : repsWords(reps)}
+      reps={reps}
       checked={selected === reps}
       grow
-      tabular
       onPress={() => onPick(reps)}
     />
   );

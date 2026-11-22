@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -6,6 +6,7 @@ import { Icon } from '@/src/components/Icon';
 
 import type { EditorColors } from '../editorColors';
 import { CHIP_FOLD_MS, CSS_EASE } from '../motion';
+import { repsWords } from '../reps';
 
 /** How a set of chips looks: their height, side padding, text size and the gap between them. */
 export type ChipLook = {
@@ -79,6 +80,11 @@ export function Chip({
       </Text>
     </Pressable>
   );
+}
+
+/** A count's quick pick, or "No reps" for none; its digits are all as wide. */
+export function RepsChip({ reps, ...chip }: Omit<ComponentProps<typeof Chip>, 'label' | 'spoken' | 'tabular'> & { reps: number | null }) {
+  return <Chip {...chip} tabular label={reps == null ? 'No reps' : String(reps)} spoken={reps == null ? 'No reps' : repsWords(reps)} />;
 }
 
 /** The ⋯ at the end of a step's chips: the panel, for any value. */

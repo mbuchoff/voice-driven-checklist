@@ -125,7 +125,7 @@ const LAST_LAYOUTS_MS = 50;
  * the ones it closes with, glide to their lines) and UNDO rows go.
  */
 function liftSettleMs(state: EditorState): number {
-  const openId = state.openId;
+  const openId = state.open?.id;
   const clearsUndoRows = state.rows.some((row) => row.kind === 'deleted');
   if (!openId && !clearsUndoRows) return 0;
   // An emptied step gets its words back as it closes.
@@ -169,11 +169,11 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
     setModel(next);
     return next;
   };
-  const focus = useStepFocus(model.openId, () => !!modelRef.current.panel);
+  const focus = useStepFocus(model.open?.id ?? null, () => !!modelRef.current.panel);
   /** A tap or Enter: the model changes and the keyboard follows the open step. */
   const updateAndHandOff = (change: (state: EditorState) => EditorState) => {
-    const from = modelRef.current.openId;
-    focus.handOff(from, update(change).openId);
+    const from = modelRef.current.open?.id ?? null;
+    focus.handOff(from, update(change).open?.id ?? null);
   };
   const colors = useMemo(() => editorColors(theme, model.colorKey), [theme, model.colorKey]);
 
@@ -234,7 +234,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
   // Row places, scroll and viewport come from the reorder hook.
   const { geometry } = reorder;
   const scrollOpenStepIntoView = useCallback(() => {
-    const id = modelRef.current.openId;
+    const id = modelRef.current.open?.id;
     const row = id ? geometry.layoutOf(id) : null;
     if (!row || keyboardTop.current == null) return;
     const top = contentYOfStepsCard(row.y);
@@ -249,11 +249,12 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
     if (target != null) scrollRef.current?.scrollTo({ y: target, animated: true });
   }, [geometry]);
 
+  const openId = model.open?.id;
   useEffect(() => {
-    if (!model.openId || keyboardClearance <= 0) return;
+    if (!openId || keyboardClearance <= 0) return;
     const frame = requestAnimationFrame(scrollOpenStepIntoView);
     return () => cancelAnimationFrame(frame);
-  }, [model.openId, keyboardClearance, scrollOpenStepIntoView]);
+  }, [openId, keyboardClearance, scrollOpenStepIntoView]);
 
   // Before a sheet opens or the editor leaves: a native tap doesn't blur
   // the field being typed in, so the keyboard would stay up over the sheet.
@@ -281,7 +282,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
   };
 
   const onStepBlur = (id: string) =>
-    focus.fieldBlurred(id, () => update((state) => (state.openId === id ? leaveOpenStep(state) : state)));
+    focus.fieldBlurred(id, () => update((state) => (state.open?.id === id ? leaveOpenStep(state) : state)));
 
   // The times stay while the step is open; "No timer" isn't remembered.
   const pickChip = (id: string, seconds: number | null) => {
@@ -399,7 +400,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
     (drag ? moveItem(ids, drag.from, drag.to) : ids).map((id, index) => [id, index + 1]),
   );
 
-  const fabVisible = !model.openId;
+  const fabVisible = !model.open;
   const fabBottom = (wantsSave ? saveBarHeight : insets.bottom) + 16;
 
   // One slot that moves along (and glides, like the steps) as the dragged
@@ -425,7 +426,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
         rowWidth={rowWidth}
         recent={recent}
         stepTimers={steps.map((step) => step.timerSeconds)}
-        shownSets={[model.openCandidates, panel?.quickPicks ?? []]}
+        shownSets={[model.open?.timeChips ?? NO_CANDIDATES, panel?.quickPicks ?? []]}
       >
         <EditorTopBar
           colors={colors}
@@ -536,15 +537,16 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
                 const { row, rowIndex, index, dropIndex } = item;
                 const isActive = dropIndex === null;
                 const slot = isActive ? null : renderDropSlot(dropIndex);
-                const isOpen = model.openId === row.localId;
+                const rowOpen = model.open?.id === row.localId ? model.open : null;
+                const isOpen = !!rowOpen;
                 // The open step's times fold open with it (and away while the
                 // timer panel shows); every time's chip is measured ahead, so
                 // they're ready the moment it opens.
                 // Round 30A: the open step shows its Timer | Reps switch; each
                 // half's chips fold open under it when tapped.
                 const switchOpen = isOpen && !panel;
-                const chipsOpen = switchOpen && model.openSide === 'timer';
-                const repsOpen = switchOpen && model.openSide === 'reps';
+                const chipsOpen = switchOpen && rowOpen?.side === 'timer';
+                const repsOpen = switchOpen && rowOpen?.side === 'reps';
                 const stepRow = (
                   <StepRow
                     key={row.localId}
@@ -578,14 +580,14 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
                           stepNumber={numbers[row.localId]}
                           timerSeconds={row.timerSeconds}
                           targetReps={row.targetReps}
-                          side={isOpen ? model.openSide : null}
+                          side={rowOpen?.side ?? null}
                           onPick={(side) => update((state) => pickOpenSide(state, side))}
                         />
                         <StepTimerChips
                           colors={colors}
                           index={index}
                           open={chipsOpen}
-                          candidates={isOpen ? model.openCandidates : NO_CANDIDATES}
+                          candidates={rowOpen?.timeChips ?? NO_CANDIDATES}
                           selected={row.timerSeconds}
                           stepNumber={numbers[row.localId]}
                           onPick={(seconds) => pickChip(row.localId, seconds)}
@@ -596,7 +598,7 @@ export function RoutineEditor({ mode, onSaved, onCancel }: RoutineEditorProps) {
                           index={index}
                           shown={repsOpen}
                           stepNumber={numbers[row.localId]}
-                          candidates={isOpen ? model.openRepsCandidates : NO_CANDIDATES}
+                          candidates={rowOpen?.repsChips ?? NO_CANDIDATES}
                           selected={row.targetReps}
                           onPick={(reps) => update((state) => setStepReps(state, row.localId, reps))}
                           onMore={() => openPanel(row.localId, 'reps')}
