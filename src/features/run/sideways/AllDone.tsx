@@ -4,11 +4,9 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 
 import type { Step } from '@/src/features/routines/types';
 
-import { repsWord } from '@/src/features/routines/reps';
-
 import { GLIDE_EASING } from './bezier';
-import { ConfirmButton, RepsDial } from './RepsDial';
-import { DIAL_GAP, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH } from './repsLine';
+import { DialLine } from './RepsDial';
+import { DIAL_GAP, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH, PICKED_SIZE } from './repsLine';
 import { RunBackground } from './RunChrome';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
@@ -98,30 +96,22 @@ export function AllDone({
                       onPress={() => onReopen(index)}
                       style={{ width: LINE_WIDTH, height: DIAL_LINE_HEIGHT * ROW_EM, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: DIAL_GAP * ROW_EM }}
                     >
-                      <Text style={{ fontFamily: RUN_FONT.text800, fontSize: 1.35 * ROW_EM, color: colors.text, fontVariant: ['tabular-nums'] }}>{value}</Text>
+                      <Text style={{ fontFamily: RUN_FONT.text800, fontSize: PICKED_SIZE * ROW_EM, color: colors.text, fontVariant: ['tabular-nums'] }}>{value}</Text>
                       <RunIcon name="check" size={ROW_EM} color={colors.ring} />
                     </Pressable>
                   ) : (
-                    <View style={{ width: LINE_WIDTH, flexDirection: 'row', alignItems: 'center', gap: DIAL_GAP * ROW_EM }}>
-                      <RepsDial
-                        value={value}
-                        target={target}
-                        em={ROW_EM}
-                        colors={colors}
-                        stepText={step.text}
-                        onChange={(n) => onSetReps(index, n)}
-                        testID={`completion-dial-${index}`}
-                        accessibilityLabel={step.text}
-                        accessibilityValueText={`${value} of ${target}, not confirmed`}
-                      />
-                      <ConfirmButton
-                        em={ROW_EM}
-                        colors={colors}
-                        onPress={() => onConfirm(index)}
-                        label={`Confirm ${value} ${repsWord(value)}`}
-                        testID={`completion-confirm-${index}`}
-                      />
-                    </View>
+                    <DialLine
+                      value={value}
+                      target={target}
+                      em={ROW_EM}
+                      colors={colors}
+                      stepText={step.text}
+                      onChange={(n) => onSetReps(index, n)}
+                      onConfirm={() => onConfirm(index)}
+                      testIDs={{ dial: `completion-dial-${index}`, confirm: `completion-confirm-${index}` }}
+                      dialAccessibility={{ label: step.text, value: `${value} of ${target}, not confirmed` }}
+                      style={{ width: LINE_WIDTH }}
+                    />
                   )}
                   <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 13, color: colors.muted }}>of {target}</Text>
                 </View>

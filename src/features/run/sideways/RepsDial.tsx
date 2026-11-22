@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
@@ -9,13 +9,14 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { repsWord } from '@/src/features/routines/reps';
 import { TARGET_REPS_MAX } from '@/src/features/routines/validation';
 
 import { GLIDE_EASING } from './bezier';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
-import { CHECK_CIRCLE, CHECK_TICK, DIAL_HEIGHT, DIAL_ITEM, DIAL_WIDTH } from './repsLine';
+import { CHECK_CIRCLE, CHECK_TICK, DIAL_GAP, DIAL_HEIGHT, DIAL_ITEM, DIAL_WIDTH, PICKED_SIZE } from './repsLine';
 
 /** A drag this far (px) is a drag, not a tap. */
 const DRAG_SLOP = 4;
@@ -69,7 +70,7 @@ function DialNumber({
         <Text
           style={
             picked
-              ? { fontFamily: RUN_FONT.text820, fontSize: em * 1.35, color: colors.text, includeFontPadding: false, fontVariant: ['tabular-nums'], opacity: hidden ? 0 : 1 }
+              ? { fontFamily: RUN_FONT.text820, fontSize: em * PICKED_SIZE, color: colors.text, includeFontPadding: false, fontVariant: ['tabular-nums'], opacity: hidden ? 0 : 1 }
               : { fontFamily: RUN_FONT.text700, fontSize: em, color: colors.muted, includeFontPadding: false, fontVariant: ['tabular-nums'] }
           }
         >
@@ -248,6 +249,63 @@ export function ConfirmButton({
     >
       <RunIcon name="check" size={CHECK_TICK * em} color="#ffffff" />
     </Pressable>
+  );
+}
+
+/**
+ * A count waiting for its ✓: the dial and, beside it, the ✓ that confirms the
+ * picked number. A step's reps, its corner card and "All done" each show one.
+ */
+export function DialLine({
+  value,
+  target,
+  em,
+  colors,
+  stepText,
+  onChange,
+  onConfirm,
+  gap = DIAL_GAP,
+  hidden = false,
+  testIDs,
+  dialAccessibility,
+  style,
+  onLayout,
+  pointerEvents,
+}: {
+  value: number;
+  target: number;
+  em: number;
+  colors: RunColors;
+  stepText: string;
+  onChange: (n: number) => void;
+  onConfirm: () => void;
+  /** The gap between the dial and its ✓, in em. */
+  gap?: number;
+  /** The picked number and the ✓ are flying in or out (drawn by the flight). */
+  hidden?: boolean;
+  testIDs?: { dial: string; confirm: string };
+  /** What TalkBack reads for the dial, when not "<step> reps" and the count. */
+  dialAccessibility?: { label: string; value: string };
+  style?: ViewStyle;
+  onLayout?: (event: LayoutChangeEvent) => void;
+  pointerEvents?: 'auto' | 'none';
+}) {
+  return (
+    <View style={[{ flexDirection: 'row', alignItems: 'center', gap: gap * em }, style]} onLayout={onLayout} pointerEvents={pointerEvents}>
+      <RepsDial
+        value={value}
+        target={target}
+        em={em}
+        colors={colors}
+        stepText={stepText}
+        onChange={onChange}
+        hideValue={hidden}
+        testID={testIDs?.dial}
+        accessibilityLabel={dialAccessibility?.label}
+        accessibilityValueText={dialAccessibility?.value}
+      />
+      <ConfirmButton em={em} colors={colors} onPress={onConfirm} hidden={hidden} label={`Confirm ${value} ${repsWord(value)}`} testID={testIDs?.confirm} />
+    </View>
   );
 }
 

@@ -4,6 +4,9 @@
  * card's flight all size themselves from these.
  */
 
+/** The dial's picked number (and a confirmed count on "All done"), and a step's confirmed count. */
+export const PICKED_SIZE = 1.35;
+export const COUNT_SIZE = 1.5;
 /** One number's room on the dial, and the dial's size. */
 export const DIAL_ITEM = 1.8;
 export const DIAL_WIDTH = 9.5;
