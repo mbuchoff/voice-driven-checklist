@@ -43,7 +43,7 @@ function DialNumber({
   n,
   em,
   offset,
-  live,
+  picked,
   target,
   colors,
   hidden,
@@ -52,7 +52,8 @@ function DialNumber({
   n: number;
   em: number;
   offset: SharedValue<number>;
-  live: SharedValue<number>;
+  /** The number in the window now (it follows a drag). */
+  picked: boolean;
   target: number;
   colors: RunColors;
   hidden: boolean;
@@ -60,31 +61,26 @@ function DialNumber({
 }) {
   const width = DIAL_WIDTH * em;
   const item = DIAL_ITEM * em;
+  // One animated style per number: creating many when a step's dial appears
+  // slowed the step change's first frame on the phone.
   const place = useAnimatedStyle(() => {
     const center = width / 2 + n * item - offset.value;
     return { opacity: edgeOpacity(center / width), transform: [{ translateX: center - item / 2 }] };
   });
-  const plain = useAnimatedStyle(() => ({ opacity: live.value === n ? 0 : 1 }));
-  const big = useAnimatedStyle(() => ({ opacity: live.value === n && !hidden ? 1 : 0 }));
   return (
     <Animated.View style={[{ position: 'absolute', left: 0, top: 0, width: item, height: DIAL_HEIGHT * em }, place]}>
       <Pressable onPress={() => onPick(n)} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }} accessible={false}>
-        <Animated.Text
-          style={[{ position: 'absolute', fontFamily: RUN_FONT.text700, fontSize: em, color: colors.muted, includeFontPadding: false, fontVariant: ['tabular-nums'] }, plain]}
+        <Text
+          style={
+            picked
+              ? { fontFamily: RUN_FONT.text820, fontSize: em * 1.35, color: colors.text, includeFontPadding: false, fontVariant: ['tabular-nums'], opacity: hidden ? 0 : 1 }
+              : { fontFamily: RUN_FONT.text700, fontSize: em, color: colors.muted, includeFontPadding: false, fontVariant: ['tabular-nums'] }
+          }
         >
           {n}
-        </Animated.Text>
-        <Animated.Text
-          style={[{ position: 'absolute', fontFamily: RUN_FONT.text820, fontSize: em * 1.35, color: colors.text, includeFontPadding: false, fontVariant: ['tabular-nums'] }, big]}
-        >
-          {n}
-        </Animated.Text>
+        </Text>
         {n === target ? (
-          <Animated.View
-            style={[
-              { position: 'absolute', bottom: 0.15 * em, width: 0.3 * em, height: 0.3 * em, borderRadius: em, backgroundColor: colors.ring },
-            ]}
-          />
+          <View style={{ position: 'absolute', bottom: 0.15 * em, width: 0.3 * em, height: 0.3 * em, borderRadius: em, backgroundColor: colors.ring }} />
         ) : null}
       </Pressable>
     </Animated.View>
@@ -205,7 +201,7 @@ export function RepsDial({
             n={n}
             em={em}
             offset={offset}
-            live={live}
+            picked={n === shown}
             target={target}
             colors={colors}
             hidden={hideValue}
