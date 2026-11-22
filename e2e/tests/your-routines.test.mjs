@@ -624,7 +624,8 @@ scenario('counted-run: a finished run\'s confirmed count becomes the step\'s tar
   assert.equal(await driver.getOrientation(), 'LANDSCAPE');
   await byId(driver, 'manual-next').click();
   await waitForDisplayed(byId(driver, 'run-reps-dial-1'));
-  await tapShownText('18');
+  // Two numbers right of the target is still in the dial (three out is faded away over the ✓).
+  await tapShownText('17');
   await byId(driver, 'run-reps-confirm-1').click();
   await waitForDisplayed(byId(driver, 'run-reps-confirmed-1'));
   await capture(driver, '11-counted-run-confirmed');
@@ -636,7 +637,7 @@ scenario('counted-run: a finished run\'s confirmed count becomes the step\'s tar
   assert.equal(await driver.getOrientation(), 'PORTRAIT');
 
   await openEditor(repsTitle);
-  assert.equal(await badgeLabel(1), 'Reps for step 2: 18 reps');
+  assert.equal(await badgeLabel(1), 'Reps for step 2: 17 reps');
   await driver.back();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
 });
