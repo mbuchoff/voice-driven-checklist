@@ -6,12 +6,12 @@ import { Icon } from '@/src/components/Icon';
 
 import type { EditorColors } from '../editorColors';
 import { formatTimerLong, formatTimerWords } from '../timerFormat';
-import { ROW_GAP, TIME_BADGE_HEIGHT } from './stepRowMetrics';
+import { ROW_GAP, STEP_BADGE_HEIGHT } from './stepRowMetrics';
 import { repsWords } from '../reps';
 
 /** The time badge's look, shared with the hidden copy that measures it. */
-const TIME_BADGE = {
-  height: TIME_BADGE_HEIGHT,
+const STEP_BADGE = {
+  height: STEP_BADGE_HEIGHT,
   paddingHorizontal: 8,
   borderRadius: 20,
   flexDirection: 'row',
@@ -65,7 +65,7 @@ export function StepBadge({
   }));
   return (
     <Animated.View
-      style={[{ height: TIME_BADGE_HEIGHT, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' }, slotStyle]}
+      style={[{ height: STEP_BADGE_HEIGHT, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' }, slotStyle]}
     >
       <View
         testID={`step-clock-measure-${index}`}
@@ -80,9 +80,9 @@ export function StepBadge({
             onWidth(next);
           }
         }}
-        style={[TIME_BADGE, { position: 'absolute', opacity: 0 }]}
+        style={[STEP_BADGE, { position: 'absolute', opacity: 0 }]}
       >
-        <TimeLabel colors={colors} seconds={seconds} reps={reps} />
+        <BadgeContent colors={colors} seconds={seconds} reps={reps} />
       </View>
       <AnimatedPressable
         testID={`step-clock-${index}`}
@@ -93,23 +93,24 @@ export function StepBadge({
         pointerEvents={open ? 'none' : 'auto'}
         onPress={onPress}
         hitSlop={{ top: 7, bottom: 7 }}
-        style={[TIME_BADGE, { flexShrink: 0, backgroundColor: colors.fill, transformOrigin: 'right center' }, badgeStyle]}
+        style={[STEP_BADGE, { flexShrink: 0, backgroundColor: colors.fill, transformOrigin: 'right center' }, badgeStyle]}
       >
-        <TimeLabel colors={colors} seconds={seconds} reps={reps} />
+        <BadgeContent colors={colors} seconds={seconds} reps={reps} />
       </AnimatedPressable>
     </Animated.View>
   );
 }
 
-
+/** What TalkBack reads for the badge of a step with a timer, reps, or both. */
 function badgeLabel(stepNumber: number, seconds: number | null, reps: number | null): string {
-  if (reps == null) return `Timer for step ${stepNumber}: ${formatTimerWords(seconds ?? 0)}`;
-  if (!seconds) return `Reps for step ${stepNumber}: ${repsWords(reps)}`;
-  return `Timer and reps for step ${stepNumber}: ${formatTimerWords(seconds)}, ${repsWords(reps)}`;
+  const time = seconds ? formatTimerWords(seconds) : null;
+  const count = reps != null ? repsWords(reps) : null;
+  if (time && count) return `Timer and reps for step ${stepNumber}: ${time}, ${count}`;
+  return time ? `Timer for step ${stepNumber}: ${time}` : `Reps for step ${stepNumber}: ${count}`;
 }
 
 /** The clock and time, then the tally and the reps (numbers only), each when the step has it. */
-function TimeLabel({ colors, seconds, reps }: { colors: EditorColors; seconds: number | null; reps: number | null }) {
+function BadgeContent({ colors, seconds, reps }: { colors: EditorColors; seconds: number | null; reps: number | null }) {
   const text: TextStyle = { color: colors.ink, fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] };
   return (
     <>

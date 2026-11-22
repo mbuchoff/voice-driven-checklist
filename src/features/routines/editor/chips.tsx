@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
@@ -119,8 +119,11 @@ export function MoreChip({ colors, label, onPress, testID }: { colors: EditorCol
 export function Fold({ shown, children }: { shown: boolean; children: ReactNode }) {
   const [contentHeight, setContentHeight] = useState(0);
   const height = useSharedValue(0);
+  // The children last shown stay while it folds away.
   const kept = useRef<ReactNode>(children);
-  if (shown) kept.current = children;
+  useLayoutEffect(() => {
+    if (shown) kept.current = children;
+  });
   useEffect(() => {
     height.value = withTiming(shown ? contentHeight : 0, { duration: CHIP_FOLD_MS, easing: CSS_EASE });
   }, [contentHeight, height, shown]);
