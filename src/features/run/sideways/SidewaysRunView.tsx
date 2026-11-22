@@ -29,8 +29,6 @@ const RECEDE_MS = 520;
 const CALM_MS = 450;
 const LIFT_MOVE = { duration: 500, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
 const GLIDE_MOVE = { duration: STEP_MOVE_MS, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
-/** A step's words stay mounted while it's within this many steps of the current one. */
-const WORDS_NEAR = 2;
 
 export type SidewaysRunViewProps = {
   title: string;
@@ -450,7 +448,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const unit = scene.unit;
   const left = stageLeft + unit.left;
   const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
-  const near = (k: number) => Math.abs(k - index) <= WORDS_NEAR;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways">
@@ -472,7 +469,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
 
       <RunTime drawing={drawing} width={window.width} height={height} />
 
-      {/* The words of the steps near the current one. */}
+      {/* Every step's words, mounted once. */}
       <View
         pointerEvents="none"
         importantForAccessibility="no-hide-descendants"
@@ -480,7 +477,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}
       >
         {steps.map((s, k) =>
-          near(k) ? (
+          wordSets[k] ? (
             <StepWords
               key={k}
               step={k}
@@ -517,10 +514,10 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         />
       ) : null}
 
-      {/* The reps of the steps either side of the current one stay mounted, so a move glides them at once. */}
+      {/* Every step's reps and corner card stay mounted, so a step change creates no view (it would hold up React's update, and with it the motion). */}
       <View pointerEvents="box-none" style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}>
         {steps.map((s, k) =>
-          s.targetReps != null && Math.abs(k - index) <= 1 ? (
+          s.targetReps != null ? (
             <StepReps
               key={k}
               stepIndex={k}
@@ -541,7 +538,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         )}
       </View>
       {steps.map((s, k) =>
-        s.targetReps != null && (k === index || k === index - 1 || k === props.carryIndex) ? (
+        s.targetReps != null ? (
           <StepCarry
             key={k}
             stepIndex={k}

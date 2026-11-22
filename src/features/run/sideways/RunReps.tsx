@@ -406,7 +406,7 @@ export const StepCarry = memo(function StepCarry({
   }, [confirmed, out]);
   const cardStyle = useAnimatedStyle(() => {
     const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
-    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }], backgroundColor: 'transparent', borderColor: 'transparent' };
+    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }] };
     const leave = out.value;
     return {
       opacity: pose.opacity * (1 - leave),
@@ -415,10 +415,12 @@ export const StepCarry = memo(function StepCarry({
         { translateY: pose.cy - corner.value.cy + 8 * leave },
         { scale: pose.scale * (1 - 0.2 * leave) },
       ],
-      backgroundColor: pose.chrome >= 1 ? colors.card : 'transparent',
-      borderColor: pose.chrome >= 1 ? colors.border : 'transparent',
-      boxShadow: pose.chrome >= 1 ? '0 8px 22px rgba(10,30,24,0.12)' : '0 0 0 rgba(0,0,0,0)',
     };
+  });
+  // The card's background, border and shadow fade in as it flies to the corner.
+  const chromeStyle = useAnimatedStyle(() => {
+    const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
+    return { opacity: pose ? pose.chrome : 0 };
   });
   const labelStyle = useAnimatedStyle(() => {
     const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
@@ -447,12 +449,31 @@ export const StepCarry = memo(function StepCarry({
           paddingBottom: 8,
           borderRadius: 18,
           borderWidth: 1,
+          borderColor: 'transparent',
           // Scaled about its dial line's centre, so it flies from the step's dial.
           transformOrigin: line && card ? [line.cx, line.cy, 0] : 'center',
         },
         cardStyle,
       ]}
     >
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          {
+            position: 'absolute',
+            left: -1,
+            top: -1,
+            right: -1,
+            bottom: -1,
+            borderRadius: 18,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.card,
+            boxShadow: '0 8px 22px rgba(10,30,24,0.12)',
+          },
+          chromeStyle,
+        ]}
+      />
       <Animated.View style={labelStyle}>
         <RepsLabel text={`${stepText} · reps`} em={em} colors={colors} strong />
       </Animated.View>
