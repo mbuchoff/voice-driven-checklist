@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import type { Step } from '@/src/features/routines/types';
@@ -66,7 +66,7 @@ export function AllDone({
   return (
     <Animated.View testID="completion-screen" style={[{ flex: 1, backgroundColor: colors.background2 }, fade]}>
       <RunBackground width={window.width} height={window.height} colors={colors} lines={false} />
-      <View testID="completion-content" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
+      <View testID="completion-content" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16, paddingVertical: 16 }}>
         <Animated.Text
           accessibilityRole="header"
           style={[{ fontFamily: RUN_FONT.display700, fontSize: 52, letterSpacing: -1.5, color: colors.text, includeFontPadding: false }, lift]}
@@ -77,46 +77,49 @@ export function AllDone({
           {title} · {steps.length} {steps.length === 1 ? 'step' : 'steps'}
         </Animated.Text>
         {rows.length ? (
-          <Animated.View style={[{ alignItems: 'center', gap: 6 }, lift]}>
-            {rows.map(({ step, index }) => {
-              const target = step.targetReps!;
-              const value = reps[index] ?? target;
-              const done = !!confirmed[index];
-              return (
-                <View key={step.id} testID={`completion-row-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                  <Text numberOfLines={1} style={{ minWidth: 90, maxWidth: 260, textAlign: 'right', fontFamily: RUN_FONT.text750, fontSize: 18, color: colors.text }}>
-                    {step.text}
-                  </Text>
-                  {done ? (
-                    <Pressable
-                      testID={`completion-confirmed-${index}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${step.text}, ${value} of ${target}, confirmed`}
-                      accessibilityHint="Double-tap to change"
-                      onPress={() => onReopen(index)}
-                      style={{ width: LINE_WIDTH, height: DIAL_LINE_HEIGHT * ROW_EM, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: DIAL_GAP * ROW_EM }}
-                    >
-                      <Text style={{ fontFamily: RUN_FONT.text800, fontSize: PICKED_SIZE * ROW_EM, color: colors.text, fontVariant: ['tabular-nums'] }}>{value}</Text>
-                      <RunIcon name="check" size={ROW_EM} color={colors.ring} />
-                    </Pressable>
-                  ) : (
-                    <DialLine
-                      value={value}
-                      target={target}
-                      em={ROW_EM}
-                      colors={colors}
-                      stepText={step.text}
-                      onChange={(n) => onSetReps(index, n)}
-                      onConfirm={() => onConfirm(index)}
-                      testIDs={{ dial: `completion-dial-${index}`, confirm: `completion-confirm-${index}` }}
-                      dialAccessibility={{ label: step.text, value: `${value} of ${target}, not confirmed` }}
-                      style={{ width: LINE_WIDTH }}
-                    />
-                  )}
-                  <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 13, color: colors.muted }}>of {target}</Text>
-                </View>
-              );
-            })}
+          // Many rows scroll in the room left, so the title and Back to Routines stay on screen.
+          <Animated.View style={[{ flexShrink: 1, minHeight: 0 }, lift]}>
+            <ScrollView testID="completion-rows" style={{ flexGrow: 0 }} contentContainerStyle={{ alignItems: 'center', gap: 6 }}>
+              {rows.map(({ step, index }) => {
+                const target = step.targetReps!;
+                const value = reps[index] ?? target;
+                const done = !!confirmed[index];
+                return (
+                  <View key={step.id} testID={`completion-row-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <Text numberOfLines={1} style={{ minWidth: 90, maxWidth: 260, textAlign: 'right', fontFamily: RUN_FONT.text750, fontSize: 18, color: colors.text }}>
+                      {step.text}
+                    </Text>
+                    {done ? (
+                      <Pressable
+                        testID={`completion-confirmed-${index}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${step.text}, ${value} of ${target}, confirmed`}
+                        accessibilityHint="Double-tap to change"
+                        onPress={() => onReopen(index)}
+                        style={{ width: LINE_WIDTH, height: DIAL_LINE_HEIGHT * ROW_EM, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: DIAL_GAP * ROW_EM }}
+                      >
+                        <Text style={{ fontFamily: RUN_FONT.text800, fontSize: PICKED_SIZE * ROW_EM, color: colors.text, fontVariant: ['tabular-nums'] }}>{value}</Text>
+                        <RunIcon name="check" size={ROW_EM} color={colors.ring} />
+                      </Pressable>
+                    ) : (
+                      <DialLine
+                        value={value}
+                        target={target}
+                        em={ROW_EM}
+                        colors={colors}
+                        stepText={step.text}
+                        onChange={(n) => onSetReps(index, n)}
+                        onConfirm={() => onConfirm(index)}
+                        testIDs={{ dial: `completion-dial-${index}`, confirm: `completion-confirm-${index}` }}
+                        dialAccessibility={{ label: step.text, value: `${value} of ${target}, not confirmed` }}
+                        style={{ width: LINE_WIDTH }}
+                      />
+                    )}
+                    <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 13, color: colors.muted }}>of {target}</Text>
+                  </View>
+                );
+              })}
+            </ScrollView>
           </Animated.View>
         ) : null}
         <Animated.View style={[{ alignItems: 'center', gap: 8 }, lift]}>
