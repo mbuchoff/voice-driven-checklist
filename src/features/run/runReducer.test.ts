@@ -24,7 +24,9 @@ function start(
 }
 
 const next = (state: RoutineRunState) => runReducer(state, { type: 'NEXT', arrival: state.arrival });
-const previous = (state: RoutineRunState) => runReducer(state, { type: 'PREVIOUS', arrival: state.arrival });
+/** Previous, with the time left on the step's countdown right then (none for an untimed step). */
+const previous = (state: RoutineRunState, remainingMs: number | null = null) =>
+  runReducer(state, { type: 'PREVIOUS', arrival: state.arrival, remainingMs });
 
 describe('initialRunState', () => {
   it('starts in speaking when both speech paths are available', () => {
@@ -122,10 +124,9 @@ describe('runReducer PREVIOUS', () => {
     expect(state.status).toBe('speaking');
   });
 
-  it('stays on the first item and re-enters speaking when already at index 0', () => {
-    const state = previous({ ...start(), currentStepIndex: 0 });
-    expect(state.currentStepIndex).toBe(0);
-    expect(state.status).toBe('speaking');
+  it('leaves the run as it was on the first step, where Previous does nothing', () => {
+    const first = start();
+    expect(previous(first)).toBe(first);
   });
 
   it('is a no-op when completed', () => {
@@ -294,7 +295,7 @@ describe('runReducer DISCARD_RUN', () => {
       const moved = next(arrived);
 
       expect(runReducer(moved, { type: 'NEXT', arrival: arrived.arrival })).toBe(moved);
-      expect(runReducer(moved, { type: 'PREVIOUS', arrival: arrived.arrival })).toBe(moved);
+      expect(runReducer(moved, { type: 'PREVIOUS', arrival: arrived.arrival, remainingMs: null })).toBe(moved);
       expect(next(moved).currentStepIndex).toBe(2);
     });
   });
@@ -379,17 +380,23 @@ describe('reps during a run', () => {
     expect(runReducer(begin(), { type: 'PAUSE' }).paused).toBe(false);
   });
 
-  // Previous more than 2 s into a timed step: the same step, arrived at again.
-  it('restarts a step\'s timer as a new arrival on the same step, keeping pause and reps', () => {
+  it('restarts a timed step\'s timer with Previous more than 2 s in: a new arrival on the same step, keeping pause and reps', () => {
     let state = runReducer(go(begin(), 1), { type: 'PAUSE' });
     state = runReducer(state, { type: 'SET_REPS', index: 1, reps: 9 });
-    const restarted = runReducer(state, { type: 'RESTART_TIMER', arrival: state.arrival });
+    const restarted = previous(state, 42_000);
     expect(restarted.currentStepIndex).toBe(1);
     expect(restarted.arrival).toBe(state.arrival + 1);
     expect(restarted.playbackTick).toBe(state.playbackTick + 1);
     expect(restarted.paused).toBe(true);
     expect(restarted.reps[1]).toBe(9);
-    expect(runReducer(restarted, { type: 'RESTART_TIMER', arrival: state.arrival })).toBe(restarted);
+    expect(runReducer(restarted, { type: 'PREVIOUS', arrival: state.arrival, remainingMs: 42_000 })).toBe(restarted);
+  });
+
+  it('goes back a step with Previous in a timed step\'s first 2 s', () => {
+    const state = go(begin(), 2);
+    const back = previous(state, 39_000);
+    expect(back.currentStepIndex).toBe(1);
+    expect(back.arrival).toBe(state.arrival + 1);
   });
 
   it('lets reps be set and confirmed on "All done"', () => {

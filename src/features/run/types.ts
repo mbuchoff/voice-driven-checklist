@@ -19,7 +19,7 @@ export type RoutineRunState = {
   latestRecognizedPhrase: string;
   /**
    * Increments every time the current step should be re-presented (initial
-   * mount, NEXT-advance, REPEAT, PREVIOUS, RESTART_TIMER). The run-screen
+   * mount, NEXT-advance, REPEAT, PREVIOUS). The run-screen
    * orchestrator depends on this so that REPEAT can re-trigger speech even
    * when the index and status are unchanged.
    */
@@ -48,9 +48,10 @@ export type RunAction =
   // arrival already left is ignored, so a step is left only once.
   | { type: 'NEXT'; arrival: number }
   | { type: 'REPEAT' }
-  | { type: 'PREVIOUS'; arrival: number }
-  // Previous more than 2 s into a timed step: the same step, arrived at again.
-  | { type: 'RESTART_TIMER'; arrival: number }
+  // Previous goes back a step, or restarts a timed step's timer more than
+  // 2 s in (decided from the time left on its countdown right then, null
+  // for an untimed step), or does nothing on the first step.
+  | { type: 'PREVIOUS'; arrival: number; remainingMs: number | null }
   | { type: 'SET_REPS'; index: number; reps: number }
   | { type: 'CONFIRM_REPS'; index: number }
   | { type: 'REOPEN_REPS'; index: number }

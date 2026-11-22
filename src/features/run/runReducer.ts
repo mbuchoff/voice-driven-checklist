@@ -109,29 +109,22 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
 
     case 'PREVIOUS': {
       if (!canAcceptCommand(state) || action.arrival !== state.arrival) return state;
-      return {
-        ...state,
-        currentStepIndex: Math.max(0, state.currentStepIndex - 1),
-        latestRecognizedPhrase: '',
-        playbackTick: state.playbackTick + 1,
-        arrival: state.arrival + 1,
-        status: statusForActiveStep(state),
-        carryIndex: null,
-        paused: false,
-      };
-    }
-
-    case 'RESTART_TIMER': {
-      const step = state.snapshot?.steps[state.currentStepIndex];
-      if (!canAcceptCommand(state) || action.arrival !== state.arrival || !step?.timerSeconds) return state;
-      // A paused timer stays paused, now full.
-      return {
+      const move = previousMove({
+        index: state.currentStepIndex,
+        timerSeconds: state.snapshot.steps[state.currentStepIndex]?.timerSeconds ?? null,
+        remainingMs: action.remainingMs,
+      });
+      if (move === 'none') return state;
+      const arrived = {
         ...state,
         latestRecognizedPhrase: '',
         playbackTick: state.playbackTick + 1,
         arrival: state.arrival + 1,
         status: statusForActiveStep(state),
       };
+      // Restarting the timer arrives at the same step again; a paused timer stays paused, now full.
+      if (move === 'restart') return arrived;
+      return { ...arrived, currentStepIndex: state.currentStepIndex - 1, carryIndex: null, paused: false };
     }
 
     case 'SET_REPS': {

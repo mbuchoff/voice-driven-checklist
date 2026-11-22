@@ -30,7 +30,6 @@ import {
   PREVIOUS_RESTART_AFTER_MS,
   previousMove,
   runReducer,
-  type PreviousMove,
 } from './runReducer';
 import { confirmAction, notify } from '@/src/components/confirm';
 import type { ConfirmedReps } from '@/src/features/routines/types';
@@ -172,9 +171,9 @@ export function RunScreen({
   // it leaves (by default the current one); one for an arrival that isn't
   // current, or was already left, does nothing.
   const leftArrivalRef = useRef<number | null>(null);
-  // What Previous does at a press (its rule needs the time left right then,
-  // not at the countdown's last check).
-  const previousNowRef = useRef<() => PreviousMove>(() => 'none');
+  // The time left on the step's countdown right now (Previous's rule needs it
+  // at the press, not at the countdown's last check); null for an untimed step.
+  const remainingNowRef = useRef<(() => number) | null>(null);
   // Starts the screen's move to a step at once (filled in by the sideways view).
   const moveRef = useRef<((move: StepMove) => void) | null>(null);
 
@@ -182,27 +181,24 @@ export function RunScreen({
   // Previous on the first step, leaves everything as it was).
   const runAction = useCallback(
     (action: 'next' | 'previous' | 'repeat', arrival: number = stateRef.current.arrival): boolean => {
-      // Previous more than 2 s into a timed step starts its timer over; on
-      // the first step in its first 2 s it does nothing.
-      const move = action === 'previous' ? previousNowRef.current() : null;
-      if (move === 'none') return false;
       if (action !== 'repeat') {
         const { status, arrival: current } = stateRef.current;
         if (!isRunActive(status) || arrival !== current || leftArrivalRef.current === arrival) return false;
-        leftArrivalRef.current = arrival;
       }
       const runStep: RunAction =
         action === 'next'
           ? { type: 'NEXT', arrival }
-          : move === 'restart'
-            ? { type: 'RESTART_TIMER', arrival }
-            : action === 'previous'
-              ? { type: 'PREVIOUS', arrival }
-              : { type: 'REPEAT' };
+          : action === 'previous'
+            ? { type: 'PREVIOUS', arrival, remainingMs: remainingNowRef.current?.() ?? null }
+            : { type: 'REPEAT' };
       // Where the run is about to be (the reducer is pure): the screen moves
-      // there first, on the UI thread, before anything else here.
+      // there first, on the UI thread, before anything else here. A command
+      // that does nothing (Previous on the first step in its first 2 s)
+      // leaves everything as it was.
       const was = stateRef.current;
       const next = runReducer(was, runStep);
+      if (next === was) return false;
+      if (action !== 'repeat') leftArrivalRef.current = arrival;
       const completes = next.status === 'completed' && was.status !== 'completed';
       if (next.arrival !== was.arrival && !completes) {
         moveRef.current?.({
@@ -414,15 +410,13 @@ export function RunScreen({
     paused: state.paused,
     onExpire: (arrival) => runActionRef.current('next', arrival),
   });
-  // What Previous does, as its button shows it (and, read again at a press, as it acts).
-  const previousNow = () =>
-    previousMove({
-      index: state.currentStepIndex,
-      timerSeconds: currentStep?.timerSeconds ?? null,
-      remainingMs: countdown ? countdown.remainingNow() : null,
-    });
-  const previous = previousNow();
-  previousNowRef.current = previousNow;
+  remainingNowRef.current = countdown?.remainingNow ?? null;
+  // What Previous does now, as its button shows it (the reducer applies the same rule at a press).
+  const previous = previousMove({
+    index: state.currentStepIndex,
+    timerSeconds: currentStep?.timerSeconds ?? null,
+    remainingMs: countdown ? countdown.remainingNow() : null,
+  });
   // Previous's rule changes 2 s into a timed step: its button is drawn again
   // right then, not at the countdown's next check.
   const [, redrawPrevious] = useReducer((n: number) => n + 1, 0);
