@@ -165,7 +165,7 @@ export function RepsDial({
   // Only the numbers near the window are drawn.
   const around = useMemo(() => {
     const out: number[] = [];
-    for (let n = Math.max(0, shown - 5); n <= Math.min(max, shown + 5); n++) out.push(n);
+    for (let n = Math.max(0, shown - 4); n <= Math.min(max, shown + 4); n++) out.push(n);
     return out;
   }, [max, shown]);
 

@@ -91,24 +91,28 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   canvas.scale(frame.scale, frame.scale);
   canvas.translate(0, layer.dy);
   canvas.scale(layer.scale, layer.scale);
-  const box = Skia.Paint();
-  box.setAlphaf(Math.max(0, Math.min(1, layer.opacity)));
-  if (layer.blur > 0.01) box.setImageFilter(Skia.ImageFilter.MakeBlur(layer.blur, layer.blur, TileMode.Decal, null));
-  canvas.saveLayer(box);
+  // Offscreen layers cost a lot on the phone's GPU, so each is only as big
+  // as what it holds, and the box's own layer is used only while it fades.
+  const radius = lineHeight;
+  const reach = Math.max(radius, size * 1.8) + 40;
+  const fading = layer.opacity < 0.999 || layer.blur > 0.01;
+  if (fading) {
+    const box = Skia.Paint();
+    box.setAlphaf(Math.max(0, Math.min(1, layer.opacity)));
+    if (layer.blur > 0.01) box.setImageFilter(Skia.ImageFilter.MakeBlur(layer.blur, layer.blur, TileMode.Decal, null));
+    canvas.saveLayer(box, Skia.XYWHRect(-reach, -reach, reach * 2, reach * 2));
+  }
 
   // The arc behind the time: open at the bottom, as tall as twice the box.
-  const radius = lineHeight;
+  // (The ring's 90% opacity is folded into its track and fill.)
   const arc = Skia.Path.Make();
   arc.addArc(Skia.XYWHRect(-radius, -radius, radius * 2, radius * 2), 135, 270);
-  const ring = Skia.Paint();
-  ring.setAlphaf(RING_OPACITY);
-  canvas.saveLayer(ring);
   const track = Skia.Paint();
   track.setStyle(PaintStyle.Stroke);
   track.setStrokeWidth(ARC_STROKE);
   track.setStrokeCap(StrokeCap.Round);
   track.setColor(Skia.Color(look.trackColor));
-  track.setAlphaf(TRACK_OPACITY);
+  track.setAlphaf(TRACK_OPACITY * RING_OPACITY);
   canvas.drawPath(arc, track);
   const fraction = Number.isFinite(layer.fraction) ? Math.max(0.0001, Math.min(1, layer.fraction)) : 1;
   const filled = arc.copy().trim(0, fraction, false);
@@ -118,13 +122,12 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
     fill.setStrokeWidth(ARC_STROKE);
     fill.setStrokeCap(StrokeCap.Round);
     fill.setColor(Skia.Color(look.arcColor));
-    fill.setAlphaf(Math.max(0, Math.min(1, look.arcOpacity)));
+    fill.setAlphaf(RING_OPACITY * Math.max(0, Math.min(1, look.arcOpacity)));
     if (look.glow > 0.05) {
       fill.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, 0, look.glow / 2, look.glow / 2, Skia.Color(look.glowColor), null));
     }
     canvas.drawPath(filled, fill);
   }
-  canvas.restore();
 
   // The digits: each in its own room, flipping where they change.
   const slots = layer.flip
@@ -156,7 +159,8 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   ink.setAlphaf(Math.max(0, Math.min(1, look.opacity)));
   ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
   if (look.blur > 0.01) ink.setImageFilter(Skia.ImageFilter.MakeBlur(look.blur, look.blur, TileMode.Decal, null));
-  canvas.saveLayer(ink);
+  const inkWidth = total + size;
+  canvas.saveLayer(ink, Skia.XYWHRect(-inkWidth / 2, top - size * 0.4, inkWidth, lineHeight + size * 0.8));
   let x = -total / 2 + closingRoom;
   slots.forEach((slot, i) => {
     const room = rooms[i];
@@ -183,7 +187,7 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
       if (alpha < 0.999) {
         const fade = Skia.Paint();
         fade.setAlphaf(alpha);
-        canvas.saveLayer(fade);
+        canvas.saveLayer(fade, Skia.XYWHRect(left - size * 0.2, top - size * 0.4, advance + size * 0.4, lineHeight + size * 0.8));
       }
       g.paragraph.paint(canvas, left, top + TIME_BASELINE * size - g.baseline);
       if (alpha < 0.999) canvas.restore();
@@ -218,7 +222,7 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
     canvas.drawCircle(0, 0, 58.5 * scale, paint);
   });
 
-  canvas.restore();
+  if (fading) canvas.restore();
   canvas.restore();
 }
 

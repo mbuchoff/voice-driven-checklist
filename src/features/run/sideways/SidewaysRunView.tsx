@@ -589,12 +589,11 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             {props.title}
           </Text>
         )}
-        <Text
-          accessibilityLabel={`Step ${index + 1} of ${steps.length}`}
-          style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}
-        >
-          <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text }}>{index + 1}</Text> of {steps.length}
-        </Text>
+        {/* Two texts side by side: Android mis-measures one text that mixes these fonts and cuts it off. */}
+        <View accessible accessibilityLabel={`Step ${index + 1} of ${steps.length}`} style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+          <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] }}>{index + 1}</Text>
+          <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}> of {steps.length}</Text>
+        </View>
         <MicButton state={micState} open={voiceOpen} colors={colors} clock={clock} onPress={() => setVoiceOpen((open) => !open)} />
       </View>
       <VoiceCard

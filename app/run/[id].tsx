@@ -1,6 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as ScreenOrientation from 'expo-screen-orientation';
-import { StatusBar } from 'expo-status-bar';
+import { setStatusBarHidden } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Text, View } from 'react-native';
 
@@ -134,11 +134,14 @@ export default function RunRoute() {
 
   useEffect(() => setListeningNotificationStopHandler(exitRun), [exitRun]);
 
-  // A run is sideways, either way round; the rest of the app is upright.
+  // A run is sideways, either way round, with no status bar; the rest of the app is upright.
+  // (Hidden imperatively: the root layout's <StatusBar> entry would override a hidden one here.)
   useEffect(() => {
     if (Platform.OS === 'web') return;
     void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => undefined);
+    setStatusBarHidden(true, 'fade');
     return () => {
+      setStatusBarHidden(false, 'fade');
       void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
     };
   }, []);
@@ -192,8 +195,6 @@ export default function RunRoute() {
   }
 
   return (
-    <>
-    <StatusBar hidden />
     <RunScreen
       snapshot={loadState.snapshot}
       playback={adapters.playback}
@@ -207,6 +208,5 @@ export default function RunRoute() {
       onVoiceRunStart={startVoiceRun}
       onVoiceRunStop={stopListeningNotification}
     />
-    </>
   );
 }
