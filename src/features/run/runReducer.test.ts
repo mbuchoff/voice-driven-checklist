@@ -1,4 +1,4 @@
-import { allRepsConfirmed, confirmedRepsToSave, initialRunState, runReducer } from './runReducer';
+import { allRepsConfirmed, confirmedRepsToSave, initialRunState, previousMove, runReducer } from './runReducer';
 import type { RoutineRunSnapshot, RoutineRunState } from './types';
 
 const snapshot: RoutineRunSnapshot = {
@@ -430,5 +430,21 @@ describe('what a finished run saves', () => {
   it('is ready at once for a routine without steps with reps', () => {
     expect(allRepsConfirmed(start())).toBe(true);
     expect(confirmedRepsToSave(start())).toEqual([]);
+  });
+});
+
+describe('previousMove', () => {
+  it('restarts a timed step more than 2 s in', () => {
+    expect(previousMove({ index: 3, timerSeconds: 45, remainingMs: 42_900 })).toBe('restart');
+  });
+
+  it('goes back a step in a timed step\'s first 2 s, or from a step without a timer', () => {
+    expect(previousMove({ index: 3, timerSeconds: 45, remainingMs: 43_000 })).toBe('back');
+    expect(previousMove({ index: 3, timerSeconds: null, remainingMs: null })).toBe('back');
+  });
+
+  it('does nothing on the first step in its first 2 s', () => {
+    expect(previousMove({ index: 0, timerSeconds: 90, remainingMs: 89_000 })).toBe('none');
+    expect(previousMove({ index: 0, timerSeconds: null, remainingMs: null })).toBe('none');
   });
 });

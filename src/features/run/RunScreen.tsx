@@ -22,18 +22,17 @@ import { useTheme } from '@/src/theme/useTheme';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import { parseCommand, parseInterimCommand } from './commandParser';
-import { allRepsConfirmed, confirmedRepsToSave, initialRunState, isRunActive, runReducer } from './runReducer';
+import { allRepsConfirmed, confirmedRepsToSave, initialRunState, isRunActive, previousMove, runReducer, type PreviousMove } from './runReducer';
 import { confirmAction, notify } from '@/src/components/confirm';
 import type { ConfirmedReps } from '@/src/features/routines/repository';
 import { repsWords } from '@/src/features/routines/reps';
 
 import { AllDone } from './sideways/AllDone';
-import { previousMove } from './sideways/runningOut';
-import { SidewaysRunView } from './sideways/SidewaysRunView';
+import { SidewaysRunView, type StepMove } from './sideways/SidewaysRunView';
 import { RUN_COLORS } from './sideways/runColors';
 import { SIDEWAYS_STOP_SIZE, StopRunControl } from './StopRunControl';
-import type { RoutineRunSnapshot } from './types';
-import { useStepCountdown, type StepCountdown } from './useStepCountdown';
+import type { RoutineRunSnapshot, RunAction } from './types';
+import { useStepCountdown } from './useStepCountdown';
 
 const LOCALE = 'en-US';
 
@@ -167,10 +166,13 @@ export function RunScreen({
   const arrivalRef = useRef(state.arrival);
   arrivalRef.current = state.arrival;
   const leftArrivalRef = useRef<number | null>(null);
-  // The countdown as last drawn, for Previous's rule (restart more than 2 s in).
-  const countdownRef = useRef<StepCountdown | null>(null);
+  // What Previous does now (worked out each render, as its button shows it),
+  // and the state as last rendered, to see where an action is about to lead.
+  const previousRef = useRef<PreviousMove>('none');
+  const stateRef = useRef(state);
+  stateRef.current = state;
   // Starts the screen's move to a step at once (filled in by the sideways view).
-  const moveRef = useRef<((to: number) => void) | null>(null);
+  const moveRef = useRef<((move: StepMove) => void) | null>(null);
 
   // Returns whether it acted (a command that can't do anything, such as
   // Previous on the first step, leaves everything as it was).
@@ -178,26 +180,32 @@ export function RunScreen({
     (action: 'next' | 'previous' | 'repeat', arrival: number = arrivalRef.current): boolean => {
       // Previous more than 2 s into a timed step starts its timer over; on
       // the first step in its first 2 s it does nothing.
-      const move = action === 'previous'
-        ? previousMove({
-            index: state.currentStepIndex,
-            timerSeconds: state.snapshot?.steps[state.currentStepIndex]?.timerSeconds ?? null,
-            remainingMs: countdownRef.current?.remainingMs ?? null,
-          })
-        : null;
+      const move = action === 'previous' ? previousRef.current : null;
       if (move === 'none') return false;
       if (action !== 'repeat') {
         if (!isRunActive(statusRef.current) || arrival !== arrivalRef.current || leftArrivalRef.current === arrival) return false;
         leftArrivalRef.current = arrival;
       }
-      const completes =
-        action === 'next' &&
-        state.snapshot != null &&
-        state.currentStepIndex === state.snapshot.steps.length - 1;
-      // The screen moves first, on the UI thread, before anything else here.
-      if (action === 'next' && !completes) moveRef.current?.(state.currentStepIndex + 1);
-      else if (move === 'restart') moveRef.current?.(state.currentStepIndex);
-      else if (move === 'back') moveRef.current?.(state.currentStepIndex - 1);
+      const runStep: RunAction =
+        action === 'next'
+          ? { type: 'NEXT', arrival }
+          : move === 'restart'
+            ? { type: 'RESTART_TIMER', arrival }
+            : action === 'previous'
+              ? { type: 'PREVIOUS', arrival }
+              : { type: 'REPEAT' };
+      // Where the run is about to be (the reducer is pure): the screen moves
+      // there first, on the UI thread, before anything else here.
+      const was = stateRef.current;
+      const next = runReducer(was, runStep);
+      const completes = next.status === 'completed' && was.status !== 'completed';
+      if (next.arrival !== was.arrival && !completes) {
+        moveRef.current?.({
+          to: next.currentStepIndex,
+          arrival: next.arrival,
+          carries: next.carryIndex != null && next.carryIndex === was.currentStepIndex,
+        });
+      }
       // The cue starts just after the state update (creating its player
       // takes a moment); the reading that follows waits for it (completing
       // plays the completion chime instead).
@@ -215,14 +223,11 @@ export function RunScreen({
       } else {
         cueStartedRef.current = null;
       }
-      if (action === 'next') dispatch({ type: 'NEXT', arrival });
-      else if (move === 'restart') dispatch({ type: 'RESTART_TIMER', arrival });
-      else if (action === 'previous') dispatch({ type: 'PREVIOUS', arrival });
-      else dispatch({ type: 'REPEAT' });
+      dispatch(runStep);
       startCue?.();
       return true;
     },
-    [onCue, state.currentStepIndex, state.snapshot],
+    [onCue],
   );
 
   const completeStopHold = useCallback((generation: number) => {
@@ -414,7 +419,12 @@ export function RunScreen({
     paused: state.paused,
     onExpire: (arrival) => runActionRef.current('next', arrival),
   });
-  countdownRef.current = countdown;
+  const previous = previousMove({
+    index: state.currentStepIndex,
+    timerSeconds: currentStep?.timerSeconds ?? null,
+    remainingMs: countdown?.remainingMs ?? null,
+  });
+  previousRef.current = previous;
 
   useEffect(() => {
     const seconds = currentStep?.timerSeconds;
@@ -571,11 +581,7 @@ export function RunScreen({
       reps={state.reps}
       confirmed={state.confirmed}
       carryIndex={state.carryIndex}
-      previous={previousMove({
-        index: state.currentStepIndex,
-        timerSeconds: currentStep?.timerSeconds ?? null,
-        remainingMs: countdown?.remainingMs ?? null,
-      })}
+      previous={previous}
       scheme={scheme}
       talkBack={talkBackEnabled}
       holdingStop={holdingStop}

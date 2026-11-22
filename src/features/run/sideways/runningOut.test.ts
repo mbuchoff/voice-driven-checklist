@@ -4,7 +4,6 @@ import {
   digitFlipPlan,
   formatClock,
   mixColor,
-  previousMove,
   runningOut,
   secondPop,
 } from './runningOut';
@@ -92,21 +91,5 @@ describe('digitFlipPlan', () => {
     expect(grow[0]).toMatchObject({ from: '', to: '1', widthWindow: { delay: 0, ms: 315 } });
     const shrink = digitFlipPlan('15:12', '0:34', 900);
     expect(shrink[0]).toMatchObject({ from: '1', to: '', widthWindow: { delay: 315, ms: 315 } });
-  });
-});
-
-describe('previousMove', () => {
-  it('restarts a timed step more than 2 s in', () => {
-    expect(previousMove({ index: 3, timerSeconds: 45, remainingMs: 42_900 })).toBe('restart');
-  });
-
-  it('goes back a step in a timed step\'s first 2 s, or from a step without a timer', () => {
-    expect(previousMove({ index: 3, timerSeconds: 45, remainingMs: 43_000 })).toBe('back');
-    expect(previousMove({ index: 3, timerSeconds: null, remainingMs: null })).toBe('back');
-  });
-
-  it('does nothing on the first step in its first 2 s', () => {
-    expect(previousMove({ index: 0, timerSeconds: 90, remainingMs: 89_000 })).toBe('none');
-    expect(previousMove({ index: 0, timerSeconds: null, remainingMs: null })).toBe('none');
   });
 });

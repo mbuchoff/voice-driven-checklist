@@ -210,3 +210,26 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
     }
   }
 }
+
+/** What Previous does now: restart the step's timer, go back a step, or nothing. */
+export type PreviousMove = 'restart' | 'back' | 'none';
+
+/** How long into a timed step Previous still goes back a step instead of restarting it. */
+export const PREVIOUS_RESTART_AFTER_MS = 2000;
+
+/**
+ * Previous more than 2 s into a timed step starts its timer over; otherwise it
+ * goes back a step, or does nothing on the first step.
+ */
+export function previousMove({
+  index,
+  timerSeconds,
+  remainingMs,
+}: {
+  index: number;
+  timerSeconds: number | null;
+  remainingMs: number | null;
+}): PreviousMove {
+  if (timerSeconds && remainingMs != null && timerSeconds * 1000 - remainingMs > PREVIOUS_RESTART_AFTER_MS) return 'restart';
+  return index > 0 ? 'back' : 'none';
+}

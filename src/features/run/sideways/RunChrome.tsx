@@ -10,6 +10,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import type { PreviousMove } from '../runReducer';
 import { EASE_IN_OUT, GLIDE_EASING } from './bezier';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
@@ -221,7 +222,7 @@ export const SideButtons = memo(function SideButtons({
   /** The step has a timer (Pause is there). */
   timed: boolean;
   paused: boolean;
-  previous: 'restart' | 'back' | 'none';
+  previous: PreviousMove;
   onNext: () => void;
   onPause: () => void;
   onPrevious: () => void;
@@ -386,7 +387,7 @@ export function VoiceCard({
 }: {
   open: boolean;
   state: MicState;
-  previous: 'restart' | 'back' | 'none';
+  previous: PreviousMove;
   voiceAvailable: boolean;
   playbackAvailable: boolean;
   colors: RunColors;

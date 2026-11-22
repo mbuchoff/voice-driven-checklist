@@ -9,6 +9,7 @@ import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import type { RunStatus } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
+import type { PreviousMove } from '../runReducer';
 import { EASE_IN_OUT, GLIDE, GLIDE_EASING } from './bezier';
 import { AlarmGlow, MicButton, RunBackground, setButtonMotion, SideButtons, VoiceCard, type MicState } from './RunChrome';
 import { RUN_COLORS } from './runColors';
@@ -31,6 +32,13 @@ const CALM_MS = 450;
 const LIFT_MOVE = { duration: 500, easing: GLIDE_EASING };
 const GLIDE_MOVE = { duration: STEP_MOVE_MS, easing: GLIDE_EASING };
 
+/**
+ * A step change the run is about to make: the step it goes to (the same one
+ * for a timer restart), the arrival that starts, and whether the leaving
+ * step's reps (not confirmed) go to the corner card.
+ */
+export type StepMove = { to: number; arrival: number; carries: boolean };
+
 export type SidewaysRunViewProps = {
   title: string;
   steps: readonly Step[];
@@ -44,7 +52,7 @@ export type SidewaysRunViewProps = {
   reps: Record<number, number>;
   confirmed: Record<number, boolean>;
   carryIndex: number | null;
-  previous: 'restart' | 'back' | 'none';
+  previous: PreviousMove;
   scheme: 'light' | 'dark';
   /** TalkBack is on: the time's label follows it to the second. */
   talkBack: boolean;
@@ -56,7 +64,7 @@ export type SidewaysRunViewProps = {
    * Filled in by the view: starts the move to a step (or a timer restart, the
    * same step) at once, on the UI thread, before the run's state catches up.
    */
-  moveRef?: MutableRefObject<((to: number) => void) | null>;
+  moveRef?: MutableRefObject<((move: StepMove) => void) | null>;
   onNext: () => void;
   onPause: () => void;
   onPrevious: () => void;
@@ -253,8 +261,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const shownText = useRef(countdown ? formatClock(countdown.remainingSeconds) : '');
   /** Until when (Date.now()) the digits are flipping; ticks don't touch the arc meanwhile. */
   const flipping = useRef(0);
-  const arrivalRef = useRef(arrival);
-  arrivalRef.current = arrival;
   const begunArrival = useRef(arrival);
   const confirmedRef = useRef(props.confirmed);
   confirmedRef.current = props.confirmed;
@@ -265,10 +271,10 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // is read and written in one UI-thread task (a JS-thread read of a shared
   // value waits for the busy UI thread, which delayed the motion).
   const beginMove = useCallback(
-    (to: number) => {
+    ({ to, arrival: arriving, carries }: StepMove) => {
       const from = shownIndex.current;
       shownIndex.current = to;
-      begunArrival.current = arrivalRef.current + 1;
+      begunArrival.current = arriving;
       const target = steps[to];
       const wasTimed = !!steps[from]?.timerSeconds;
       const isTimed = !!target.timerSeconds;
@@ -277,8 +283,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       const time = toScene?.time ?? null;
       const liftTo = target.targetReps != null && !confirmedRef.current[to] ? -LIFT : 0;
       buttonsTimed.current = isTimed;
-      // Going on from a step whose reps aren't confirmed: they fly to the corner.
-      const carries = to > from && steps[from]?.targetReps != null && !confirmedRef.current[from];
       liftTarget.current = liftTo;
       const mode = isTimed && wasTimed ? 'flip' : isTimed ? 'appear' : wasTimed ? 'recede' : 'none';
       const plan = mode === 'flip' ? { slots: digitFlipPlan(shownText.current, full, FLIP_MS) } : null;
@@ -367,10 +371,10 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     if (lastArrival.current === arrival) return;
     lastArrival.current = arrival;
     if (begunArrival.current !== arrival) {
-      beginMove(index);
-      begunArrival.current = arrival;
+      const from = shownIndex.current;
+      beginMove({ to: index, arrival, carries: props.carryIndex != null && props.carryIndex === from && index > from });
     }
-  }, [arrival, beginMove, index]);
+  }, [arrival, beginMove, index, props.carryIndex]);
 
   // Confirming or reopening the reps lowers or raises everything above them.
   useEffect(() => {
