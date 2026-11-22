@@ -1,7 +1,13 @@
 import RunTimeCanvas from './RunTimeCanvas';
 import type { TimeDrawing } from './timeDrawing';
 
-export type RunTimeProps = { drawing: TimeDrawing; width: number; height: number };
+export type RunTimeProps = {
+  drawing: TimeDrawing;
+  width: number;
+  height: number;
+  /** Pixels per glyph unit the digits' images are drawn at (enough for the biggest time). */
+  glyphPixels: number;
+};
 
 /** The time and its arc (Skia). */
 export function RunTime(props: RunTimeProps) {

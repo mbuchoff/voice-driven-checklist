@@ -6,7 +6,7 @@ import { EASE_IN_OUT } from './bezier';
 import { RUN_FONT } from './runFonts';
 import { GHOST_FONT_SIZE, GHOST_MAX_WIDTH, STEP_LETTER_SPACING, STEP_LINE_HEIGHT } from './runLayout';
 import { GHOST_LINE, GHOST_LINE_HEIGHT, type Scene, type WordRect } from './runScene';
-import { linePose, wordPose, type Move } from './stepMoves';
+import { linePose, wordPose, wordsShown, type Move } from './stepMoves';
 import { WAVE_MS, type RunClock } from './useRunClock';
 
 /** Roboto Flex's ascent plus descent, per font size (1900 + 500 of 2048). */
@@ -50,7 +50,8 @@ function Word({
   const lineHeight = STEP_LINE_HEIGHT * fontSize;
   const outer = useAnimatedStyle(() => {
     const pose = wordPose(state.scenes.value, state.move.value, state.t.value, step, index);
-    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: 0 }, { scaleX: 1 }, { scaleY: 1 }] };
+    // Hidden: the same value every frame, so nothing is sent to the view.
+    if (!pose) return { opacity: 0 };
     return {
       opacity: pose.opacity,
       transform: [
@@ -61,8 +62,10 @@ function Word({
       ],
     };
   });
-  // The word wave: each word bobs, a little later than the one before.
+  // The word wave: each word bobs, a little later than the one before
+  // (only while the word is drawn; otherwise the view is left alone).
   const inner = useAnimatedStyle(() => {
+    if (!wordsShown(state.move.value, state.t.value, step)) return { opacity: 1 };
     const phase = clock.wave.value - (index * 150) / Math.max(100, clock.waveMs.value || WAVE_MS);
     const p = ((phase % 1) + 1) % 1;
     const low = 2 * wave * 0.3;
@@ -168,7 +171,7 @@ export const StepLine = memo(function StepLine({
 }) {
   const style = useAnimatedStyle(() => {
     const pose = linePose(state.scenes.value, state.move.value, state.t.value, step);
-    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
+    if (!pose) return { opacity: 0 };
     return {
       opacity: pose.opacity,
       transform: [

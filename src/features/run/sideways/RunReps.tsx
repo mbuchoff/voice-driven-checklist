@@ -20,6 +20,8 @@ const LINE_WIDTH = DIAL_WIDTH + DIAL_GAP + CONFIRM_SIZE * 0.95;
 const NUMBER_X = -LINE_WIDTH / 2 + DIAL_WIDTH / 2;
 const CHECK_X = LINE_WIDTH / 2 - (CONFIRM_SIZE * 0.95) / 2;
 const LINE_Y = DIAL_HEIGHT / 2;
+/** Where hidden reps and corner cards wait: far off screen, out of reach of touches. */
+const OFF_SCREEN = [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }];
 
 type PillLayout = { left: number; numberX: number; numberY: number; checkX: number; checkY: number };
 
@@ -177,8 +179,9 @@ export const StepReps = memo(function StepReps({
   const half = unitWidth / 2;
   const placeStyle = useAnimatedStyle(() => {
     const pose = repsPose(state.scenes.value, state.move.value, state.t.value, stepIndex);
-    // Hidden reps go far off screen, so they never take a touch.
-    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }] };
+    // Hidden reps go far off screen, so they never take a touch. (The same
+    // array each time, so a hidden view isn't updated every frame.)
+    if (!pose) return { opacity: 0, transform: OFF_SCREEN };
     return { opacity: pose.opacity, transform: [{ translateX: pose.cx - half }, { translateY: pose.top }, { scale: pose.scale }] };
   });
   // The dial fading where it was, and the pill gathering around the flown number.
@@ -406,7 +409,7 @@ export const StepCarry = memo(function StepCarry({
   }, [confirmed, out]);
   const cardStyle = useAnimatedStyle(() => {
     const pose = card && line ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value, unitLeft) : null;
-    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }] };
+    if (!pose) return { opacity: 0, transform: OFF_SCREEN };
     const leave = out.value;
     return {
       opacity: pose.opacity * (1 - leave),

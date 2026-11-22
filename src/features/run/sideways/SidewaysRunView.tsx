@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { PixelRatio, Text, View, useWindowDimensions } from 'react-native';
 import { Easing, useDerivedValue, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { scheduleOnUI } from 'react-native-worklets';
@@ -21,6 +21,7 @@ import { STEP_MOVE_MS, StepLine, StepWords, type MoveState } from './RunWords';
 import { planMove, restingMove } from './stepMoves';
 import { measureKey, TextMeasurer } from './TextMeasurer';
 import type { FlipState, GhostState, RippleState, TimeFrame, TimeLook } from './timeDrawing';
+import { TIME_GLYPH_SIZE } from './timeMetrics';
 import { pingPong, useRunClock, WAVE_MS } from './useRunClock';
 
 /** Between two timed steps (or on a restart) the digits flip over 900 ms and the arc refills. */
@@ -184,6 +185,11 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     });
   }, [clock.paused, paused, pausedSV]);
 
+  // The digits are drawn once as images, big enough for the biggest time (and its swell).
+  const glyphPixels = useMemo(() => {
+    const biggest = Math.max(1, ...scenes.map((s) => (s.time ? s.time.fontSize * s.time.scale : 0)));
+    return Math.ceil(((PixelRatio.get() * biggest * 1.05) / TIME_GLYPH_SIZE) * 8) / 8;
+  }, [scenes]);
   const drawing = useMemo(
     () => ({ shown, frame, lift, text, flip, flipT, closing, closingWidth, fraction, look, appear, ghost, ghostT, ripples, now: clock.now, rippleColor }),
     [appear, clock.now, closing, closingWidth, flip, flipT, fraction, frame, ghost, ghostT, lift, look, ripples, rippleColor, shown, text],
@@ -467,7 +473,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         ))}
       </View>
 
-      <RunTime drawing={drawing} width={window.width} height={height} />
+      <RunTime drawing={drawing} width={window.width} height={height} glyphPixels={glyphPixels} />
 
       {/* Every step's words, mounted once. */}
       <View

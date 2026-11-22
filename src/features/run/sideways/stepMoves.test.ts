@@ -1,5 +1,5 @@
 import { computeScene, ghostWordStyle, stepWordStyle, type Scene } from './runScene';
-import { carryPose, linePose, planMove, repsPose, restingMove, wordPose } from './stepMoves';
+import { carryPose, linePose, planMove, repsPose, restingMove, wordPose, wordsShown } from './stepMoves';
 import { measureKey } from './TextMeasurer';
 
 const steps = [
@@ -49,6 +49,27 @@ describe('wordPose', () => {
     expect(second.leaveFrom![0]).toEqual(midway);
     // The step that was still leaving fades out where it was.
     expect(second.fading?.step).toBe(1);
+  });
+});
+
+describe('wordsShown', () => {
+  it('says a step\'s words are drawn exactly when wordPose places them', () => {
+    const first = planMove(scenes, 1, 2, restingMove(1), 1);
+    const second = planMove(scenes, 2, 3, first, 0.2);
+    const cases = [
+      { move: restingMove(1), t: 1 },
+      { move: first, t: 0 },
+      { move: first, t: 0.5 },
+      { move: first, t: 1 },
+      { move: second, t: 0.1 },
+      { move: second, t: 0.5 },
+      { move: planMove(scenes, 3, 1, restingMove(3), 1), t: 0.3 },
+    ];
+    for (const { move, t } of cases) {
+      for (let step = 0; step < steps.length; step++) {
+        expect([step, t, wordsShown(move, t, step)]).toEqual([step, t, wordPose(scenes, move, t, step, 0) != null]);
+      }
+    }
   });
 });
 

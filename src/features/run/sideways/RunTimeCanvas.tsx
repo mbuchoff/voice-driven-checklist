@@ -2,6 +2,8 @@ import {
   BlendMode,
   Canvas,
   createPicture,
+  FilterMode,
+  MipmapMode,
   PaintStyle,
   Picture,
   processTransform3d,
@@ -12,14 +14,16 @@ import {
   useFonts,
   type DataModule,
   type SkCanvas,
+  type SkImage,
   type SkParagraph,
+  type SkRect,
   type SkTypefaceFontProvider,
 } from '@shopify/react-native-skia';
 import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
 
 import { cubicBezier, GLIDE } from './bezier';
 import type { FlipState, RippleState, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
-import { TIME_BASELINE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
+import { TIME_BASELINE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
 
 const FAMILY = 'RobotoFlexTime';
 /** The arc: stroke, opacity of the whole ring, and of its track. */
@@ -29,6 +33,16 @@ const TRACK_OPACITY = 0.22;
 /** CSS perspective(400px) on each flipping digit. */
 const PERSPECTIVE = 400;
 const FLIP_OUT = cubicBezier(0.5, 0, 0.75, 0);
+/**
+ * The digits are laid out at this size and scaled to the time's, so a time
+ * that grows or shrinks (a step change) reuses its layouts instead of
+ * shaping every digit again each frame.
+ */
+const GLYPH_SIZE = TIME_GLYPH_SIZE;
+/** The room kept around a digit's line box in its image (its ink stays inside the box). */
+const SPRITE_PAD = 0.06 * GLYPH_SIZE;
+/** How many digit images are kept (each about a megabyte). */
+const SPRITES_KEPT = 24;
 const ROOM = cubicBezier(0.45, 0, 0.25, 1);
 
 type Layer = {
@@ -52,6 +66,10 @@ type Layer = {
 };
 
 type Cache = Record<string, { paragraph: SkParagraph; advance: number; baseline: number }>;
+
+/** A digit drawn once into an image; it covers left..left+width, top..top+height from the digit's origin (glyph units). */
+type Sprite = { image: SkImage; src: SkRect; left: number; top: number; width: number; height: number };
+type Sprites = { items: Record<string, Sprite>; order: string[] };
 
 function glyph(cache: Cache, fonts: SkTypefaceFontProvider, char: string, size: number, width: number, weight: number) {
   'worklet';
@@ -79,10 +97,37 @@ function glyph(cache: Cache, fonts: SkTypefaceFontProvider, char: string, size: 
   return made;
 }
 
-function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider, cache: Cache) {
+/**
+ * A digit as an image, drawn once at `pixels` per glyph unit. Big glyphs are
+ * too large for Skia's glyph cache: drawn as text, they're rasterized on the
+ * CPU every frame the time's scale changes (its swell never stops). Images
+ * are drawn by the GPU at any scale or perspective.
+ */
+function sprite(sprites: Sprites, cache: Cache, fonts: SkTypefaceFontProvider, char: string, width: number, weight: number, pixels: number) {
+  'worklet';
+  const key = `${char}|${width}|${weight}|${pixels}`;
+  const hit = sprites.items[key];
+  if (hit) return hit;
+  const g = glyph(cache, fonts, char, GLYPH_SIZE, width, weight);
+  const w = Math.ceil((g.advance + 2 * SPRITE_PAD) * pixels);
+  const h = Math.ceil((TIME_LINE_HEIGHT * GLYPH_SIZE + 2 * SPRITE_PAD) * pixels);
+  const surface = Skia.Surface.Make(w, h);
+  if (!surface) return null;
+  const c = surface.getCanvas();
+  c.scale(pixels, pixels);
+  g.paragraph.paint(c, SPRITE_PAD, SPRITE_PAD + TIME_BASELINE * GLYPH_SIZE - g.baseline);
+  const made: Sprite = { image: surface.makeImageSnapshot(), src: Skia.XYWHRect(0, 0, w, h), left: -SPRITE_PAD, top: -SPRITE_PAD, width: w / pixels, height: h / pixels };
+  sprites.items[key] = made;
+  sprites.order.push(key);
+  while (sprites.order.length > SPRITES_KEPT) delete sprites.items[sprites.order.shift()!];
+  return made;
+}
+
+function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, pixels: number) {
   'worklet';
   const { frame, look } = layer;
-  const size = Math.round(frame.fontSize * 10) / 10;
+  const size = frame.fontSize;
+  if (!(size > 0)) return;
   const lineHeight = TIME_LINE_HEIGHT * size;
   const variationWidth = Math.round(look.width * 2) / 2;
   const variationWeight = Math.round(look.weight);
@@ -104,19 +149,18 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   }
 
   // The arc behind the time: open at the bottom, as tall as twice the box.
-  // (The ring's 90% opacity is folded into its track and fill.)
-  const arc = Skia.Path.Make();
-  arc.addArc(Skia.XYWHRect(-radius, -radius, radius * 2, radius * 2), 135, 270);
+  // (The ring's 90% opacity is folded into its track and fill.) Drawn as
+  // arcs, which the GPU draws itself (a path would be rasterized on the CPU).
+  const oval = Skia.XYWHRect(-radius, -radius, radius * 2, radius * 2);
   const track = Skia.Paint();
   track.setStyle(PaintStyle.Stroke);
   track.setStrokeWidth(ARC_STROKE);
   track.setStrokeCap(StrokeCap.Round);
   track.setColor(Skia.Color(look.trackColor));
   track.setAlphaf(TRACK_OPACITY * RING_OPACITY);
-  canvas.drawPath(arc, track);
+  canvas.drawArc(oval, 135, 270, false, track);
   const fraction = Number.isFinite(layer.fraction) ? Math.max(0.0001, Math.min(1, layer.fraction)) : 1;
-  const filled = arc.copy().trim(0, fraction, false);
-  if (filled) {
+  {
     const fill = Skia.Paint();
     fill.setStyle(PaintStyle.Stroke);
     fill.setStrokeWidth(ARC_STROKE);
@@ -126,15 +170,19 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
     if (look.glow > 0.05) {
       fill.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, 0, look.glow / 2, look.glow / 2, Skia.Color(look.glowColor), null));
     }
-    canvas.drawPath(filled, fill);
+    canvas.drawArc(oval, 135, 270 * fraction, false, fill);
   }
 
-  // The digits: each in its own room, flipping where they change.
+  // The digits: each in its own room, flipping where they change. Drawn in
+  // glyph units (GLYPH_SIZE), scaled by k to the time's size.
+  const k = size / GLYPH_SIZE;
+  const gSize = GLYPH_SIZE;
+  const gLine = TIME_LINE_HEIGHT * gSize;
   const slots = layer.flip
     ? layer.flip.slots
     : [...layer.text].map((char) => ({ from: char, to: char, changed: false, outDelay: 0, outMs: 0, inDelay: 0, inMs: 0, widthWindow: null }));
-  const spacing = TIME_LETTER_SPACING * size;
-  const advanceOf = (char: string) => (char ? glyph(cache, fonts, char, size, variationWidth, variationWeight).advance + spacing : 0);
+  const spacing = TIME_LETTER_SPACING * gSize;
+  const advanceOf = (char: string) => (char ? glyph(cache, fonts, char, gSize, variationWidth, variationWeight).advance + spacing : 0);
   const rooms = slots.map((slot) => {
     const from = advanceOf(slot.from);
     const to = advanceOf(slot.to);
@@ -145,12 +193,13 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
     }
     return { from, to, room };
   });
-  const closingRoom = layer.closingWidth * size * (1 - ROOM(Math.max(0, Math.min(1, layer.closing))));
+  const closingRoom = layer.closingWidth * gSize * (1 - ROOM(Math.max(0, Math.min(1, layer.closing))));
   const total = rooms.reduce((sum, r) => sum + r.room, 0) + closingRoom;
-  const top = -lineHeight / 2;
-  const originY = top + TIME_ORIGIN_Y * lineHeight;
+  const top = -gLine / 2;
+  const originY = top + TIME_ORIGIN_Y * gLine;
 
   canvas.save();
+  canvas.scale(k, k);
   canvas.translate(0, originY);
   const grow = look.swell * look.pop;
   canvas.scale(grow, grow);
@@ -158,15 +207,17 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   const ink = Skia.Paint();
   ink.setAlphaf(Math.max(0, Math.min(1, look.opacity)));
   ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
-  if (look.blur > 0.01) ink.setImageFilter(Skia.ImageFilter.MakeBlur(look.blur, look.blur, TileMode.Decal, null));
-  const inkWidth = total + size;
-  canvas.saveLayer(ink, Skia.XYWHRect(-inkWidth / 2, top - size * 0.4, inkWidth, lineHeight + size * 0.8));
+  // (Blur and perspective are in px at the time's size: divided by k here.)
+  if (look.blur > 0.01) ink.setImageFilter(Skia.ImageFilter.MakeBlur(look.blur / k, look.blur / k, TileMode.Decal, null));
+  const inkWidth = total + gSize;
+  canvas.saveLayer(ink, Skia.XYWHRect(-inkWidth / 2, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8));
   let x = -total / 2 + closingRoom;
   slots.forEach((slot, i) => {
     const room = rooms[i];
     const draw = (char: string, advance: number, angle: number, alpha: number) => {
       if (!char || alpha <= 0.001 || Math.abs(angle) >= 89.9) return;
-      const g = glyph(cache, fonts, char, size, variationWidth, variationWeight);
+      const image = sprite(sprites, cache, fonts, char, variationWidth, variationWeight, pixels);
+      if (!image) return;
       const left = x + (room.room - advance) / 2;
       canvas.save();
       if (angle !== 0) {
@@ -176,7 +227,7 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
             processTransform3d([
               { translateX: ox },
               { translateY: originY },
-              { perspective: PERSPECTIVE },
+              { perspective: PERSPECTIVE / k },
               { rotateX: (angle * Math.PI) / 180 },
               { translateX: -ox },
               { translateY: -originY },
@@ -184,13 +235,13 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
           ),
         );
       }
+      let fade = null;
       if (alpha < 0.999) {
-        const fade = Skia.Paint();
+        fade = Skia.Paint();
         fade.setAlphaf(alpha);
-        canvas.saveLayer(fade, Skia.XYWHRect(left - size * 0.2, top - size * 0.4, advance + size * 0.4, lineHeight + size * 0.8));
       }
-      g.paragraph.paint(canvas, left, top + TIME_BASELINE * size - g.baseline);
-      if (alpha < 0.999) canvas.restore();
+      const at = Skia.XYWHRect(left + image.left, top + image.top, image.width, image.height);
+      canvas.drawImageRectOptions(image.image, image.src, at, FilterMode.Linear, MipmapMode.Linear, fade);
       canvas.restore();
     };
     if (!slot.changed) {
@@ -236,20 +287,25 @@ export default function RunTimeCanvas({
   drawing,
   width,
   height,
+  glyphPixels,
   fontSource,
 }: {
   drawing: TimeDrawing;
   width: number;
   height: number;
+  /** Pixels per glyph unit the digits' images are drawn at. */
+  glyphPixels: number;
   fontSource: DataModule;
 }) {
   const fonts = useFonts({ [FAMILY]: [fontSource] });
   const cache = useSharedValue<Cache>({});
+  const spriteCache = useSharedValue<Sprites>({ items: {}, order: [] });
   const picture = useDerivedValue(() => {
     const d = drawing;
     return createPicture((canvas) => {
       if (!fonts) return;
       const store = cache.value;
+      const sprites = spriteCache.value;
       const ghost = d.ghost.value;
       if (ghost) {
         const t = d.ghostT.value;
@@ -271,7 +327,7 @@ export default function RunTimeCanvas({
           ripples: [],
           now: 0,
           rippleColor: 'transparent',
-        }, fonts, store);
+        }, fonts, store, sprites, glyphPixels);
       }
       if (d.shown.value) {
         const a = GLIDE(d.appear.value);
@@ -292,7 +348,7 @@ export default function RunTimeCanvas({
           ripples: d.ripples.value,
           now: d.now.value,
           rippleColor: d.rippleColor.value,
-        }, fonts, store);
+        }, fonts, store, sprites, glyphPixels);
       }
     }, { width, height });
   });

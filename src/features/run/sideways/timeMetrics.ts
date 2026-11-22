@@ -28,3 +28,6 @@ export function timeBoxWidth(text: string): number {
  * font size, with the font's ascent and descent centred in it.
  */
 export const TIME_BASELINE = (TIME_LINE_HEIGHT - (TIME_ASCENT + TIME_DESCENT)) / 2 + TIME_ASCENT;
+
+/** The size the time's digits are laid out (and drawn as images) at, scaled to the time's size. */
+export const TIME_GLYPH_SIZE = 100;

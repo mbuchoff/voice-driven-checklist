@@ -1,12 +1,12 @@
-import { memo, useEffect, type ReactNode } from 'react';
-import { Pressable, Text, View, type ViewStyle } from 'react-native';
+import { memo, useEffect, useMemo, type ReactNode } from 'react';
+import { Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import Animated, {
   Easing,
-  interpolateColor,
   useAnimatedStyle,
+  useDerivedValue,
   useSharedValue,
   withTiming,
-  type AnimatedStyle,
+  type DerivedValue,
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
@@ -24,35 +24,152 @@ const COLOR_MS = 400;
 const SLIDE = { duration: FLEX_MS, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
 const BUTTON_GAP = 10;
 
-function SideButton({
+/** The side buttons' corner radius, and the height their stretched middles are laid out at. */
+const BUTTON_RADIUS = 18;
+const STRETCH = 100;
+/** The box each button's icon is centred in. */
+const ICON_BOX = 30;
+
+/** Where a button sits in the column: its top and height. */
+export type Span = { top: number; height: number };
+export type ButtonSpans = { next: Span; pause: Span; previous: Span };
+
+/**
+ * Where Next, Pause and Previous sit in a column `height` tall: Next takes
+ * `grow` shares, Pause `pauseRoom` (0..1, with its gap) and Previous one.
+ */
+export function buttonSpans(height: number, grow: number, pauseRoom: number): ButtonSpans {
+  'worklet';
+  const room = height - BUTTON_GAP - BUTTON_GAP * pauseRoom;
+  const total = grow + 1 + pauseRoom;
+  const next = (room * grow) / total;
+  const pause = (room * pauseRoom) / total;
+  const pauseTop = next + BUTTON_GAP * pauseRoom;
+  return {
+    next: { top: 0, height: next },
+    pause: { top: pauseTop, height: pause },
+    previous: { top: pauseTop + pause + BUTTON_GAP, height: room / total },
+  };
+}
+
+/**
+ * One look of a side button: its fill and edge colours, and how much it
+ * shows (fully when null). A button changes colour by crossfading two looks,
+ * never by animating a colour: Reanimated sends animated colours through a
+ * full layout pass on Android, every frame.
+ */
+type ButtonLook = { fill: string; edge: string; shown: SharedValue<number> | DerivedValue<number> | null };
+
+type PieceStyles = { top: ViewStyle; bottom: ViewStyle; middle: ViewStyle };
+
+function LookLayer({ look, pieces }: { look: ButtonLook; pieces: PieceStyles }) {
+  const { shown } = look;
+  const style = useAnimatedStyle(() => ({ opacity: shown ? shown.value : 1 }));
+  const colors = { backgroundColor: look.fill, borderColor: look.edge };
+  const R = BUTTON_RADIUS;
+  return (
+    // Faded as one, so the overlapping pieces don't show through each other.
+    <Animated.View pointerEvents="none" needsOffscreenAlphaCompositing style={[StyleSheet.absoluteFill, style]}>
+      <Animated.View style={[styles.piece, { height: STRETCH, borderLeftWidth: 1, borderRightWidth: 1 }, colors, pieces.middle]} />
+      <Animated.View
+        style={[styles.piece, { height: R, borderTopLeftRadius: R, borderTopRightRadius: R, borderTopWidth: 1, borderLeftWidth: 1, borderRightWidth: 1 }, colors, pieces.top]}
+      />
+      <Animated.View
+        style={[styles.piece, { height: R, borderBottomLeftRadius: R, borderBottomRightRadius: R, borderBottomWidth: 1, borderLeftWidth: 1, borderRightWidth: 1 }, colors, pieces.bottom]}
+      />
+    </Animated.View>
+  );
+}
+
+/**
+ * A side button as drawn: a rounded box made of a top cap, a stretched
+ * middle and a bottom cap, and its icon in the middle. Everything moves by
+ * transforms, so a button changing size never lays the screen out again
+ * (which would cost every frame, and wait whenever React is busy).
+ */
+function SideButtonLook({
+  spans,
+  which,
+  looks,
+  fade,
+  pressed,
+  children,
+}: {
+  spans: SharedValue<ButtonSpans>;
+  which: keyof ButtonSpans;
+  /** Its looks, bottom first. */
+  looks: ButtonLook[];
+  fade: SharedValue<number> | null;
+  pressed: SharedValue<number>;
+  children: ReactNode;
+}) {
+  const R = BUTTON_RADIUS;
+  const group = useAnimatedStyle(() => ({ opacity: fade ? fade.value : 1 }));
+  // Each cap is as tall as the radius, or squeezed when the button is shorter than both.
+  const top = useAnimatedStyle(() => {
+    const s = spans.value[which];
+    const c = Math.min(R, s.height / 2);
+    return { transform: [{ translateY: s.top - (R - c) / 2 }, { scaleY: c / R }] };
+  });
+  const bottom = useAnimatedStyle(() => {
+    const s = spans.value[which];
+    const c = Math.min(R, s.height / 2);
+    return { transform: [{ translateY: s.top + s.height - R / 2 - c / 2 }, { scaleY: c / R }] };
+  });
+  // The middle reaches a pixel under each cap, so no seam shows between them.
+  const middle = useAnimatedStyle(() => {
+    const s = spans.value[which];
+    const c = Math.min(R, s.height / 2);
+    const h = Math.max(0, s.height - 2 * c + 2);
+    return { transform: [{ translateY: s.top + c - 1 + (h - STRETCH) / 2 }, { scaleY: h / STRETCH }] };
+  });
+  const icon = useAnimatedStyle(() => {
+    const s = spans.value[which];
+    const fit = Math.min(1, s.height / ICON_BOX);
+    return { transform: [{ translateY: s.top + s.height / 2 - ICON_BOX / 2 }, { scale: fit * (pressed.value ? 0.97 : 1) }] };
+  });
+  const pieces = { top, bottom, middle } as PieceStyles;
+  return (
+    <Animated.View pointerEvents="none" needsOffscreenAlphaCompositing style={[StyleSheet.absoluteFill, group]}>
+      {looks.map((look, i) => (
+        <LookLayer key={i} look={look} pieces={pieces} />
+      ))}
+      <Animated.View style={[styles.piece, { height: ICON_BOX, alignItems: 'center', justifyContent: 'center' }, icon]}>{children}</Animated.View>
+    </Animated.View>
+  );
+}
+
+/**
+ * Where a button takes touches: laid out for the step on screen, so it moves
+ * when React catches up with a step change (the drawn button moves at once).
+ */
+function SideButtonTarget({
   testID,
   label,
   disabled,
-  style,
-  children,
+  span,
+  pressed,
   onPress,
 }: {
   testID: string;
   label: string;
   disabled?: boolean;
-  style: AnimatedStyle<ViewStyle>;
-  children: ReactNode;
+  span: Span;
+  pressed: SharedValue<number>;
   onPress: () => void;
 }) {
   return (
-    <Animated.View style={[{ position: 'absolute', left: 0, right: 0, borderRadius: 18, borderWidth: 1, overflow: 'hidden' }, style]}>
-      <Pressable
-        testID={testID}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityState={{ disabled: !!disabled }}
-        disabled={disabled}
-        onPress={onPress}
-        style={({ pressed }) => ({ flex: 1, alignItems: 'center', justifyContent: 'center', transform: [{ scale: pressed ? 0.97 : 1 }] })}
-      >
-        {children}
-      </Pressable>
-    </Animated.View>
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      onPressIn={() => pressed.set(1)}
+      onPressOut={() => pressed.set(0)}
+      style={{ position: 'absolute', left: 0, right: 0, top: span.top, height: span.height, borderRadius: BUTTON_RADIUS }}
+    />
   );
 }
 
@@ -113,6 +230,9 @@ export const SideButtons = memo(function SideButtons({
   const { grow, calm, pauseRoom, pauseFade } = motion;
   const pausedOn = useSharedValue(paused ? 1 : 0);
   const previousFade = useSharedValue(previous === 'none' ? 0.3 : 1);
+  const nextPressed = useSharedValue(0);
+  const pausePressed = useSharedValue(0);
+  const previousPressed = useSharedValue(0);
   useEffect(() => {
     pausedOn.value = withTiming(paused ? 1 : 0, { duration: COLOR_MS });
   }, [paused, pausedOn]);
@@ -121,49 +241,35 @@ export const SideButtons = memo(function SideButtons({
   }, [previous, previousFade]);
 
   const height = rect.height;
-  const heights = () => {
-    'worklet';
-    const p = pauseRoom.value;
-    const g = grow.value;
-    const room = height - BUTTON_GAP - BUTTON_GAP * p;
-    const total = g + 1 + p;
-    const next = (room * g) / total;
-    const pause = (room * p) / total;
-    return { next, pause, previous: room / total, pauseTop: next + BUTTON_GAP * p };
-  };
-  const nextStyle = useAnimatedStyle(() => ({
-    top: 0,
-    height: heights().next,
-    backgroundColor: interpolateColor(calm.value, [0, 1], [colors.accent, colors.surface]),
-    borderColor: interpolateColor(calm.value, [0, 1], ['rgba(0,0,0,0)', colors.border]),
-  }));
-  const pauseStyle = useAnimatedStyle(() => {
-    const h = heights();
-    return {
-      top: h.pauseTop,
-      height: h.pause,
-      opacity: pauseFade.value,
-      borderWidth: pauseRoom.value,
-      backgroundColor: interpolateColor(pausedOn.value, [0, 1], [colors.surface, colors.accent]),
-      borderColor: interpolateColor(pausedOn.value, [0, 1], [colors.border, 'rgba(0,0,0,0)']),
-    };
-  });
-  const previousStyle = useAnimatedStyle(() => {
-    const h = heights();
-    return {
-      top: h.pauseTop + h.pause + BUTTON_GAP,
-      height: h.previous,
-      opacity: previousFade.value,
-      backgroundColor: colors.surface,
-      borderColor: colors.border,
-    };
-  });
+  const spans = useDerivedValue(() => buttonSpans(height, grow.value, pauseRoom.value));
+  // Next is orange (accent) until calm; Pause turns orange while paused. The
+  // look underneath hides once the one on top fully covers it, so its edge
+  // can't show around the top one's.
+  const nextOrange = useDerivedValue(() => 1 - calm.value);
+  const nextCalm = useDerivedValue<number>(() => (calm.value > 0.001 ? 1 : 0));
+  const pauseCalm = useDerivedValue<number>(() => (pausedOn.value < 0.999 ? 1 : 0));
+  const nextLooks = useMemo<ButtonLook[]>(
+    () => [
+      { fill: colors.surface, edge: colors.border, shown: nextCalm },
+      { fill: colors.accent, edge: 'transparent', shown: nextOrange },
+    ],
+    [colors, nextCalm, nextOrange],
+  );
+  const pauseLooks = useMemo<ButtonLook[]>(
+    () => [
+      { fill: colors.surface, edge: colors.border, shown: pauseCalm },
+      { fill: colors.accent, edge: 'transparent', shown: pausedOn },
+    ],
+    [colors, pauseCalm, pausedOn],
+  );
+  const previousLooks = useMemo<ButtonLook[]>(() => [{ fill: colors.surface, edge: colors.border, shown: null }], [colors]);
   const nextInk = useAnimatedStyle(() => ({ opacity: 1 - calm.value }));
   const nextCalmInk = useAnimatedStyle(() => ({ opacity: calm.value }));
+  const rest = buttonSpans(height, timed ? 1 : 2.2, timed ? 1 : 0);
 
   return (
     <View style={{ position: 'absolute', left: rect.left, top: rect.top, width: rect.width, height: rect.height }}>
-      <SideButton testID="manual-next" label="Next" style={nextStyle} onPress={onNext}>
+      <SideButtonLook spans={spans} which="next" looks={nextLooks} fade={null} pressed={nextPressed}>
         <View>
           <Animated.View style={nextInk}>
             <RunIcon name="right" size={30} color={colors.onAccent} />
@@ -172,19 +278,30 @@ export const SideButtons = memo(function SideButtons({
             <RunIcon name="right" size={30} color={colors.text} />
           </Animated.View>
         </View>
-      </SideButton>
-      <SideButton testID="run-pause" label={paused ? 'Resume' : 'Pause'} disabled={!timed} style={pauseStyle} onPress={onPause}>
+      </SideButtonLook>
+      <SideButtonLook spans={spans} which="pause" looks={pauseLooks} fade={pauseFade} pressed={pausePressed}>
         <RunIcon name={paused ? 'play' : 'pause'} size={24} color={paused ? colors.onAccent : colors.text} />
-      </SideButton>
-      <SideButton
+      </SideButtonLook>
+      <SideButtonLook spans={spans} which="previous" looks={previousLooks} fade={previousFade} pressed={previousPressed}>
+        <RunIcon name="left" size={24} color={colors.text} />
+      </SideButtonLook>
+      <SideButtonTarget testID="manual-next" label="Next" span={rest.next} pressed={nextPressed} onPress={onNext} />
+      <SideButtonTarget
+        testID="run-pause"
+        label={paused ? 'Resume' : 'Pause'}
+        disabled={!timed}
+        span={rest.pause}
+        pressed={pausePressed}
+        onPress={onPause}
+      />
+      <SideButtonTarget
         testID="manual-previous"
         label={previous === 'restart' ? 'Restart the timer' : 'Previous'}
         disabled={previous === 'none'}
-        style={previousStyle}
+        span={rest.previous}
+        pressed={previousPressed}
         onPress={onPrevious}
-      >
-        <RunIcon name="left" size={24} color={colors.text} />
-      </SideButton>
+      />
     </View>
   );
 });
@@ -212,9 +329,10 @@ export function MicButton({
   onPress: () => void;
 }) {
   const ring = useAnimatedStyle(() => {
+    if (state !== 'listening') return { opacity: 0 };
     const p = ((clock.listen.value % 1) + 1) % 1;
     const e = 1 - Math.pow(1 - p, 2);
-    return { opacity: state === 'listening' ? 0.7 * (1 - e) : 0, transform: [{ scale: 1 + 0.7 * e }] };
+    return { opacity: 0.7 * (1 - e), transform: [{ scale: 1 + 0.7 * e }] };
   });
   const speaking = state === 'speaking';
   const off = state === 'off';
@@ -401,3 +519,6 @@ export function Backdrop({
   );
 }
 
+const styles = StyleSheet.create({
+  piece: { position: 'absolute', left: 0, right: 0, top: 0 },
+});

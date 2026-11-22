@@ -65,12 +65,24 @@ function blend(a: Pose, b: Pose, e: number): Pose {
   };
 }
 
+/**
+ * Whether step `step`'s words are drawn `t` of the way through `move`: the
+ * current step's always, the leaving step's until the move ends, and those
+ * of a step still flying from an earlier press while they fade.
+ */
+export function wordsShown(move: Move, t: number, step: number): boolean {
+  'worklet';
+  if (step === move.to) return true;
+  if (step === move.from && move.direction !== 0 && t < 1) return true;
+  return !!move.fading && step === move.fading.step && t < 0.4;
+}
+
 /** Where word `word` of step `step` is drawn, `t` of the way through `move`; null when hidden. */
 export function wordPose(scenes: readonly Scene[], move: Move, t: number, step: number, word: number): Pose | null {
   'worklet';
   const scene = scenes[step];
   const rest = scene?.words[word];
-  if (!rest) return null;
+  if (!rest || !wordsShown(move, t, step)) return null;
   const e = GLIDE(Math.min(1, Math.max(0, t)));
   if (step === move.to) {
     if (move.direction === 0 || t >= 1) return poseOf(rest, 1);
@@ -79,20 +91,18 @@ export function wordPose(scenes: readonly Scene[], move: Move, t: number, step: 
     if (!from) return blend({ ...poseOf(rest, 0), cy: rest.cy + 30 * move.direction }, poseOf(rest, 1), e);
     return blend(poseOf(from, move.arriveOpacity), poseOf(rest, 1), e);
   }
-  if (step === move.from && move.direction !== 0 && t < 1) {
+  if (step === move.from) {
     const start = move.leaveFrom?.[word] ?? poseOf(rest, 1);
     const to = move.leaveTo?.[word];
     if (!to) return blend(start, { ...start, opacity: 0 }, e);
     return blend(start, poseOf(to, move.leaveOpacity), e);
   }
-  if (move.fading && step === move.fading.step && t < 0.4) {
-    const pose = move.fading.poses[word];
-    if (!pose) return null;
-    // ease-out over 40% of the move
-    const k = t / 0.4;
-    return { ...pose, opacity: pose.opacity * (1 - (1 - (1 - k) * (1 - k))) };
-  }
-  return null;
+  // A step still flying from an earlier press fades out where it was.
+  const pose = move.fading?.poses[word];
+  if (!pose) return null;
+  // ease-out over 40% of the move
+  const k = t / 0.4;
+  return { ...pose, opacity: pose.opacity * (1 - (1 - (1 - k) * (1 - k))) };
 }
 
 /** A step's line in a layout: the line above the current step, or one in the list below. */
