@@ -43,7 +43,7 @@ export function AllDone({
   onFinish: () => void | Promise<void>;
 }) {
   const colors = RUN_COLORS[scheme];
-  useRunFonts();
+  const fontsReady = useRunFonts();
   const window = useWindowDimensions();
   const clock = useRunClock();
   const alarm = useSharedValue(0);
@@ -60,6 +60,9 @@ export function AllDone({
   }, [rise, shown]);
   const fade = useAnimatedStyle(() => ({ opacity: shown.value }));
   const lift = useAnimatedStyle(() => ({ transform: [{ translateY: 10 * (1 - rise.value) }] }));
+
+  // Text waits for the fonts (Android keeps a text's first measurement).
+  if (!fontsReady) return <View style={{ flex: 1, backgroundColor: colors.background2 }} />;
 
   return (
     <Animated.View testID="completion-screen" style={[{ flex: 1, backgroundColor: colors.background2 }, fade]}>

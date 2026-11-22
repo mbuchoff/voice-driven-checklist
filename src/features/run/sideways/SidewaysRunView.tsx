@@ -424,6 +424,10 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const measure = useMemo(() => textsToMeasure(steps), [steps]);
   const measurer = fontsReady ? <TextMeasurer texts={measure} onMeasured={setWidths} /> : null;
 
+  // Text is drawn only once Roboto Flex has loaded: Android keeps a text's
+  // first measurement, and one taken in the fallback font cuts it off later.
+  if (!fontsReady) return <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways" />;
+
   const unit = scene.unit;
   const left = stageLeft + unit.left;
   const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
