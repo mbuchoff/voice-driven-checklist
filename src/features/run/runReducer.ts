@@ -6,35 +6,38 @@ import type {
   RoutineRunState,
   RunAction,
   RunStatus,
+  StepRunReps,
 } from './types';
 
-/** Each step with reps starts the run at its target reps. */
-function startingReps(snapshot: RoutineRunSnapshot): Record<number, number> {
-  const reps: Record<number, number> = {};
-  snapshot.steps.forEach((step, index) => {
-    if (step.targetReps != null) reps[index] = step.targetReps;
-  });
-  return reps;
+/** Each step with reps starts the run at its target reps, not confirmed. */
+function startingReps(snapshot: RoutineRunSnapshot): (StepRunReps | null)[] {
+  return snapshot.steps.map((step) =>
+    step.targetReps != null ? { target: step.targetReps, value: step.targetReps, confirmed: false } : null,
+  );
 }
 
 /** Every step with reps has its reps confirmed: "All done" can save and leave. */
 export function allRepsConfirmed(state: RoutineRunState): boolean {
-  return Object.keys(state.reps).every((index) => state.confirmed[Number(index)]);
+  return state.reps.every((reps) => !reps || reps.confirmed);
 }
 
 /** What a finished run saves: each step with reps' confirmed reps, by step identity. */
 export function confirmedRepsToSave(state: RoutineRunState): ConfirmedReps[] {
   const { steps } = state.snapshot;
-  return Object.keys(state.reps)
-    .map(Number)
-    .filter((index) => state.confirmed[index] && steps[index])
-    .sort((a, b) => a - b)
-    .map((index) => ({ stepId: steps[index].id, reps: state.reps[index] }));
+  return state.reps.flatMap((reps, index) => (reps?.confirmed ? [{ stepId: steps[index].id, reps: reps.value }] : []));
 }
 
 /** The step has reps that aren't confirmed. */
 function waitingReps(state: RoutineRunState, index: number): boolean {
-  return state.reps[index] != null && !state.confirmed[index];
+  const reps = state.reps[index];
+  return !!reps && !reps.confirmed;
+}
+
+/** The run's reps with step `index`'s changed (it has reps). */
+function withReps(state: RoutineRunState, index: number, change: Partial<StepRunReps>): RoutineRunState {
+  const reps = state.reps.slice();
+  reps[index] = { ...reps[index]!, ...change };
+  return { ...state, reps };
 }
 
 function statusForActiveStep(state: Pick<RoutineRunState, 'spokenPlaybackAvailable' | 'voiceControlAvailable'>): RunStatus {
@@ -67,8 +70,7 @@ export function initialRunState(
     playbackTick: 1,
     arrival: 1,
     reps: startingReps(snapshot),
-    confirmed: {},
-    carryIndex: null,
+    waitingIndex: null,
     paused: false,
   };
 }
@@ -79,7 +81,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       if (!canAcceptCommand(state) || action.arrival !== state.arrival) return state;
       const lastIndex = state.snapshot.steps.length - 1;
       if (state.currentStepIndex >= lastIndex) {
-        return { ...state, status: 'completed', latestRecognizedPhrase: '', carryIndex: null, paused: false };
+        return { ...state, status: 'completed', latestRecognizedPhrase: '', waitingIndex: null, paused: false };
       }
       return {
         ...state,
@@ -89,7 +91,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
         arrival: state.arrival + 1,
         status: statusForActiveStep(state),
         // The step just left waits in the corner if its reps aren't confirmed.
-        carryIndex: waitingReps(state, state.currentStepIndex) ? state.currentStepIndex : null,
+        waitingIndex: waitingReps(state, state.currentStepIndex) ? state.currentStepIndex : null,
         paused: false,
       };
     }
@@ -121,27 +123,23 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       };
       // Restarting the timer arrives at the same step again; a paused timer stays paused, now full.
       if (move === 'restart') return arrived;
-      return { ...arrived, currentStepIndex: state.currentStepIndex - 1, carryIndex: null, paused: false };
+      return { ...arrived, currentStepIndex: state.currentStepIndex - 1, waitingIndex: null, paused: false };
     }
 
     case 'SET_REPS': {
-      if (state.reps[action.index] == null) return state;
-      const reps = Math.max(0, Math.min(TARGET_REPS_MAX, Math.round(action.reps)));
-      return { ...state, reps: { ...state.reps, [action.index]: reps } };
+      if (!state.reps[action.index]) return state;
+      return withReps(state, action.index, { value: Math.max(0, Math.min(TARGET_REPS_MAX, Math.round(action.reps))) });
     }
 
     case 'CONFIRM_REPS': {
-      if (state.reps[action.index] == null) return state;
-      return {
-        ...state,
-        confirmed: { ...state.confirmed, [action.index]: true },
-        carryIndex: state.carryIndex === action.index ? null : state.carryIndex,
-      };
+      if (!state.reps[action.index]) return state;
+      const confirmed = withReps(state, action.index, { confirmed: true });
+      return { ...confirmed, waitingIndex: state.waitingIndex === action.index ? null : state.waitingIndex };
     }
 
     case 'REOPEN_REPS': {
-      if (!state.confirmed[action.index]) return state;
-      return { ...state, confirmed: { ...state.confirmed, [action.index]: false } };
+      if (!state.reps[action.index]?.confirmed) return state;
+      return withReps(state, action.index, { confirmed: false });
     }
 
     case 'PAUSE': {

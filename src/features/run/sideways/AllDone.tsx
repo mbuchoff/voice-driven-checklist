@@ -4,6 +4,7 @@ import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from '
 
 import type { Step } from '@/src/features/routines/types';
 
+import type { StepRunReps } from '../types';
 import { GLIDE_EASING } from './bezier';
 import { DialLine } from './RepsDial';
 import { DIAL_GAP, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH, PICKED_SIZE } from './repsLine';
@@ -26,7 +27,7 @@ export function AllDone({
   title,
   steps,
   reps,
-  confirmed,
+  ready,
   scheme,
   onSetReps,
   onConfirm,
@@ -35,8 +36,10 @@ export function AllDone({
 }: {
   title: string;
   steps: readonly Step[];
-  reps: Record<number, number>;
-  confirmed: Record<number, boolean>;
+  /** Each step's reps in this run (null for a step without reps). */
+  reps: readonly (StepRunReps | null)[];
+  /** Every step's reps are confirmed: Back to Routines can save and leave. */
+  ready: boolean;
   scheme: 'light' | 'dark';
   onSetReps: (index: number, reps: number) => void;
   onConfirm: (index: number) => void;
@@ -47,8 +50,10 @@ export function AllDone({
   const fontsReady = useRunFonts();
   const window = useWindowDimensions();
   const [finishing, setFinishing] = useState(false);
-  const rows = steps.map((step, index) => ({ step, index })).filter(({ step }) => step.targetReps != null);
-  const ready = rows.every(({ index }) => confirmed[index]);
+  const rows = steps.flatMap((step, index) => {
+    const stepReps = reps[index];
+    return stepReps ? [{ step, index, stepReps }] : [];
+  });
 
   // The screen fades in and its content rises into place.
   const shown = useSharedValue(0);
@@ -80,10 +85,8 @@ export function AllDone({
           // Many rows scroll in the room left, so the title and Back to Routines stay on screen.
           <Animated.View style={[{ flexShrink: 1, minHeight: 0 }, lift]}>
             <ScrollView testID="completion-rows" style={{ flexGrow: 0 }} contentContainerStyle={{ alignItems: 'center', gap: 6 }}>
-              {rows.map(({ step, index }) => {
-                const target = step.targetReps!;
-                const value = reps[index] ?? target;
-                const done = !!confirmed[index];
+              {rows.map(({ step, index, stepReps }) => {
+                const { target, value, confirmed: done } = stepReps;
                 return (
                   <View key={step.id} testID={`completion-row-${index}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                     <Text numberOfLines={1} style={{ minWidth: 90, maxWidth: 260, textAlign: 'right', fontFamily: RUN_FONT.text750, fontSize: 18, color: colors.text }}>

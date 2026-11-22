@@ -2,8 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 import { scheduleOnUI } from 'react-native-worklets';
 
-import type { Step } from '@/src/features/routines/types';
-
+import type { StepRunReps } from '../types';
 import { GLIDE_EASING } from './bezier';
 import { LIFT, type Scene } from './runScene';
 import { planMove, restingMove, STEP_MOVE_MS, type LabelPlace, type MoveState } from './stepMoves';
@@ -14,8 +13,9 @@ const LIFT_MOVE = { duration: 500, easing: GLIDE_EASING };
 export type StepPlan = { from: number; to: number; carries: boolean; liftTo: number; cardName: LabelPlace | null };
 
 /** How high step `k` sits: everything above its reps rises while they wait for a ✓. */
-function liftOf(steps: readonly Step[], confirmed: Record<number, boolean>, k: number) {
-  return steps[k]?.targetReps != null && !confirmed[k] ? -LIFT : 0;
+function liftOf(reps: readonly (StepRunReps | null)[], k: number) {
+  const step = reps[k];
+  return step && !step.confirmed ? -LIFT : 0;
 }
 
 /**
@@ -25,14 +25,13 @@ function liftOf(steps: readonly Step[], confirmed: Record<number, boolean>, k: n
  */
 export function useStepMotion({
   scenes,
-  steps,
+  reps,
   index,
-  confirmed,
 }: {
   scenes: Scene[];
-  steps: readonly Step[];
+  /** Each step's reps in this run (null for a step without reps). */
+  reps: readonly (StepRunReps | null)[];
   index: number;
-  confirmed: Record<number, boolean>;
 }) {
   const scenesSV = useSharedValue<Scene[]>(scenes);
   useLayoutEffect(() => {
@@ -40,20 +39,20 @@ export function useStepMotion({
   }, [scenes, scenesSV]);
   const move = useSharedValue(restingMove(index));
   const moveT = useSharedValue(1);
-  const lift = useSharedValue(liftOf(steps, confirmed, index));
+  const lift = useSharedValue(liftOf(reps, index));
   const state = useMemo<MoveState>(() => ({ scenes: scenesSV, move, t: moveT, lift }), [lift, move, moveT, scenesSV]);
 
   // How high the screen's step sits, as last set (by a move, or by confirming).
-  const liftTarget = useRef(liftOf(steps, confirmed, index));
-  const confirmedRef = useRef(confirmed);
-  confirmedRef.current = confirmed;
+  const liftTarget = useRef(liftOf(reps, index));
+  const repsRef = useRef(reps);
+  repsRef.current = reps;
   /**
    * A move from step `from` to step `to` (JS thread): the lift it arrives at,
    * and where a carried step's name lands in its corner card's label (`card`,
    * stage coordinates), less that lift, which the words keep.
    */
   const prepare = (from: number, to: number, carries: boolean, card: LabelPlace | null): StepPlan => {
-    const liftTo = liftOf(steps, confirmedRef.current, to);
+    const liftTo = liftOf(repsRef.current, to);
     liftTarget.current = liftTo;
     return { from, to, carries, liftTo, cardName: card ? { ...card, cy: card.cy - liftTo } : null };
   };
@@ -71,7 +70,7 @@ export function useStepMotion({
   );
 
   // Confirming or reopening the reps lowers or raises everything above them.
-  const waitingForReps = liftOf(steps, confirmed, index) !== 0;
+  const waitingForReps = liftOf(reps, index) !== 0;
   useEffect(() => {
     const to = waitingForReps ? -LIFT : 0;
     if (liftTarget.current === to) return;

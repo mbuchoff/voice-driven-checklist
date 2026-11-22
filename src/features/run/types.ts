@@ -6,6 +6,9 @@ export type RoutineRunSnapshot = {
   steps: Step[];
 };
 
+/** A step with reps' reps in this run: its target, the count on its dial (it starts at the target), and whether it's confirmed. */
+export type StepRunReps = { target: number; value: number; confirmed: boolean };
+
 export type RunStatus = 'speaking' | 'listening' | 'manual' | 'completed';
 
 export type RoutineRunState = {
@@ -30,15 +33,13 @@ export type RoutineRunState = {
    * and a repeat leaves it running.
    */
   arrival: number;
-  /** Each step with reps' reps in this run, by step index; they start at its target reps. */
-  reps: Record<number, number>;
-  /** The steps whose reps are confirmed (✓), by index. */
-  confirmed: Record<number, boolean>;
+  /** Each step's reps in this run, by step index; null for a step without reps. */
+  reps: (StepRunReps | null)[];
   /**
    * The step just left without confirming its reps: they wait in the next
    * step's lower-left corner until confirmed (or until the run moves on again).
    */
-  carryIndex: number | null;
+  waitingIndex: number | null;
   /** A timed step's countdown is paused. */
   paused: boolean;
 };

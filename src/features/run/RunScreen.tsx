@@ -203,7 +203,7 @@ export function RunScreen({
       if (next.arrival !== was.arrival && !completes) {
         moveRef.current?.({
           to: next.currentStepIndex,
-          carries: next.carryIndex != null && next.carryIndex === was.currentStepIndex,
+          carries: next.waitingIndex != null && next.waitingIndex === was.currentStepIndex,
         });
       }
       dispatch(runStep);
@@ -433,7 +433,7 @@ export function RunScreen({
   useEffect(() => {
     const seconds = currentStep?.timerSeconds;
     // This run's reps for the step (its target until changed).
-    const reps = state.reps[state.currentStepIndex] ?? currentStep?.targetReps;
+    const reps = state.reps[state.currentStepIndex]?.value;
     if ((!seconds && reps == null) || !talkBackEnabled) return;
     const parts: string[] = [];
     if (seconds) parts.push(`Timed step, ${formatTimerWords(seconds)}`);
@@ -524,7 +524,7 @@ export function RunScreen({
 
   // Only "Back to Routines" finishes a run; leaving "All done" any other way
   // saves nothing, so Back asks first when there are reps to lose.
-  const hasReps = Object.keys(state.reps).length > 0;
+  const hasReps = state.reps.some(Boolean);
   // While it's asking, Back asks nothing more.
   const askingToLeaveRef = useRef(false);
   useEffect(() => {
@@ -568,7 +568,7 @@ export function RunScreen({
         title={state.snapshot.routineTitle}
         steps={state.snapshot.steps}
         reps={state.reps}
-        confirmed={state.confirmed}
+        ready={allRepsConfirmed(state)}
         scheme={theme.mode}
         onSetReps={onSetReps}
         onConfirm={onConfirm}
@@ -589,8 +589,7 @@ export function RunScreen({
       paused={state.paused}
       countdown={countdown}
       reps={state.reps}
-      confirmed={state.confirmed}
-      carryIndex={state.carryIndex}
+      waitingIndex={state.waitingIndex}
       previous={previous}
       scheme={scheme}
       talkBack={talkBackEnabled}

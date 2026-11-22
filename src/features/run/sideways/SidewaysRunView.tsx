@@ -7,7 +7,7 @@ import type { Step } from '@/src/features/routines/types';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import type { PreviousMove } from '../runReducer';
-import type { RunStatus } from '../types';
+import type { RunStatus, StepRunReps } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
 import { AlarmGlow, MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
 import { RUN_COLORS } from './runColors';
@@ -42,9 +42,10 @@ export type SidewaysRunViewProps = {
   playbackAvailable: boolean;
   paused: boolean;
   countdown: StepCountdown | null;
-  reps: Record<number, number>;
-  confirmed: Record<number, boolean>;
-  carryIndex: number | null;
+  /** Each step's reps in this run (null for a step without reps). */
+  reps: readonly (StepRunReps | null)[];
+  /** The step just left whose reps wait in the corner card. */
+  waitingIndex: number | null;
   previous: PreviousMove;
   scheme: 'light' | 'dark';
   /** TalkBack is on: the time's label follows it to the second. */
@@ -108,7 +109,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // ---- The motions: the step's words and lines (and the lift), the time, and the side buttons.
   /** The step the screen shows: moved at the press, before React catches up. */
   const shownIndex = useRef(index);
-  const stepMotion = useStepMotion({ scenes, steps, index, confirmed: props.confirmed });
+  const stepMotion = useStepMotion({ scenes, reps: props.reps, index });
   const time = useTimeMotion({ colors, clock, countdown, paused, timed, scenes, stage, shownIndex, lift: stepMotion.lift });
   const buttons = useButtonMotion(timed);
   const buttonsRect = useMemo(() => ({ ...frame.buttons, left: insets.left + frame.buttons.left }), [frame.buttons, insets.left]);
@@ -241,15 +242,15 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
 
       {/* Every step's reps and corner card stay mounted, so a step change creates no view (it would hold up React's update, and with it the motion). */}
       <View pointerEvents="box-none" style={stageBox}>
-        {steps.map((s, k) =>
-          s.targetReps != null ? (
+        {props.reps.map((reps, k) =>
+          reps ? (
             <StepReps
               key={k}
               stepIndex={k}
-              stepText={s.text}
-              value={props.reps[k] ?? s.targetReps}
-              target={s.targetReps}
-              confirmed={!!props.confirmed[k]}
+              stepText={steps[k].text}
+              value={reps.value}
+              target={reps.target}
+              confirmed={reps.confirmed}
               unitWidth={frame.unit.width}
               colors={colors}
               state={stepMotion.state}
@@ -263,15 +264,15 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           ) : null,
         )}
       </View>
-      {steps.map((s, k) =>
-        s.targetReps != null ? (
+      {props.reps.map((reps, k) =>
+        reps ? (
           <StepCarry
             key={k}
             stepIndex={k}
-            stepText={s.text}
-            value={props.reps[k] ?? s.targetReps}
-            target={s.targetReps}
-            confirmed={!!props.confirmed[k]}
+            stepText={steps[k].text}
+            value={reps.value}
+            target={reps.target}
+            confirmed={reps.confirmed}
             stage={stage}
             cardAt={cardAt}
             colors={colors}
@@ -279,7 +280,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             onChange={onSetReps}
             onConfirm={onConfirm}
             onLabel={onCardLabel}
-            active={k === props.carryIndex}
+            active={k === props.waitingIndex}
           />
         ) : null,
       )}

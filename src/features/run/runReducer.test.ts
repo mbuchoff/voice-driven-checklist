@@ -305,51 +305,54 @@ describe('reps during a run', () => {
 
   it('starts each step\'s reps at its target reps, none confirmed', () => {
     const state = begin();
-    expect(state.reps).toEqual({ 1: 15, 2: 12 });
-    expect(state.confirmed).toEqual({});
-    expect(state.carryIndex).toBeNull();
+    expect(state.reps).toEqual([
+      null,
+      { target: 15, value: 15, confirmed: false },
+      { target: 12, value: 12, confirmed: false },
+      null,
+    ]);
+    expect(state.waitingIndex).toBeNull();
     expect(state.paused).toBe(false);
   });
 
   it('sets a step\'s reps from 0 to 999 without confirming them', () => {
     let state = go(begin(), 1);
     state = runReducer(state, { type: 'SET_REPS', index: 1, reps: 18 });
-    expect(state.reps[1]).toBe(18);
-    expect(state.confirmed[1]).toBeFalsy();
-    expect(runReducer(state, { type: 'SET_REPS', index: 1, reps: -3 }).reps[1]).toBe(0);
-    expect(runReducer(state, { type: 'SET_REPS', index: 1, reps: 1200 }).reps[1]).toBe(999);
+    expect(state.reps[1]).toEqual({ target: 15, value: 18, confirmed: false });
+    expect(runReducer(state, { type: 'SET_REPS', index: 1, reps: -3 }).reps[1]?.value).toBe(0);
+    expect(runReducer(state, { type: 'SET_REPS', index: 1, reps: 1200 }).reps[1]?.value).toBe(999);
   });
 
   it('confirms and reopens a step\'s reps', () => {
     let state = runReducer(go(begin(), 1), { type: 'CONFIRM_REPS', index: 1 });
-    expect(state.confirmed[1]).toBe(true);
+    expect(state.reps[1]?.confirmed).toBe(true);
     state = runReducer(state, { type: 'REOPEN_REPS', index: 1 });
-    expect(state.confirmed[1]).toBe(false);
+    expect(state.reps[1]?.confirmed).toBe(false);
   });
 
   it('carries unconfirmed reps to the next step\'s corner, and drops them from the corner when confirmed', () => {
     let state = go(begin(), 2);
     expect(state.currentStepIndex).toBe(2);
-    expect(state.carryIndex).toBe(1);
+    expect(state.waitingIndex).toBe(1);
 
     state = runReducer(state, { type: 'CONFIRM_REPS', index: 1 });
-    expect(state.carryIndex).toBeNull();
-    expect(state.confirmed[1]).toBe(true);
+    expect(state.waitingIndex).toBeNull();
+    expect(state.reps[1]?.confirmed).toBe(true);
   });
 
   it('carries nothing from a step whose reps were confirmed, or from a step without reps', () => {
     let state = go(begin(), 1);
-    expect(state.carryIndex).toBeNull();
+    expect(state.waitingIndex).toBeNull();
     state = runReducer(state, { type: 'CONFIRM_REPS', index: 1 });
-    expect(next(state).carryIndex).toBeNull();
+    expect(next(state).waitingIndex).toBeNull();
   });
 
   // Only the step just left waits in the corner; moving on again leaves it for "All done".
   it('keeps only the step just left in the corner, and none after going back', () => {
     let state = go(begin(), 3);
-    expect(state.carryIndex).toBe(2);
-    expect(state.confirmed[1]).toBeFalsy();
-    expect(previous(state).carryIndex).toBeNull();
+    expect(state.waitingIndex).toBe(2);
+    expect(state.reps[1]?.confirmed).toBe(false);
+    expect(previous(state).waitingIndex).toBeNull();
   });
 
   it('pauses and resumes a timed step, and arriving at a step resumes', () => {
@@ -372,7 +375,7 @@ describe('reps during a run', () => {
     expect(restarted.arrival).toBe(state.arrival + 1);
     expect(restarted.playbackTick).toBe(state.playbackTick + 1);
     expect(restarted.paused).toBe(true);
-    expect(restarted.reps[1]).toBe(9);
+    expect(restarted.reps[1]?.value).toBe(9);
     expect(runReducer(restarted, { type: 'PREVIOUS', arrival: state.arrival, remainingMs: 42_000 })).toBe(restarted);
   });
 
@@ -388,8 +391,8 @@ describe('reps during a run', () => {
     expect(state.status).toBe('completed');
     state = runReducer(state, { type: 'SET_REPS', index: 2, reps: 10 });
     state = runReducer(state, { type: 'CONFIRM_REPS', index: 2 });
-    expect(state.reps[2]).toBe(10);
-    expect(state.confirmed[2]).toBe(true);
+    expect(state.reps[2]?.value).toBe(10);
+    expect(state.reps[2]?.confirmed).toBe(true);
   });
 });
 
