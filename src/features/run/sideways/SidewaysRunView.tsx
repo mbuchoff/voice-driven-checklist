@@ -179,7 +179,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         style={stageBox}
       >
         {steps.map((s, k) => (
-          <StepLine key={k} step={k} text={s.text} blur={lineIn(scene, k)?.blur ?? 0} state={stepMotion.state} color={colors.text} />
+          <StepLine key={k} step={k} text={wordSets[k].join(' ')} blur={lineIn(scene, k)?.blur ?? 0} state={stepMotion.state} color={colors.text} />
         ))}
       </View>
 

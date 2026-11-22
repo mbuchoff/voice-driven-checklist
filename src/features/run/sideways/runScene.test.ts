@@ -1,4 +1,4 @@
-import { computeScene, stepWordStyle, ghostWordStyle, type SceneInput } from './runScene';
+import { computeScene, stepWordStyle, ghostWordStyle, textsToMeasure, type SceneInput } from './runScene';
 import { measureKey } from './TextMeasurer';
 
 const steps = [
@@ -69,5 +69,13 @@ describe('computeScene', () => {
   it('keeps the reps on screen, above the bottom edge', () => {
     const squats = scene(1, { repsEmHeight: 4 });
     expect(squats.reps!.top).toBeLessThanOrEqual(412 - 80 - 10);
+  });
+
+  it('lays out a step whose words are split by a line break word by word, as if by a space', () => {
+    const broken = [{ text: 'Fill\nthe kettle', timerSeconds: null, targetReps: null }];
+
+    expect(textsToMeasure(broken).map((t) => t.text)).toEqual(['Fill', 'Fill', 'the', 'the', 'kettle', 'kettle']);
+    const words = computeScene({ width: 915, height: 412, steps: broken, stepIndex: 0, widths, repsEmHeight: null }).words;
+    expect(words.map((w) => w.width)).toEqual([100, 100, 100]);
   });
 });

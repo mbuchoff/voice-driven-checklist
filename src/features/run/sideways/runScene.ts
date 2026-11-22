@@ -34,7 +34,8 @@ export const stepWordStyle = (fontSize: number): TextStyleKey => ({
 });
 export const ghostWordStyle: TextStyleKey = { fontFamily: RUN_FONT.text700, fontSize: GHOST_FONT_SIZE, letterSpacing: 0 };
 
-export const splitWords = (text: string) => text.split(' ').filter(Boolean);
+/** A step's words: split at spaces and line breaks (a step can hold a line break; the run lays its words out itself). */
+export const splitWords = (text: string) => text.split(/\s+/).filter(Boolean);
 
 /** Every text the scene needs measured: each step's words at its own size and at the neighbours' size. */
 export function textsToMeasure(steps: readonly { text: string }[]) {
