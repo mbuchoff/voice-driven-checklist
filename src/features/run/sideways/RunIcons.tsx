@@ -1,6 +1,10 @@
 import Svg, { Path, Rect } from 'react-native-svg';
 
-/** The run screen's icons, drawn as in the prototype (24-unit boxes). */
+/**
+ * The run screen's icons, drawn as in the run prototype (24-unit boxes): its
+ * arrows, mic and check differ from the app's Icon set, which the rest of the
+ * app keeps.
+ */
 export type RunIconName = 'left' | 'right' | 'mic' | 'micOff' | 'pause' | 'play' | 'check';
 
 export function RunIcon({ name, size, color, strokeWidth }: { name: RunIconName; size: number; color: string; strokeWidth?: number }) {

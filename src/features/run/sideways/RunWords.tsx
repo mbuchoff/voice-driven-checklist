@@ -100,9 +100,10 @@ function Word({
 
 /**
  * A step's words, drawn one by one so each bobs in the word wave and flies
- * on its own between the step and its neighbours' lines. They stay mounted
- * while the step is near the current one; where they are is worked out on
- * the UI thread, so a step change starts without creating any view.
+ * on its own between the step and its neighbours' lines. Every step's words
+ * stay mounted for the whole run; where they are (and whether they show) is
+ * worked out on the UI thread, so a step change starts without creating any
+ * view.
  */
 export const StepWords = memo(function StepWords({
   step,

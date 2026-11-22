@@ -125,7 +125,7 @@ function labelRest(value: number, target: number) {
  * confirmed, the count. Confirming flies the picked number into the count
  * and the ✓ into its small tick; reopening flies them back.
  *
- * Each nearby step with reps keeps its own, mounted; where it's drawn (and
+ * Every step with reps keeps its own, mounted for the whole run; where it's drawn (and
  * whether) is worked out on the UI thread (repsPose), so changing steps
  * glides the new reps from the old ones at once, without creating a view.
  * Laid out at REPS_BASE and scaled to the step's size.

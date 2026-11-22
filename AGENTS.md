@@ -127,6 +127,17 @@ npx expo start --port 8081 --host lan
 adb shell am start -n com.mbuchoff.voicechecklist/.MainActivity
 ```
 
+## Reanimated static flags
+
+`package.json` sets two of Reanimated's static feature flags for the whole
+app: `USE_COMMIT_HOOK_ONLY_FOR_REACT_COMMITS` and
+`ANDROID_SYNCHRONOUSLY_UPDATE_UI_PROPS`. They were chosen for the sideways run
+screen's frame rate (traced on a Pixel 7), but they change how every animated
+view on Android is updated, including the editor's drag, word glide and folds
+and the library's reorder grid. They take effect only in a native rebuild.
+When changing either, rebuild and check those screens on the phone, not only
+the run screen.
+
 ## Expo web dev server
 
 ```bash
