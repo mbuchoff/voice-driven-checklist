@@ -4,7 +4,7 @@ import type { EditorColors } from '../editorColors';
 import { repsWords } from '../reps';
 import type { StepSide } from '../routineEditorModel';
 import { formatTimerLong, formatTimerWords } from '../timerFormat';
-import { Fold, MoreChip, RepsChip, STRIP_LOOK } from './chips';
+import { ChipStrip, Fold, RepsChip, STRIP_LOOK } from './chips';
 import { SideSwitch } from './SideSwitch';
 import { CHIP_STRIP_INSET } from './stepRowMetrics';
 
@@ -102,24 +102,15 @@ export function StepRepsChips({
     />
   );
   return (
-    <Fold shown={shown}>
-      <View
-        testID={shown ? `step-reps-chips-${index}` : undefined}
-        accessibilityRole="radiogroup"
-        accessibilityLabel={`Reps for step ${stepNumber}`}
-        style={{
-          paddingTop: 8,
-          paddingBottom: 6,
-          paddingLeft: CHIP_STRIP_INSET,
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          gap: STRIP_LOOK.gap,
-        }}
-      >
-        {chip(null)}
-        {candidates.map(chip)}
-        <MoreChip colors={colors} testID={`step-reps-more-${index}`} label="More rep counts" onPress={onMore} />
-      </View>
-    </Fold>
+    <ChipStrip
+      shown={shown}
+      testID={`step-reps-chips-${index}`}
+      label={`Reps for step ${stepNumber}`}
+      colors={colors}
+      more={{ testID: `step-reps-more-${index}`, label: 'More rep counts', onPress: onMore }}
+    >
+      {chip(null)}
+      {candidates.map(chip)}
+    </ChipStrip>
   );
 }

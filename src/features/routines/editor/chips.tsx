@@ -7,6 +7,7 @@ import { Icon } from '@/src/components/Icon';
 import type { EditorColors } from '../editorColors';
 import { CHIP_FOLD_MS, CSS_EASE } from '../motion';
 import { repsWords } from '../reps';
+import { CHIP_STRIP_INSET } from './stepRowMetrics';
 
 /** How a set of chips looks: their height, side padding, text size and the gap between them. */
 export type ChipLook = {
@@ -85,6 +86,39 @@ export function Chip({
 /** A count's quick pick, or "No reps" for none; its digits are all as wide. */
 export function RepsChip({ reps, ...chip }: Omit<ComponentProps<typeof Chip>, 'label' | 'spoken' | 'tabular'> & { reps: number | null }) {
   return <Chip {...chip} tabular label={reps == null ? 'No reps' : String(reps)} spoken={reps == null ? 'No reps' : repsWords(reps)} />;
+}
+
+/** A step's chips under it (times or rep counts): a radio group that folds open, ending in ⋯. */
+export function ChipStrip({
+  shown,
+  testID,
+  label,
+  colors,
+  more,
+  children,
+}: {
+  shown: boolean;
+  testID: string;
+  /** What TalkBack calls the group. */
+  label: string;
+  colors: EditorColors;
+  /** The ⋯ that opens the panel. */
+  more: { testID: string; label: string; onPress: () => void };
+  children: ReactNode;
+}) {
+  return (
+    <Fold shown={shown}>
+      <View
+        testID={shown ? testID : undefined}
+        accessibilityRole="radiogroup"
+        accessibilityLabel={label}
+        style={{ paddingTop: 8, paddingBottom: 6, paddingLeft: CHIP_STRIP_INSET, flexDirection: 'row', flexWrap: 'wrap', gap: STRIP_LOOK.gap }}
+      >
+        {children}
+        <MoreChip colors={colors} testID={more.testID} label={more.label} onPress={more.onPress} />
+      </View>
+    </Fold>
+  );
 }
 
 /** The ⋯ at the end of a step's chips: the panel, for any value. */

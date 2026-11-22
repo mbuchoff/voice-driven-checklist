@@ -4,8 +4,8 @@ import { View, type LayoutChangeEvent } from 'react-native';
 import type { EditorColors } from '../editorColors';
 import { formatTimerLong, formatTimerWords } from '../timerFormat';
 import { fitChips, TIMER_FILLERS } from '../timers';
-import { Chip, Fold, MoreChip, MORE_WIDTH, PANEL_LOOK, STRIP_LOOK, type ChipLook } from './chips';
-import { CHIP_STRIP_INSET, chipStripRoom } from './stepRowMetrics';
+import { Chip, ChipStrip, MORE_WIDTH, PANEL_LOOK, STRIP_LOOK, type ChipLook } from './chips';
+import { chipStripRoom } from './stepRowMetrics';
 
 /** A time's chip (or "No timer", for null). */
 function TimeChip({ seconds, ...chip }: Omit<ComponentProps<typeof Chip>, 'label' | 'spoken'> & { seconds: number | null }) {
@@ -156,44 +156,35 @@ export function StepTimerChips({
   );
   const shown = open && times !== null;
   return (
-    <Fold shown={shown}>
-      <View
-        testID={shown ? `step-chips-${index}` : undefined}
-        accessibilityRole="radiogroup"
-        accessibilityLabel={`Timer for step ${stepNumber}`}
-        style={{
-          paddingTop: 8,
-          paddingBottom: 6,
-          paddingLeft: CHIP_STRIP_INSET,
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          gap: STRIP_LOOK.gap,
-        }}
-      >
+    <ChipStrip
+      shown={shown}
+      testID={`step-chips-${index}`}
+      label={`Timer for step ${stepNumber}`}
+      colors={colors}
+      more={{ testID: `step-more-${index}`, label: 'More timer lengths', onPress: onMore }}
+    >
+      <TimeChip
+        testID={`step-chip-${index}-none`}
+        colors={colors}
+        look={STRIP_LOOK}
+        seconds={null}
+        checked={!selected}
+        grow
+        onPress={() => onPick(null)}
+      />
+      {(times ?? []).map((time) => (
         <TimeChip
-          testID={`step-chip-${index}-none`}
+          key={time}
+          testID={`step-chip-${index}-${time}`}
           colors={colors}
           look={STRIP_LOOK}
-          seconds={null}
-          checked={!selected}
+          seconds={time}
+          checked={selected === time}
           grow
-          onPress={() => onPick(null)}
+          onPress={() => onPick(time)}
         />
-        {(times ?? []).map((time) => (
-          <TimeChip
-            key={time}
-            testID={`step-chip-${index}-${time}`}
-            colors={colors}
-            look={STRIP_LOOK}
-            seconds={time}
-            checked={selected === time}
-            grow
-            onPress={() => onPick(time)}
-          />
-        ))}
-        <MoreChip colors={colors} testID={`step-more-${index}`} label="More timer lengths" onPress={onMore} />
-      </View>
-    </Fold>
+      ))}
+    </ChipStrip>
   );
 }
 
