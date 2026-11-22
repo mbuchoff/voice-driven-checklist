@@ -53,3 +53,7 @@ globalThis.expo.modules.VoiceChecklistPower = {
   releaseCountdownWakeLock: () => {},
   elapsedRealtimeMillis: () => performance.now(),
 };
+
+// Skia has no native module under Jest; the run screen's time canvas draws
+// nothing there (its label and behaviour live outside the canvas).
+jest.mock('@/src/features/run/sideways/RunTime', () => ({ RunTime: () => null }));

@@ -4,6 +4,8 @@ export type ConfirmOptions = {
   title: string;
   message: string;
   confirmLabel: string;
+  /** The button that backs out (default "Cancel"). */
+  cancelLabel?: string;
   destructive?: boolean;
   dismissible?: boolean;
 };
@@ -29,7 +31,7 @@ export function confirmAction(options: ConfirmOptions): Promise<boolean> {
         }
       : undefined;
     Alert.alert(options.title, options.message, [
-      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+      { text: options.cancelLabel ?? 'Cancel', style: 'cancel', onPress: () => resolve(false) },
       {
         text: options.confirmLabel,
         style: options.destructive ? 'destructive' : 'default',

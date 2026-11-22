@@ -31,6 +31,8 @@ type RunRenderOptions = Partial<
     | 'initialAvailability'
     | 'onCue'
     | 'screenReaderEnabled'
+    | 'onSaveReps'
+    | 'confirmLeave'
   >
 > & { snapshot?: RoutineRunSnapshot };
 
@@ -59,6 +61,8 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
         screenReaderEnabled={options.screenReaderEnabled}
         onVoiceRunStart={options.onVoiceRunStart}
         onVoiceRunStop={options.onVoiceRunStop}
+        onSaveReps={options.onSaveReps}
+        confirmLeave={options.confirmLeave}
       />
     </DevicePreferencesProvider>,
   );

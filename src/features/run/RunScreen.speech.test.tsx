@@ -1,0 +1,77 @@
+import { act } from '@testing-library/react-native';
+
+import { flushRunEffects as flush, setupRunScreen as setup } from './RunScreen.testSupport';
+import {
+  applyHeldStopControlSizeIfActive,
+  getHeldStopControlSize,
+  getStopControlPosition,
+} from './StopRunControl';
+
+describe('RunScreen speech start-up', () => {
+  it('begins playback of the first item when playback is available', async () => {
+    const { playback } = setup();
+    await flush();
+    expect(playback.spoken).toEqual(['Item one']);
+  });
+
+  it('waits for the Android voice run startup before speaking the first item', async () => {
+    let resolveStartup!: () => void;
+    const startupFinished = new Promise<void>((resolve) => {
+      resolveStartup = resolve;
+    });
+    const { playback, recognition } = setup({
+      onVoiceRunStart: jest.fn(() => startupFinished),
+    });
+    await flush();
+
+    expect(playback.spoken).toEqual([]);
+    expect(recognition.startCount).toBe(0);
+
+    await act(async () => {
+      resolveStartup();
+      await startupFinished;
+    });
+    await flush();
+
+    expect(playback.spoken).toEqual(['Item one']);
+    expect(recognition.startCount).toBe(0);
+  });
+
+  it('does not start recognition while speaking', async () => {
+    const { recognition } = setup();
+    await flush();
+    expect(recognition.startCount).toBe(0);
+    expect(recognition.isListening()).toBe(false);
+  });
+
+  it('starts recognition once playback finishes', async () => {
+    const { playback, recognition } = setup();
+    await flush();
+
+    playback.completePlayback();
+    await flush();
+
+    expect(recognition.startCount).toBe(1);
+    expect(recognition.isListening()).toBe(true);
+  });
+});
+
+describe('StopRunControl hold sizing', () => {
+  it('grows with the pointer contact and stays centered as the pointer moves', () => {
+    expect(getHeldStopControlSize(1, 1)).toBe(66);
+    expect(getHeldStopControlSize(52, 44)).toBe(76);
+    expect(getHeldStopControlSize(56, 48)).toBe(80);
+    expect(getHeldStopControlSize(200, 200)).toBe(108);
+
+    expect(getStopControlPosition(76, 31, 27)).toEqual({ left: -7, top: -11 });
+    expect(getStopControlPosition(76, 60, 10)).toEqual({ left: 22, top: -28 });
+  });
+
+  it('ignores pointer contact sizing after the hold has ended', () => {
+    const size = { value: 44 };
+    expect(applyHeldStopControlSizeIfActive(size, { value: false }, 56, 48)).toBe(false);
+    expect(size.value).toBe(44);
+    expect(applyHeldStopControlSizeIfActive(size, { value: true }, 56, 48)).toBe(true);
+    expect(size.value).toBe(80);
+  });
+});

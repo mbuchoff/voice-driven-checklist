@@ -51,3 +51,6 @@ modules/*/android/build/
 .claude/*
 !.claude/skills/
 .playwright-mcp/
+
+# Skia CanvasKit for the web build (copied on install)
+public/canvaskit.wasm

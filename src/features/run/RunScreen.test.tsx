@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { BackHandler, Platform, StyleSheet } from 'react-native';
+import { BackHandler, Platform } from 'react-native';
 
 import {
   flushRunEffects as flush,
@@ -19,6 +19,11 @@ function useAndroidHardwareBack() {
     mockHardwareBackHandler = handler;
     return { remove: jest.fn() };
   });
+}
+
+/** Taps the mic, which shows what you can say (or why voice is off). */
+function openVoiceCard() {
+  fireEvent.press(screen.getByTestId('run-mic'));
 }
 
 describe('RunScreen', () => {
@@ -43,7 +48,8 @@ describe('RunScreen', () => {
     });
     await flush();
 
-    expect(screen.getByTestId('run-countdown')).toHaveTextContent('0:30');
+    // The time is drawn; TalkBack reads its label.
+    expect(screen.getByTestId('run-countdown')).toHaveProp('accessibilityLabel', '30 seconds left');
   });
 
   describe('initial render', () => {
@@ -60,7 +66,8 @@ describe('RunScreen', () => {
     it('renders the playback unavailable banner when playback is unavailable', async () => {
       setup({ initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true } });
       await flush();
-      expect(screen.getByText(/spoken playback unavailable/i)).toBeOnTheScreen();
+      openVoiceCard();
+      expect(screen.getByTestId('playback-unavailable')).toBeOnTheScreen();
     });
 
     it('renders the voice unavailable banner and stays usable via manual controls', async () => {
@@ -68,26 +75,19 @@ describe('RunScreen', () => {
         initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false },
       });
       await flush();
-      expect(screen.getByText(/voice control unavailable/i)).toBeOnTheScreen();
+      // The mic shows voice is off; its card says why.
+      expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Off' });
+      openVoiceCard();
+      expect(screen.getByTestId('voice-unavailable')).toBeOnTheScreen();
       expect(recognition.startCount).toBe(0);
-    });
-
-    it('hides the manual status helper line when voice is unavailable (the orange banner already says use the buttons)', async () => {
-      const { playback } = setup({
-        initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false },
-      });
+      fireEvent.press(screen.getByTestId('manual-next'));
       await flush();
-      playback.completePlayback();
-      await flush();
-      // Now in the manual state — the orange unavailable banner already says
-      // "use the buttons", so the gray helper line is redundant.
-      expect(screen.getByText(/voice control unavailable/i)).toBeOnTheScreen();
-      expect(screen.queryByText(/use the buttons below to advance/i)).toBeNull();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
     });
   });
 
   describe('voice commands', () => {
-    it('updates the transcript and advances on "next"', async () => {
+    it('advances on "next"', async () => {
       const { playback, recognition } = setup();
       await flush();
       playback.completePlayback();
@@ -96,8 +96,8 @@ describe('RunScreen', () => {
       act(() => recognition.emitResult({ transcript: 'next', isFinal: true }));
       await flush();
 
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
-      expect(screen.getByText(/step 2 of 3/i)).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText(/step 2 of 3/i)).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one', 'Item two']);
     });
 
@@ -110,8 +110,8 @@ describe('RunScreen', () => {
       act(() => recognition.emitResult({ transcript: 'next', isFinal: false }));
       await flush();
 
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
-      expect(screen.getByText(/step 2 of 3/i)).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText(/step 2 of 3/i)).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one', 'Item two']);
     });
 
@@ -124,13 +124,13 @@ describe('RunScreen', () => {
       act(() => recognition.emitResult({ transcript: 'go to the next one please', isFinal: false }));
       await flush();
 
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item one')).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one']);
 
       act(() => recognition.emitResult({ transcript: 'go to the next one please', isFinal: true }));
       await flush();
 
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one', 'Item two']);
     });
 
@@ -146,9 +146,9 @@ describe('RunScreen', () => {
       });
       await flush();
 
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
-      expect(screen.getByText(/step 2 of 3/i)).toBeOnTheScreen();
-      expect(screen.queryByText('Item three')).toBeNull();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText(/step 2 of 3/i)).toBeOnTheScreen();
+      expect(screen.queryByLabelText('Item three')).toBeNull();
     });
 
     it('ignores a final command repeated after an accepted interim command', async () => {
@@ -163,9 +163,9 @@ describe('RunScreen', () => {
       });
       await flush();
 
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
-      expect(screen.getByText(/step 2 of 3/i)).toBeOnTheScreen();
-      expect(screen.queryByText('Item three')).toBeNull();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText(/step 2 of 3/i)).toBeOnTheScreen();
+      expect(screen.queryByLabelText('Item three')).toBeNull();
     });
 
     it('does not reopen the mic when a command result is immediately followed by recognition end', async () => {
@@ -182,7 +182,7 @@ describe('RunScreen', () => {
 
       expect(recognition.startCount).toBe(startsBefore);
       await flush();
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
     });
 
     it('rearms listening after a command when spoken playback is unavailable', async () => {
@@ -198,7 +198,7 @@ describe('RunScreen', () => {
       });
       await flush();
 
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
       expect(recognition.startCount).toBeGreaterThan(startsBefore);
       expect(recognition.isListening()).toBe(true);
     });
@@ -212,8 +212,8 @@ describe('RunScreen', () => {
       act(() => recognition.emitResult({ transcript: 'repeat', isFinal: true }));
       await flush();
 
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
-      expect(screen.getByText(/step 1 of 3/i)).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item one')).toBeOnTheScreen();
+      expect(screen.getByLabelText(/step 1 of 3/i)).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one', 'Item one']);
     });
 
@@ -231,11 +231,11 @@ describe('RunScreen', () => {
       act(() => recognition.emitResult({ transcript: 'previous', isFinal: true }));
       await flush();
 
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item one')).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one', 'Item two', 'Item one']);
     });
 
-    it('stays on the same item and updates the transcript for non-command speech', async () => {
+    it('stays on the same item for non-command speech', async () => {
       const { playback, recognition } = setup();
       await flush();
       playback.completePlayback();
@@ -244,8 +244,7 @@ describe('RunScreen', () => {
       act(() => recognition.emitResult({ transcript: 'hello world', isFinal: true }));
       await flush();
 
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
-      expect(screen.getByText('hello world')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item one')).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one']);
     });
 
@@ -293,8 +292,8 @@ describe('RunScreen', () => {
       });
       await flush();
 
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
-      expect(screen.getByText(/step 2 of 3/i)).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText(/step 2 of 3/i)).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one', 'Item two']);
     });
 
@@ -322,19 +321,8 @@ describe('RunScreen', () => {
       await flush();
 
       expect(playback.stopCount).toBeGreaterThan(stopBefore);
-      expect(screen.getByText('Item two')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one', 'Item two']);
-    });
-
-    it('interrupts speech and repeats when Repeat is pressed mid-playback', async () => {
-      const { playback } = setup();
-      await flush();
-
-      fireEvent.press(screen.getByTestId('manual-repeat'));
-      await flush();
-
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
-      expect(playback.spoken).toEqual(['Item one', 'Item one']);
     });
 
     it('moves back when Previous is pressed', async () => {
@@ -347,20 +335,21 @@ describe('RunScreen', () => {
       fireEvent.press(screen.getByTestId('manual-previous'));
       await flush();
 
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item one')).toBeOnTheScreen();
       expect(playback.spoken).toEqual(['Item one', 'Item two', 'Item one']);
     });
 
-    it('stays on item one when Previous is pressed at index 0', async () => {
+    it('dims Previous on the first step, where it does nothing', async () => {
       const { playback } = setup();
       await flush();
       const before = playback.spoken.length;
 
+      expect(screen.getByTestId('manual-previous')).toBeDisabled();
       fireEvent.press(screen.getByTestId('manual-previous'));
       await flush();
 
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
-      expect(playback.spoken.length).toBe(before + 1); // re-spoke item one
+      expect(screen.getByLabelText('Item one')).toBeOnTheScreen();
+      expect(playback.spoken.length).toBe(before);
     });
 
     it('plays the action cue before beginning speech roughly 175ms later', async () => {
@@ -425,18 +414,20 @@ describe('RunScreen', () => {
       jest.useRealTimers();
     });
 
-    it('uses distinct cues for Repeat and Previous', async () => {
+    it('uses distinct cues for Next, Repeat and Previous', async () => {
       const onCue = jest.fn();
-      setup({ onCue });
+      const { playback, recognition } = setup({ onCue });
       await flush();
 
-      fireEvent.press(screen.getByTestId('manual-repeat'));
+      playback.completePlayback();
+      await flush();
+      act(() => recognition.emitResult({ transcript: 'repeat', isFinal: true }));
+      await flush();
+      fireEvent.press(screen.getByTestId('manual-next'));
+      await flush();
       fireEvent.press(screen.getByTestId('manual-previous'));
 
-      expect(onCue.mock.calls.map(([action]) => action)).toEqual([
-        'repeat',
-        'previous',
-      ]);
+      expect(onCue.mock.calls.map(([action]) => action)).toEqual(['repeat', 'next', 'previous']);
     });
 
     it('requests confirmation when Android back is pressed during an active run', async () => {
@@ -469,37 +460,12 @@ describe('RunScreen', () => {
       fireEvent.press(screen.getByTestId('manual-next'));
       await flush();
 
-      expect(screen.getByText(/routine complete/i)).toBeOnTheScreen();
-      expect(screen.getByTestId('completion-restart')).toBeOnTheScreen();
-      expect(screen.getByTestId('completion-return')).toBeOnTheScreen();
+      expect(screen.getByText('All done')).toBeOnTheScreen();
+      expect(screen.queryByText(/run it again/i)).toBeNull();
+      expect(screen.getByTestId('completion-return')).toBeEnabled();
       expect(recognition.isListening()).toBe(false);
       expect(onCompletion).toHaveBeenCalledTimes(1);
       expect(playback.spoken).toEqual(['Item one', 'Item two', 'Item three']);
-    });
-
-    it('keeps completion artwork full-bleed while safe-area padding stays on the content', async () => {
-      setup();
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-
-      const screenStyle = StyleSheet.flatten(
-        screen.getByTestId('completion-screen').props.style,
-      );
-      const contentStyle = StyleSheet.flatten(
-        screen.getByTestId('completion-content').props.style,
-      );
-      expect(screenStyle).toMatchObject({ flex: 1, overflow: 'hidden' });
-      expect(screenStyle.padding).toBeUndefined();
-      expect(contentStyle).toMatchObject({
-        flex: 1,
-        paddingHorizontal: 24,
-        paddingVertical: 28,
-      });
     });
 
     it('returns to the library when Android back is pressed after completion', async () => {
@@ -552,36 +518,6 @@ describe('RunScreen', () => {
       expect(onVoiceRunStop).toHaveBeenCalledTimes(1);
     });
 
-    it('does not let a pending completion callback stop a restarted run', async () => {
-      let resolveCompletion!: () => void;
-      const completionFinished = new Promise<void>((resolve) => {
-        resolveCompletion = resolve;
-      });
-      const onCompletion = jest.fn(() => completionFinished);
-      const onVoiceRunStop = jest.fn();
-      setup({ onCompletion, onVoiceRunStart: jest.fn(), onVoiceRunStop });
-      await flush();
-
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-
-      fireEvent.press(screen.getByTestId('completion-restart'));
-      await flush();
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
-
-      await act(async () => {
-        resolveCompletion();
-        await completionFinished;
-      });
-      await flush();
-
-      expect(onVoiceRunStop).not.toHaveBeenCalled();
-    });
-
     it('waits for pending listening-service startup before stopping it on completion', async () => {
       let resolveNotification!: () => void;
       const notificationStarted = new Promise<void>((resolve) => {
@@ -616,94 +552,7 @@ describe('RunScreen', () => {
       expect(onVoiceRunStop).toHaveBeenCalledTimes(1);
     });
 
-    it('does not let stale startup cleanup stop a restarted run', async () => {
-      let resolveNotification!: () => void;
-      const notificationStarted = new Promise<void>((resolve) => {
-        resolveNotification = resolve;
-      });
-      const onVoiceRunStop = jest.fn();
-      setup({
-        initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true },
-        onVoiceRunStart: jest.fn(() => notificationStarted),
-        onVoiceRunStop,
-      });
-      await flush();
-
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('completion-restart'));
-      await flush();
-
-      await act(async () => {
-        resolveNotification();
-        await notificationStarted;
-      });
-      await flush();
-
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
-      expect(onVoiceRunStop).not.toHaveBeenCalled();
-    });
-
-    it('waits for an in-flight completion stop before starting a restarted run', async () => {
-      let resolveStop!: () => void;
-      const stopFinished = new Promise<void>((resolve) => {
-        resolveStop = resolve;
-      });
-      const onVoiceRunStart = jest.fn();
-      const onVoiceRunStop = jest.fn(() => stopFinished);
-      setup({ onVoiceRunStart, onVoiceRunStop });
-      await flush();
-
-      expect(onVoiceRunStart).toHaveBeenCalledTimes(1);
-
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-
-      expect(onVoiceRunStop).toHaveBeenCalledTimes(1);
-
-      fireEvent.press(screen.getByTestId('completion-restart'));
-      await flush();
-
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
-      expect(onVoiceRunStart).toHaveBeenCalledTimes(1);
-
-      await act(async () => {
-        resolveStop();
-        await stopFinished;
-      });
-      await flush();
-
-      await waitFor(() => expect(onVoiceRunStart).toHaveBeenCalledTimes(2));
-    });
-
-    it('Restart resets to the first item without reloading', async () => {
-      const { playback } = setup();
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      // Now in completed state.
-
-      fireEvent.press(screen.getByTestId('completion-restart'));
-      await flush();
-
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
-      expect(screen.getByText(/step 1 of 3/i)).toBeOnTheScreen();
-      expect(playback.spoken[playback.spoken.length - 1]).toBe('Item one');
-    });
-
-    it('Return to Library calls onExit from the completed view', async () => {
+    it('Back to Routines calls onExit from "All done"', async () => {
       const { onExit } = setup();
       await flush();
       fireEvent.press(screen.getByTestId('manual-next'));
@@ -714,6 +563,7 @@ describe('RunScreen', () => {
       await flush();
 
       fireEvent.press(screen.getByTestId('completion-return'));
+      await flush();
       expect(onExit).toHaveBeenCalledTimes(1);
     });
 
@@ -733,7 +583,7 @@ describe('RunScreen', () => {
       act(() => recognition.emitResult({ transcript: 'next', isFinal: true }));
       await flush();
       expect(playback.spoken.length).toBe(before);
-      expect(screen.getByText(/routine complete/i)).toBeOnTheScreen();
+      expect(screen.getByText('All done')).toBeOnTheScreen();
     });
   });
 
@@ -745,7 +595,8 @@ describe('RunScreen', () => {
       playback.failPlayback();
       await flush();
 
-      expect(screen.getByText(/spoken playback unavailable/i)).toBeOnTheScreen();
+      openVoiceCard();
+      expect(screen.getByTestId('playback-unavailable')).toBeOnTheScreen();
       expect(recognition.isListening()).toBe(true);
     });
 
@@ -762,7 +613,8 @@ describe('RunScreen', () => {
       });
       await flush();
 
-      expect(screen.getByText(/voice control unavailable/i)).toBeOnTheScreen();
+      openVoiceCard();
+      expect(screen.getByTestId('voice-unavailable')).toBeOnTheScreen();
       expect(recognition.startCount).toBe(startsBefore);
     });
 
@@ -776,7 +628,7 @@ describe('RunScreen', () => {
       act(() => recognition.emitError('no-speech'));
       await flush();
 
-      expect(screen.queryByText(/voice control unavailable/i)).toBeNull();
+      expect(screen.queryByTestId('voice-unavailable')).toBeNull();
       expect(recognition.startCount).toBe(startsBefore);
 
       await act(async () => {
@@ -811,7 +663,7 @@ describe('RunScreen', () => {
       act(() => recognition.emitError('no-match'));
       await flush();
 
-      expect(screen.queryByText(/voice control unavailable/i)).toBeNull();
+      expect(screen.queryByTestId('voice-unavailable')).toBeNull();
       expect(recognition.startCount).toBe(startsBefore);
 
       await act(async () => {
@@ -837,21 +689,6 @@ describe('RunScreen', () => {
       expect(playbackDispose).toHaveBeenCalled();
       expect(recognitionDispose).toHaveBeenCalled();
     });
-
-    it('clears the displayed phrase when leaving listening', async () => {
-      const { playback, recognition } = setup();
-      await flush();
-      playback.completePlayback();
-      await flush();
-      act(() => recognition.emitResult({ transcript: 'hello', isFinal: true }));
-      await flush();
-      expect(screen.getByText('hello')).toBeOnTheScreen();
-
-      // Now press Next manually -> transitions to speaking, transcript cleared.
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      expect(screen.queryByText('hello')).toBeNull();
-    });
   });
 
   describe('stray callbacks', () => {
@@ -863,7 +700,7 @@ describe('RunScreen', () => {
       act(() => recognition.emitResult({ transcript: 'next', isFinal: true }));
       await flush();
       expect(playback.spoken).toEqual(['Item one']);
-      expect(screen.getByText('Item one')).toBeOnTheScreen();
+      expect(screen.getByLabelText('Item one')).toBeOnTheScreen();
     });
   });
 
@@ -926,7 +763,8 @@ describe('RunScreen', () => {
       await flush();
       await flush();
 
-      expect(screen.getByText(/voice control unavailable/i)).toBeOnTheScreen();
+      openVoiceCard();
+      expect(screen.getByTestId('voice-unavailable')).toBeOnTheScreen();
       expect(recognition.startCount).toBe(0);
       expect(playback.spoken).toEqual(['Item one']);
     });

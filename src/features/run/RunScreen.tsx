@@ -22,12 +22,16 @@ import { useTheme } from '@/src/theme/useTheme';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import { parseCommand, parseInterimCommand } from './commandParser';
-import { initialRunState, isRunActive, runReducer } from './runReducer';
-import { CompletionView } from './CompletionView';
-import { ActiveRunView } from './RunScreenView';
-import { RUN_TRANSITION_CONFIG } from './runPresentation';
+import { allRepsConfirmed, confirmedRepsToSave, initialRunState, isRunActive, runReducer } from './runReducer';
+import { confirmAction } from '@/src/components/confirm';
+import type { ConfirmedReps } from '@/src/features/routines/repository';
+
+import { AllDone } from './sideways/AllDone';
+import { previousMove } from './sideways/runningOut';
+import { SidewaysRunView } from './sideways/SidewaysRunView';
+import { SIDEWAYS_STOP_SIZE, StopRunControl } from './StopRunControl';
 import type { RoutineRunSnapshot } from './types';
-import { useStepCountdown } from './useStepCountdown';
+import { useStepCountdown, type StepCountdown } from './useStepCountdown';
 
 const LOCALE = 'en-US';
 
@@ -56,6 +60,10 @@ export type RunScreenProps = {
   onExit: () => void | Promise<void>;
   onRequestStop: () => void | Promise<void>;
   onCompletion?: () => void | Promise<void>;
+  /** A finished run saves its confirmed reps as each step's target reps. */
+  onSaveReps?: (confirmed: ConfirmedReps[]) => void | Promise<void>;
+  /** Asks before leaving "All done" without saving (injected by tests). */
+  confirmLeave?: () => Promise<boolean>;
   onCue?: (
     action: Exclude<CueAction, 'complete'>,
   ) => boolean | void | Promise<boolean | void>;
@@ -77,6 +85,8 @@ export function RunScreen({
   onExit,
   onRequestStop,
   onCompletion,
+  onSaveReps,
+  confirmLeave = askToLeaveWithoutSaving,
   onCue,
   onVoiceRunStart,
   onVoiceRunStop,
@@ -100,7 +110,7 @@ export function RunScreen({
   const stopHoldCompletedRef = useRef(false);
   const runCompletedRef = useRef(false);
   const stopHoldProgress = useSharedValue(0);
-  const animatedCurrentIndex = useSharedValue(0);
+  const scheme = theme.mode;
   runCompletedRef.current = state.status === 'completed';
 
   const stopVoiceRun = useCallback(() => {
@@ -144,13 +154,6 @@ export function RunScreen({
     };
   }, [screenReaderEnabled]);
 
-  useEffect(() => {
-    animatedCurrentIndex.value = withTiming(
-      state.currentStepIndex,
-      RUN_TRANSITION_CONFIG,
-    );
-  }, [animatedCurrentIndex, state.currentStepIndex]);
-
   // Suppress onVoiceRunStop in this cleanup on the completed transition. The
   // completion effect stops the service after the chime has been started.
   const statusRef = useRef(state.status);
@@ -162,9 +165,21 @@ export function RunScreen({
   const arrivalRef = useRef(state.arrival);
   arrivalRef.current = state.arrival;
   const leftArrivalRef = useRef<number | null>(null);
+  // The countdown as last drawn, for Previous's rule (restart more than 2 s in).
+  const countdownRef = useRef<StepCountdown | null>(null);
 
   const runAction = useCallback(
     (action: 'next' | 'previous' | 'repeat', arrival: number = arrivalRef.current) => {
+      // Previous more than 2 s into a timed step starts its timer over; on
+      // the first step in its first 2 s it does nothing.
+      const move = action === 'previous'
+        ? previousMove({
+            index: state.currentStepIndex,
+            timerSeconds: state.snapshot?.steps[state.currentStepIndex]?.timerSeconds ?? null,
+            remainingMs: countdownRef.current?.remainingMs ?? null,
+          })
+        : null;
+      if (move === 'none') return;
       if (action !== 'repeat') {
         if (!isRunActive(statusRef.current) || arrival !== arrivalRef.current || leftArrivalRef.current === arrival) return;
         leftArrivalRef.current = arrival;
@@ -182,6 +197,7 @@ export function RunScreen({
           )
         : null;
       if (action === 'next') dispatch({ type: 'NEXT', arrival });
+      else if (move === 'restart') dispatch({ type: 'RESTART_TIMER', arrival });
       else if (action === 'previous') dispatch({ type: 'PREVIOUS', arrival });
       else dispatch({ type: 'REPEAT' });
     },
@@ -374,14 +390,20 @@ export function RunScreen({
     arrival: state.arrival,
     active: isRunActive(state.status),
     keepsRunningInBackground: voiceRunActive,
+    paused: state.paused,
     onExpire: (arrival) => runActionRef.current('next', arrival),
   });
+  countdownRef.current = countdown;
 
   useEffect(() => {
     const seconds = currentStep?.timerSeconds;
-    if (!seconds || !talkBackEnabled) return;
-    AccessibilityInfo.announceForAccessibility(`Timed step, ${formatTimerWords(seconds)}`);
-    // Announced once per arrival at a timed step.
+    const reps = currentStep?.targetReps;
+    if ((!seconds && reps == null) || !talkBackEnabled) return;
+    const parts: string[] = [];
+    if (seconds) parts.push(`Timed step, ${formatTimerWords(seconds)}`);
+    if (reps != null) parts.push(`${reps} ${reps === 1 ? 'rep' : 'reps'}`);
+    AccessibilityInfo.announceForAccessibility(`${parts.join('. ')}.`);
+    // Announced once per arrival at a step with a timer or reps.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.arrival]);
 
@@ -455,50 +477,98 @@ export function RunScreen({
     };
   }, [playback, recognition]);
 
+  // Only "Back to Routines" finishes a run; leaving "All done" any other way
+  // saves nothing, so Back asks first when there are reps to lose.
+  const hasReps = Object.keys(state.reps).length > 0;
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (state.status === 'completed') {
+      if (state.status !== 'completed') {
+        void onRequestStop();
+      } else if (!hasReps) {
         void onExit();
       } else {
-        void onRequestStop();
+        void confirmLeave().then((leave) => {
+          if (leave) void onExit();
+        });
       }
       return true;
     });
     return () => sub.remove();
-  }, [state.status, onExit, onRequestStop]);
+  }, [confirmLeave, hasReps, state.status, onExit, onRequestStop]);
 
-  const totalSteps = state.snapshot?.steps.length ?? 0;
-  const androidApi = Platform.OS === 'android' ? Number(Platform.Version) : 0;
+  const finishRun = useCallback(async () => {
+    if (!allRepsConfirmed(state)) return;
+    await onSaveReps?.(confirmedRepsToSave(state));
+    await onExit();
+  }, [onExit, onSaveReps, state]);
+
+  if (!state.snapshot) return null;
 
   if (state.status === 'completed') {
     return (
-      <CompletionView
-        totalSteps={totalSteps}
-        routineTitle={state.snapshot?.routineTitle}
-        onRestart={() => {
-          cueStartedRef.current = null;
-          dispatch({ type: 'RESTART' });
-        }}
-        onExit={onExit}
+      <AllDone
+        title={state.snapshot.routineTitle}
+        steps={state.snapshot.steps}
+        reps={state.reps}
+        confirmed={state.confirmed}
+        scheme={theme.mode}
+        onSetReps={(index, reps) => dispatch({ type: 'SET_REPS', index, reps })}
+        onConfirm={(index) => dispatch({ type: 'CONFIRM_REPS', index })}
+        onReopen={(index) => dispatch({ type: 'REOPEN_REPS', index })}
+        onFinish={finishRun}
       />
     );
   }
-
   return (
-    <ActiveRunView
-      state={state}
-      theme={theme}
-      androidApi={androidApi}
-      talkBackEnabled={talkBackEnabled}
-      holdingStop={holdingStop}
-      animatedCurrentIndex={animatedCurrentIndex}
-      stopHoldProgress={stopHoldProgress}
-      onBeginStopHold={beginStopHold}
-      onReleaseStopHold={releaseStopHold}
-      onRequestStop={onRequestStop}
-      onAction={runAction}
+    <SidewaysRunView
+      title={state.snapshot.routineTitle}
+      steps={state.snapshot.steps}
+      index={state.currentStepIndex}
+      arrival={state.arrival}
+      status={state.status}
+      voiceAvailable={state.voiceControlAvailable}
+      playbackAvailable={state.spokenPlaybackAvailable}
+      paused={state.paused}
       countdown={countdown}
+      reps={state.reps}
+      confirmed={state.confirmed}
+      carryIndex={state.carryIndex}
+      previous={previousMove({
+        index: state.currentStepIndex,
+        timerSeconds: currentStep?.timerSeconds ?? null,
+        remainingMs: countdown?.remainingMs ?? null,
+      })}
+      scheme={scheme}
+      holdingStop={holdingStop}
+      stopControl={
+        <StopRunControl
+          theme={theme}
+          talkBackEnabled={talkBackEnabled}
+          holdingStop={holdingStop}
+          stopHoldProgress={stopHoldProgress}
+          onBeginStopHold={beginStopHold}
+          onReleaseStopHold={releaseStopHold}
+          onRequestStop={onRequestStop}
+          restSize={SIDEWAYS_STOP_SIZE}
+        />
+      }
+      onNext={() => runAction('next')}
+      onPause={() => dispatch({ type: state.paused ? 'RESUME' : 'PAUSE' })}
+      onPrevious={() => runAction('previous')}
+      onSetReps={(index, reps) => dispatch({ type: 'SET_REPS', index, reps })}
+      onConfirm={(index) => dispatch({ type: 'CONFIRM_REPS', index })}
+      onReopen={(index) => dispatch({ type: 'REOPEN_REPS', index })}
     />
   );
+}
+
+function askToLeaveWithoutSaving() {
+  return confirmAction({
+    title: 'Leave without saving your reps?',
+    message: 'Your reps from this run won’t become your next targets.',
+    confirmLabel: 'Leave',
+    cancelLabel: 'Keep going',
+    destructive: true,
+  });
 }

@@ -158,7 +158,7 @@ describe('RunScreen stop control', () => {
       jest.advanceTimersByTime(0);
       await Promise.resolve();
     });
-    expect(screen.getByTestId('completion-restart')).toBeOnTheScreen();
+    expect(screen.getByTestId('completion-return')).toBeOnTheScreen();
 
     await act(async () => {
       stopCompletion?.(true);
@@ -167,7 +167,7 @@ describe('RunScreen stop control', () => {
     });
 
     expect(onExit).not.toHaveBeenCalled();
-    expect(screen.getByTestId('completion-restart')).toBeOnTheScreen();
+    expect(screen.getByTestId('completion-return')).toBeOnTheScreen();
   });
 
   it('opens confirmation when TalkBack activates the X', async () => {

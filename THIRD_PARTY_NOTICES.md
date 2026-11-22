@@ -33,3 +33,14 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Roboto Flex
+
+`assets/fonts/RobotoFlex*.ttf` are subsets and instances of Roboto Flex,
+made by `scripts/build-roboto-flex.py` from the variable font in Google
+Fonts (`ofl/robotoflex`, version 3.200).
+
+Copyright 2017 The Roboto Flex Project Authors (https://github.com/TypeNetwork/Roboto-Flex)
+
+This Font Software is licensed under the SIL Open Font License, Version 1.1;
+its full text is in `assets/fonts/OFL.txt`.

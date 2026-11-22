@@ -1,4 +1,6 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Text, View } from 'react-native';
 
@@ -8,7 +10,7 @@ import { RunScreen } from '@/src/features/run/RunScreen';
 import { createSnapshot } from '@/src/features/run/snapshot';
 import { requestRunStopConfirmation } from '@/src/features/run/stopConfirmation';
 import type { RoutineRunSnapshot } from '@/src/features/run/types';
-import { getRoutine } from '@/src/features/routines/repository';
+import { getRoutine, saveConfirmedReps, type ConfirmedReps } from '@/src/features/routines/repository';
 import { useDevicePreferences } from '@/src/features/settings/DevicePreferencesProvider';
 import { CueSoundPlayer } from '@/src/services/audio/CueSoundPlayer';
 import type { CueAction } from '@/src/services/audio/cues';
@@ -132,6 +134,15 @@ export default function RunRoute() {
 
   useEffect(() => setListeningNotificationStopHandler(exitRun), [exitRun]);
 
+  // A run is sideways, either way round; the rest of the app is upright.
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => undefined);
+    return () => {
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
+    };
+  }, []);
+
   const routineTitle = loadState.kind === 'ready' ? loadState.snapshot.routineTitle : '';
   const startVoiceRun = useCallback(
     () => startListeningNotification(routineTitle),
@@ -142,6 +153,14 @@ export default function RunRoute() {
       await cueSound.play('complete');
     },
     [cueSound],
+  );
+  // A finished run's confirmed reps become each step's target reps.
+  const routineId = loadState.kind === 'ready' ? loadState.snapshot.routineId : null;
+  const saveReps = useCallback(
+    async (confirmed: ConfirmedReps[]) => {
+      if (routineId && confirmed.length) await saveConfirmedReps(db, routineId, confirmed);
+    },
+    [db, routineId],
   );
   const playActionCue = useCallback(
     (action: Exclude<CueAction, 'complete'>) => cueSound.play(action),
@@ -173,6 +192,8 @@ export default function RunRoute() {
   }
 
   return (
+    <>
+    <StatusBar hidden />
     <RunScreen
       snapshot={loadState.snapshot}
       playback={adapters.playback}
@@ -181,9 +202,11 @@ export default function RunRoute() {
       onExit={exitRun}
       onRequestStop={confirmAndExitRun}
       onCompletion={playCompletionSound}
+      onSaveReps={saveReps}
       onCue={playActionCue}
       onVoiceRunStart={startVoiceRun}
       onVoiceRunStop={stopListeningNotification}
     />
+    </>
   );
 }

@@ -21,6 +21,8 @@ import type { Palette } from '@/src/theme/palette';
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const STOP_CONTROL_REST_SIZE = 44;
+/** The sideways run screen's ✕ (Run Round 14) is a little larger. */
+export const SIDEWAYS_STOP_SIZE = 46;
 const STOP_CONTROL_MIN_HELD_SIZE = 66;
 const STOP_CONTROL_MAX_HELD_SIZE = 108;
 const STOP_CONTROL_CONTACT_PADDING = 24;
@@ -69,7 +71,9 @@ export function StopRunControl({
   onBeginStopHold,
   onReleaseStopHold,
   onRequestStop,
+  restSize = STOP_CONTROL_REST_SIZE,
 }: {
+  restSize?: number;
   theme: Palette;
   talkBackEnabled: boolean;
   holdingStop: boolean;
@@ -78,10 +82,10 @@ export function StopRunControl({
   onReleaseStopHold: () => void;
   onRequestStop: () => void | Promise<void>;
 }) {
-  const stopControlSize = useSharedValue(STOP_CONTROL_REST_SIZE);
+  const stopControlSize = useSharedValue(restSize);
   const stopGestureActive = useSharedValue(false);
-  const pointerX = useSharedValue(STOP_CONTROL_REST_SIZE / 2);
-  const pointerY = useSharedValue(STOP_CONTROL_REST_SIZE / 2);
+  const pointerX = useSharedValue(restSize / 2);
+  const pointerY = useSharedValue(restSize / 2);
   const stopControlPositionStyle = useAnimatedStyle(() =>
     getStopControlPosition(
       stopControlSize.value,
@@ -135,9 +139,9 @@ export function StopRunControl({
       'worklet';
       stopGestureActive.value = false;
       const timing = { duration: STOP_CONTROL_RETURN_MS };
-      stopControlSize.value = withTiming(STOP_CONTROL_REST_SIZE, timing);
-      pointerX.value = withTiming(STOP_CONTROL_REST_SIZE / 2, timing);
-      pointerY.value = withTiming(STOP_CONTROL_REST_SIZE / 2, timing);
+      stopControlSize.value = withTiming(restSize, timing);
+      pointerX.value = withTiming(restSize / 2, timing);
+      pointerY.value = withTiming(restSize / 2, timing);
       scheduleOnRN(onReleaseStopHold);
     });
 
@@ -157,8 +161,8 @@ export function StopRunControl({
           if (talkBackEnabled) void onRequestStop();
         }}
         style={{
-          width: STOP_CONTROL_REST_SIZE,
-          height: STOP_CONTROL_REST_SIZE,
+          width: restSize,
+          height: restSize,
           overflow: 'visible',
         }}
       >
@@ -178,9 +182,9 @@ export function StopRunControl({
             testID="stop-hold-control"
             style={[
               {
-                width: STOP_CONTROL_REST_SIZE,
-                height: STOP_CONTROL_REST_SIZE,
-                borderRadius: STOP_CONTROL_REST_SIZE / 2,
+                width: restSize,
+                height: restSize,
+                borderRadius: restSize / 2,
                 borderWidth: 1,
                 borderColor: theme.runBorder,
                 backgroundColor: theme.runSurface,
@@ -190,11 +194,14 @@ export function StopRunControl({
               stopControlSizeStyle,
             ]}
           >
-            <HoldProgressRing
-              progress={stopHoldProgress}
-              color={theme.accent}
-              trackColor={theme.runBorder}
-            />
+            {/* The progress ring shows only while held; at rest the ✕ has a thin border. */}
+            {holdingStop ? (
+              <HoldProgressRing
+                progress={stopHoldProgress}
+                color={theme.accent}
+                trackColor={theme.runBorder}
+              />
+            ) : null}
             <Icon
               name="close"
               color={theme.runText}

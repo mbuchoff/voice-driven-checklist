@@ -224,22 +224,6 @@ describe('runReducer PLAYBACK_FINISHED', () => {
   });
 });
 
-describe('runReducer RESTART', () => {
-  it('resets to the first item and re-enters speaking when invoked from completed', () => {
-    const completed = { ...start(), status: 'completed' as const, currentStepIndex: 2 };
-    const next = runReducer(completed, { type: 'RESTART' });
-    expect(next.status).toBe('speaking');
-    expect(next.currentStepIndex).toBe(0);
-    expect(next.latestRecognizedPhrase).toBe('');
-    expect(next.snapshot).toBe(snapshot);
-  });
-
-  it('is a no-op when the run is not completed', () => {
-    const speaking = { ...start(), status: 'speaking' as const };
-    expect(runReducer(speaking, { type: 'RESTART' })).toBe(speaking);
-  });
-});
-
 describe('runReducer playbackTick', () => {
   it('bumps the tick on NEXT advance', () => {
     const state = start();
@@ -255,15 +239,11 @@ describe('runReducer playbackTick', () => {
     expect(state.playbackTick).toBe(tickBefore);
   });
 
-  it('bumps the tick on REPEAT, PREVIOUS, and RESTART', () => {
+  it('bumps the tick on REPEAT and PREVIOUS', () => {
     const state = start();
     expect(runReducer(state, { type: 'REPEAT' }).playbackTick).toBe(state.playbackTick + 1);
     expect(previous({ ...state, currentStepIndex: 1 }).playbackTick).toBe(
       state.playbackTick + 1,
-    );
-    const completed = { ...state, status: 'completed' as const, currentStepIndex: 2 };
-    expect(runReducer(completed, { type: 'RESTART' }).playbackTick).toBe(
-      completed.playbackTick + 1,
     );
   });
 
@@ -307,12 +287,6 @@ describe('runReducer DISCARD_RUN', () => {
       expect(state.arrival).toBe(first + 1);
       state = previous(state);
       expect(state.arrival).toBe(first + 2);
-
-      state = next(next(next(state)));
-      expect(state.status).toBe('completed');
-      const finished = state.arrival;
-      state = runReducer(state, { type: 'RESTART' });
-      expect(state.arrival).toBe(finished + 1);
     });
 
     it('moves on once from an arrival, ignoring a second next or previous meant for it', () => {

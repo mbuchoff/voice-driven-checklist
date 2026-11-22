@@ -163,22 +163,6 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       return state.paused ? { ...state, paused: false } : state;
     }
 
-    case 'RESTART': {
-      if (state.status !== 'completed') return state;
-      return {
-        ...state,
-        currentStepIndex: 0,
-        latestRecognizedPhrase: '',
-        playbackTick: state.playbackTick + 1,
-        arrival: state.arrival + 1,
-        status: statusForActiveStep(state),
-        reps: startingReps(state.snapshot!),
-        confirmed: {},
-        carryIndex: null,
-        paused: false,
-      };
-    }
-
     case 'RECOGNIZED_PHRASE': {
       if (state.status !== 'listening') return state;
       return { ...state, latestRecognizedPhrase: action.phrase };
