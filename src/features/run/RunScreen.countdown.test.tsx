@@ -182,6 +182,19 @@ describe('RunScreen countdowns', () => {
       expect(timeLeft()).toBe('5 seconds left');
     });
 
+    it('shows Previous doing nothing as soon as it restarts the first step\'s timer, before the countdown first checks the time', async () => {
+      setupRunScreen({ snapshot: timed });
+      await advance(0);
+      await advance(3000);
+
+      fireEvent.press(screen.getByTestId('manual-previous'));
+      await advance(0);
+
+      expect(timeLeft()).toBe('5 seconds left');
+      expect(screen.getByTestId('manual-previous')).toHaveProp('accessibilityLabel', 'Previous');
+      expect(screen.getByTestId('manual-previous')).toHaveProp('accessibilityState', { disabled: true });
+    });
+
     it('goes back a step in the first 2 s', async () => {
       setupRunScreen({ snapshot: timed });
       await advance(0);

@@ -74,6 +74,10 @@ export function useStepCountdown({
   const heldRef = useRef<number | null>(null);
   // The step's time while the run is on it.
   const seconds = active && timerSeconds ? timerSeconds : null;
+  // The arrival the deadline belongs to; the one rendered, and its time (for remainingNow).
+  const countingRef = useRef<number | null>(null);
+  const shownRef = useRef({ arrival, seconds });
+  shownRef.current = { arrival, seconds };
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -85,6 +89,7 @@ export function useStepCountdown({
 
   useEffect(() => {
     if (!seconds) return;
+    countingRef.current = arrival;
     deadlineRef.current = elapsedRealtimeMs() + seconds * 1000;
     // A run that's paused when it arrives (a restarted timer) holds its full time.
     heldRef.current = pausedRef.current ? seconds * 1000 : null;
@@ -134,10 +139,12 @@ export function useStepCountdown({
     return releaseCountdownWakeLock;
   }, [arrival, holdsWakeLock, seconds]);
 
-  const remainingNow = useCallback(
-    () => Math.max(0, heldRef.current ?? deadlineRef.current - elapsedRealtimeMs()),
-    [],
-  );
+  const remainingNow = useCallback(() => {
+    // A new arrival has its full time until its countdown starts (just after its first render).
+    const shown = shownRef.current;
+    if (countingRef.current !== shown.arrival) return (shown.seconds ?? 0) * 1000;
+    return Math.max(0, heldRef.current ?? deadlineRef.current - elapsedRealtimeMs());
+  }, []);
 
   if (!seconds) return null;
   const ms = left?.arrival === arrival ? left.ms : seconds * 1000;
