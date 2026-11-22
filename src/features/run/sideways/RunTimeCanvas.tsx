@@ -107,7 +107,7 @@ function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider
   track.setStyle(PaintStyle.Stroke);
   track.setStrokeWidth(ARC_STROKE);
   track.setStrokeCap(StrokeCap.Round);
-  track.setColor(Skia.Color(look.arcColor));
+  track.setColor(Skia.Color(look.trackColor));
   track.setAlphaf(TRACK_OPACITY);
   canvas.drawPath(arc, track);
   const fraction = Number.isFinite(layer.fraction) ? Math.max(0.0001, Math.min(1, layer.fraction)) : 1;

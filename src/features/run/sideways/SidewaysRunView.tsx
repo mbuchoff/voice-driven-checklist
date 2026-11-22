@@ -227,6 +227,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       weight: shaped ? out.weight : TIME_WEIGHT,
       swell: 1 + (swelling - 1) * swellOn.value,
       pop: pop.value,
+      trackColor: ring,
       arcColor: inWindow ? mixColor(ALARM_RED, ring, out.stepped) : ring,
       arcOpacity: inWindow ? arcFlickerOpacity(clock.beat.value) : 1,
       glow: inWindow ? 6 : pingPong(clock.glow.value, 0, 12, EASE_IN_OUT),

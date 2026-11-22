@@ -343,6 +343,7 @@ export function Backdrop({
   colors,
   clock,
   alarm,
+  lines: ruled = true,
 }: {
   width: number;
   height: number;
@@ -350,10 +351,12 @@ export function Backdrop({
   clock: RunClock;
   /** The running-out colour step (0..1); 0 when calm. */
   alarm: SharedValue<number>;
+  /** The faint ruled lines ("All done" has none). */
+  lines?: boolean;
 }) {
   const alarmStyle = useAnimatedStyle(() => ({ opacity: alarm.value > 0 ? alarmOpacity(clock.beat.value, alarm.value) : 0 }));
   const lines: number[] = [];
-  for (let y = 0; y < height; y += 18) lines.push(y);
+  if (ruled) for (let y = 0; y < height; y += 18) lines.push(y);
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, width, height }}>
       <Svg width={width} height={height}>

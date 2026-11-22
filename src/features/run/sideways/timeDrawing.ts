@@ -19,7 +19,8 @@ export type TimeLook = {
   /** The slow swell and the per-second pop, multiplied. */
   swell: number;
   pop: number;
-  /** The arc: colour, flicker opacity and glow (drop-shadow radius, px). */
+  /** The arc: its track's colour (it stays green), its fill's colour, flicker opacity and glow (drop-shadow radius, px). */
+  trackColor: string;
   arcColor: string;
   arcOpacity: number;
   glow: number;

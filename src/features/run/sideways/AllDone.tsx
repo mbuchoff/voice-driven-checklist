@@ -63,7 +63,7 @@ export function AllDone({
 
   return (
     <Animated.View testID="completion-screen" style={[{ flex: 1, backgroundColor: colors.background2 }, fade]}>
-      <Backdrop width={window.width} height={window.height} colors={colors} clock={clock} alarm={alarm} />
+      <Backdrop width={window.width} height={window.height} colors={colors} clock={clock} alarm={alarm} lines={false} />
       <View testID="completion-content" style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 }}>
         <Animated.Text
           accessibilityRole="header"
