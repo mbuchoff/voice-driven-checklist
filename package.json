@@ -9,7 +9,7 @@
     "web": "expo start --web",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "postinstall": "node scripts/copy-canvaskit.mjs",
+    "postinstall": "patch-package && node scripts/copy-canvaskit.mjs",
     "test": "jest",
     "test:watch": "jest --watch",
     "e2e:android:build": "node e2e/scripts/build-android.mjs",
@@ -62,6 +62,7 @@
     "eslint-config-expo": "~55.0.0",
     "jest": "^29.7.0",
     "jest-expo": "^55.0.16",
+    "patch-package": "^8.0.1",
     "react-test-renderer": "^19.2.0",
     "typescript": "~5.9.2"
   },

@@ -1,0 +1,39 @@
+diff --git a/node_modules/@shopify/react-native-skia/cpp/api/JsiSkTextStyle.h b/node_modules/@shopify/react-native-skia/cpp/api/JsiSkTextStyle.h
+index 031c49f..5591445 100644
+--- a/node_modules/@shopify/react-native-skia/cpp/api/JsiSkTextStyle.h
++++ b/node_modules/@shopify/react-native-skia/cpp/api/JsiSkTextStyle.h
+@@ -139,6 +139,34 @@ public:
+       auto propValue = object.getProperty(runtime, "halfLeading");
+       retVal.setHalfLeading(propValue.getBool());
+     }
++    if (object.hasProperty(runtime, "fontVariations")) {
++      // Variable-font axes (e.g. wdth, wght), as CanvasKit takes them on
++      // the web: each { axis: "wdth", value: 151 } becomes a variation
++      // coordinate on the paragraph's typefaces.
++      auto propValue = object.getProperty(runtime, "fontVariations")
++                           .asObject(runtime)
++                           .asArray(runtime);
++      auto size = propValue.size(runtime);
++      std::vector<SkFontArguments::VariationPosition::Coordinate> coordinates;
++      coordinates.reserve(size);
++      for (size_t i = 0; i < size; ++i) {
++        auto element = propValue.getValueAtIndex(runtime, i).asObject(runtime);
++        auto axis = element.getProperty(runtime, "axis")
++                        .asString(runtime)
++                        .utf8(runtime);
++        auto value = element.getProperty(runtime, "value").asNumber();
++        if (axis.size() != 4) {
++          continue;
++        }
++        coordinates.push_back(
++            {SkSetFourByteTag(axis[0], axis[1], axis[2], axis[3]),
++             static_cast<float>(value)});
++      }
++      SkFontArguments arguments;
++      arguments.setVariationDesignPosition(
++          {coordinates.data(), static_cast<int>(coordinates.size())});
++      retVal.setFontArguments(arguments);
++    }
+     if (object.hasProperty(runtime, "letterSpacing")) {
+       auto propValue = object.getProperty(runtime, "letterSpacing");
+       retVal.setLetterSpacing(propValue.asNumber());
