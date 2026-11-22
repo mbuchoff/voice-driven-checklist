@@ -330,7 +330,7 @@ describe('reps during a run', () => {
     expect(state.reps[1]?.confirmed).toBe(false);
   });
 
-  it('carries unconfirmed reps to the next step\'s corner, and drops them from the corner when confirmed', () => {
+  it('puts unconfirmed reps in the next step\'s corner, and takes them from the corner when confirmed', () => {
     let state = go(begin(), 2);
     expect(state.currentStepIndex).toBe(2);
     expect(state.waitingIndex).toBe(1);
@@ -340,7 +340,7 @@ describe('reps during a run', () => {
     expect(state.reps[1]?.confirmed).toBe(true);
   });
 
-  it('carries nothing from a step whose reps were confirmed, or from a step without reps', () => {
+  it('puts nothing in the corner from a step whose reps were confirmed, or from a step without reps', () => {
     let state = go(begin(), 1);
     expect(state.waitingIndex).toBeNull();
     state = runReducer(state, { type: 'CONFIRM_REPS', index: 1 });

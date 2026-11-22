@@ -16,7 +16,7 @@ import { GLIDE } from './bezier';
 import { clamp01, lerp } from './motionMath';
 import { LABEL_SIZE } from './RepsDial';
 import { CHECK_CIRCLE, CHECK_TICK, COUNT_SIZE, DIAL_LINE_HEIGHT, DIAL_LINE_WIDTH, DIAL_WIDTH, PICKED_SIZE } from './repsLine';
-import { landing, repsCarried, type LabelPlace, type MoveState, type RepsPose } from './stepMoves';
+import { landing, repsToCorner, type LabelPlace, type MoveState, type RepsPose } from './stepMoves';
 
 /** Confirming or reopening a count: its flights (560 ms). */
 const FLY_MS = 560;
@@ -47,7 +47,7 @@ function timingAfterMount(value: SharedValue<number>, from: number, to: number, 
   });
 }
 
-/** The confirmed count's parts, as measured where the count sits. */
+/** The confirmed reps' parts (pill, number, tick), as measured where they sit. */
 export type CountParts = { pill: LayoutRectangle; number?: LayoutRectangle; check?: LayoutRectangle };
 
 /**
@@ -148,10 +148,10 @@ export function useConfirmFlight({ stepIndex, confirmed, em, half }: { stepIndex
 
 /**
  * Going on with a step's reps not confirmed: its dial goes as the corner
- * card (StepCarry), the "reps" under the dial flies into the card's label,
+ * card (CornerCard), the "reps" under the dial flies into the card's label,
  * and the rest of the label (and the haze) fades where it is.
  */
-export function useCarryFlight({
+export function useCornerFlight({
   state,
   stepIndex,
   place,
@@ -168,7 +168,7 @@ export function useCarryFlight({
   half: number;
   em: number;
 }) {
-  const carried = useDerivedValue(() => repsCarried(state.move.value, state.t.value, stepIndex));
+  const toCorner = useDerivedValue(() => repsToCorner(state.move.value, state.t.value, stepIndex));
   // Where the label's "reps" sits in the reps' block (measured).
   const blockRef = useRef<View>(null);
   const repsRef = useRef<View>(null);
@@ -179,13 +179,13 @@ export function useCarryFlight({
     repsRef.current?.measureLayout(block, (x, y, width, height) => setRepsRest({ cx: x + width / 2, cy: y + height / 2 }));
   };
 
-  const dialCarried = useAnimatedStyle(() => ({ opacity: carried.value == null ? 1 : 0 }));
-  const restCarried = useAnimatedStyle(() => {
-    if (carried.value == null) return { opacity: 1 };
+  const dialToCorner = useAnimatedStyle(() => ({ opacity: toCorner.value == null ? 1 : 0 }));
+  const restToCorner = useAnimatedStyle(() => {
+    if (toCorner.value == null) return { opacity: 1 };
     return { opacity: Math.max(0, 1 - state.t.value / 0.35) };
   });
   const repsFlight = useAnimatedStyle(() => {
-    const e = carried.value;
+    const e = toCorner.value;
     if (e == null) return { opacity: 1, transform: STILL };
     const t = state.t.value;
     const pose = place.value;
@@ -198,5 +198,5 @@ export function useCarryFlight({
     return { opacity: landing(t), transform: [{ translateX: dx * e }, { translateY: dy * e }, { scale: lerp(1, size, e) }] };
   });
 
-  return { blockRef, repsRef, measureReps, styles: { dialCarried, restCarried, repsFlight } };
+  return { blockRef, repsRef, measureReps, styles: { dialToCorner, restToCorner, repsFlight } };
 }

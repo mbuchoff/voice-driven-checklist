@@ -203,7 +203,7 @@ export function RunScreen({
       if (next.arrival !== was.arrival && !completes) {
         moveRef.current?.({
           to: next.currentStepIndex,
-          carries: next.waitingIndex != null && next.waitingIndex === was.currentStepIndex,
+          waits: next.waitingIndex != null && next.waitingIndex === was.currentStepIndex,
         });
       }
       dispatch(runStep);

@@ -44,7 +44,7 @@ Reps you accepted with ✓.
 _Avoid_: Confirmed count
 
 **Unconfirmed reps for former steps**:
-Reps for a step you moved past without confirming them. They wait in the lower-left corner of the steps that follow until you confirm them, at the latest on the screen that ends the run.
+Reps for a step you moved past without confirming them. They wait in the lower-left corner of the next step until you confirm them there; moving on again leaves them unconfirmed until the screen that ends the run, where you confirm them at the latest.
 _Avoid_: Carried count, carried reps
 
 **Finished run**:

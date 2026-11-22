@@ -6,12 +6,12 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import { repsWord } from '@/src/features/routines/reps';
 
 import { DialLine, LABEL_SIZE_STRONG, RepsLabel } from './RepsDial';
-import { useCarryFlight, useConfirmFlight, type CountParts } from './repsFlights';
+import { useCornerFlight, useConfirmFlight, type CountParts } from './repsFlights';
 import { CARD_DIAL_GAP, CHECK_CIRCLE, CHECK_TICK, COUNT_SIZE } from './repsLine';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
-import { carryPose, REPS_BASE, repsPose, type CardLabel, type LabelPlace, type MoveState } from './stepMoves';
+import { cornerPose, REPS_BASE, repsPose, type CardLabel, type LabelPlace, type MoveState } from './stepMoves';
 
 /** Where hidden reps and corner cards wait: far off screen, out of reach of touches. */
 const OFF_SCREEN = [{ translateX: 0 }, { translateY: -10000 }, { scale: 1 }];
@@ -34,7 +34,7 @@ function Haze({ colors }: { colors: RunColors }) {
   );
 }
 
-/** "15 of 15 reps ✓": a confirmed count. Tap it to change it. */
+/** "15 of 15 reps ✓": confirmed reps. Tap them to change them. */
 function ConfirmedPill({
   value,
   target,
@@ -171,7 +171,7 @@ export const StepReps = memo(function StepReps({
   const fly = confirmFlight.styles;
   // Where the reps are: worked out once a frame for all their styles.
   const place = useDerivedValue(() => repsPose(state.scenes.value, state.move.value, state.t.value, stepIndex));
-  const carry = useCarryFlight({ state, stepIndex, place, cardReps, half, em });
+  const cornerFlight = useCornerFlight({ state, stepIndex, place, cardReps, half, em });
   const placeStyle = useAnimatedStyle(() => {
     const pose = place.value;
     // Hidden reps go far off screen, so they never take a touch. (The same
@@ -197,7 +197,7 @@ export const StepReps = memo(function StepReps({
 
   return (
     <Animated.View
-      ref={carry.blockRef}
+      ref={cornerFlight.blockRef}
       style={[{ position: 'absolute', left: 0, top: 0, width: unitWidth, alignItems: 'center', transformOrigin: 'top' }, placeStyle]}
       pointerEvents={active ? 'box-none' : 'none'}
       importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
@@ -207,11 +207,11 @@ export const StepReps = memo(function StepReps({
         testID={`run-reps-body-${stepIndex}`}
         style={{ alignItems: 'center' }}
         // Every step's reps are placed by the height of a dial and its label
-        // (one value for all steps); a confirmed count is shorter but sits
+        // (one value for all steps); confirmed reps are shorter but sit
         // where its dial was, so it doesn't report.
         onLayout={confirmed ? undefined : (event) => onEmHeight(event.nativeEvent.layout.height / em)}
       >
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, carry.styles.restCarried]}>
+        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, cornerFlight.styles.restToCorner]}>
           <Haze colors={colors} />
         </Animated.View>
         {confirmed ? (
@@ -228,13 +228,13 @@ export const StepReps = memo(function StepReps({
           />
         ) : (
           <Animated.View style={[{ alignItems: 'center', gap: 6 }, fly.dialIn]}>
-            <Animated.View style={carry.styles.dialCarried}>{dialLine(flight === 'reopen', true)}</Animated.View>
+            <Animated.View style={cornerFlight.styles.dialToCorner}>{dialLine(flight === 'reopen', true)}</Animated.View>
             <Animated.View style={fly.labelIn}>
               <View style={{ flexDirection: 'row' }} accessible accessibilityLabel={labelFor(value, target)}>
-                <Animated.View ref={carry.repsRef} onLayout={carry.measureReps} style={carry.styles.repsFlight}>
+                <Animated.View ref={cornerFlight.repsRef} onLayout={cornerFlight.measureReps} style={cornerFlight.styles.repsFlight}>
                   <RepsLabel text={REPS_FIRST} em={em} colors={colors} />
                 </Animated.View>
-                <Animated.View style={carry.styles.restCarried}>
+                <Animated.View style={cornerFlight.styles.restToCorner}>
                   <RepsLabel text={labelRest(value, target)} em={em} colors={colors} />
                 </Animated.View>
               </View>
@@ -293,10 +293,10 @@ export const StepReps = memo(function StepReps({
 /**
  * Reps not confirmed when the run moved on wait in the lower-left corner: a
  * small card with the step, its dial and its ✓. It flies there from the
- * step's dial at the moment of the move (carryPose, on the UI thread),
+ * step's dial at the moment of the move (cornerPose, on the UI thread),
  * fades when the run moves on again, and shrinks away once confirmed.
  */
-export const StepCarry = memo(function StepCarry({
+export const CornerCard = memo(function CornerCard({
   stepIndex,
   stepText,
   value,
@@ -364,7 +364,7 @@ export const StepCarry = memo(function StepCarry({
   // Where the card is: worked out once a frame for all its styles.
   const measured = !!card && !!line;
   const place = useDerivedValue(() =>
-    measured ? carryPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value) : null,
+    measured ? cornerPose(state.scenes.value, state.move.value, state.t.value, stepIndex, corner.value) : null,
   );
   const cardStyle = useAnimatedStyle(() => {
     const pose = place.value;
@@ -384,7 +384,7 @@ export const StepCarry = memo(function StepCarry({
   const labelStyle = useAnimatedStyle(() => ({ opacity: place.value ? place.value.label : 0 }));
   return (
     <Animated.View
-      testID={`run-carry-${stepIndex}`}
+      testID={`run-corner-${stepIndex}`}
       pointerEvents={active && !confirmed ? 'box-none' : 'none'}
       importantForAccessibility={active && !confirmed ? 'auto' : 'no-hide-descendants'}
       accessibilityElementsHidden={!active || confirmed}
@@ -453,7 +453,7 @@ export const StepCarry = memo(function StepCarry({
         onChange={(n) => onChange(stepIndex, n)}
         onConfirm={() => onConfirm(stepIndex)}
         gap={CARD_DIAL_GAP}
-        testIDs={{ dial: `run-carry-dial-${stepIndex}`, confirm: `run-carry-confirm-${stepIndex}` }}
+        testIDs={{ dial: `run-corner-dial-${stepIndex}`, confirm: `run-corner-confirm-${stepIndex}` }}
         onLayout={(event) => {
           const { x, y, width, height } = event.nativeEvent.layout;
           setLine({ cx: x + width / 2, cy: y + height / 2, width });

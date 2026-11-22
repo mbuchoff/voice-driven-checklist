@@ -10,7 +10,7 @@ import { planMove, restingMove, STEP_MOVE_MS, type LabelPlace, type MoveState } 
 const LIFT_MOVE = { duration: 500, easing: GLIDE_EASING };
 
 /** How a step change moves the words, lines and lift (see useStepMotion's prepare). */
-export type StepPlan = { from: number; to: number; carries: boolean; liftTo: number; cardName: LabelPlace | null };
+export type StepPlan = { from: number; to: number; waits: boolean; liftTo: number; cardName: LabelPlace | null };
 
 /** How high step `k` sits: everything above its reps rises while they wait for a ✓. */
 function liftOf(reps: readonly (StepRunReps | null)[], k: number) {
@@ -48,20 +48,20 @@ export function useStepMotion({
   repsRef.current = reps;
   /**
    * A move from step `from` to step `to` (JS thread): the lift it arrives at,
-   * and where a carried step's name lands in its corner card's label (`card`,
+   * and where the step's name lands in its corner card's label when its reps go there (`card`,
    * stage coordinates), less that lift, which the words keep.
    */
-  const prepare = (from: number, to: number, carries: boolean, card: LabelPlace | null): StepPlan => {
+  const prepare = (from: number, to: number, waits: boolean, card: LabelPlace | null): StepPlan => {
     const liftTo = liftOf(repsRef.current, to);
     liftTarget.current = liftTo;
-    return { from, to, carries, liftTo, cardName: card ? { ...card, cy: card.cy - liftTo } : null };
+    return { from, to, waits, liftTo, cardName: card ? { ...card, cy: card.cy - liftTo } : null };
   };
 
   /** Starts the words, lines and lift moving. */
   const start = useMemo(
     () => (plan: StepPlan) => {
       'worklet';
-      move.value = planMove(scenesSV.value, plan.from, plan.to, move.value, moveT.value, plan.carries, plan.cardName);
+      move.value = planMove(scenesSV.value, plan.from, plan.to, move.value, moveT.value, plan.waits, plan.cardName);
       moveT.value = 0;
       moveT.value = withTiming(1, { duration: STEP_MOVE_MS, easing: Easing.linear });
       lift.value = withTiming(plan.liftTo, LIFT_MOVE);

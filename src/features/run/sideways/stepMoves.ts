@@ -30,11 +30,11 @@ export type Move = {
   /** A step still flying from an earlier, quick press fades out where it is. */
   fading: { step: number; poses: Pose[] } | null;
   /** The step whose reps (not confirmed) fly to the lower-left corner in this move… */
-  carry: number | null;
+  toCorner: number | null;
   /** …its name flying with them, into the corner card's label (instead of its line above). */
   intoCard: boolean;
   /** …and the one already waiting there, which goes as the run moves on. */
-  carryBefore: number | null;
+  waitingBefore: number | null;
 };
 
 /** A step change's glide (650 ms, cubic-bezier(.22,.75,.2,1)). */
@@ -61,9 +61,9 @@ export function restingMove(step: number): Move {
     leaveTo: null,
     leaveOpacity: 1,
     fading: null,
-    carry: null,
+    toCorner: null,
     intoCard: false,
-    carryBefore: null,
+    waitingBefore: null,
   };
 }
 
@@ -232,14 +232,14 @@ export function planMove(
   current: Move,
   t: number,
   /** The leaving step's reps wait in the corner (going on, not confirmed). */
-  carries = false,
+  waits = false,
   /** Where its name sits in the corner card's label, if measured: its words fly there. */
   cardName: LabelPlace | null = null,
 ): Move {
   'worklet';
   const direction: -1 | 0 | 1 = to > from ? 1 : to < from ? -1 : 0;
   // A card waiting in the corner stays through a timer restart.
-  if (direction === 0) return { ...restingMove(to), carry: current.carry, intoCard: false, carryBefore: null };
+  if (direction === 0) return { ...restingMove(to), toCorner: current.toCorner, intoCard: false, waitingBefore: null };
   const before = scenes[from];
   const after = scenes[to];
   const forward = direction > 0;
@@ -262,8 +262,8 @@ export function planMove(
     }
     if (poses.length === count) fading = { step: current.from, poses };
   }
-  const carry = carries && direction > 0 && scenes[from].reps ? from : null;
-  const intoCard = carry != null && cardName != null && words > 0;
+  const toCorner = waits && direction > 0 && scenes[from].reps ? from : null;
+  const intoCard = toCorner != null && cardName != null && words > 0;
   return {
     from,
     to,
@@ -274,9 +274,9 @@ export function planMove(
     leaveTo: intoCard ? wordsInCard(before.words, cardName!) : target && target.words.length === words ? target.words : null,
     leaveOpacity: intoCard ? CARD_LABEL_OPACITY : (target?.opacity ?? 0),
     fading,
-    carry,
+    toCorner,
     intoCard,
-    carryBefore: current.carry,
+    waitingBefore: current.toCorner,
   };
 }
 
@@ -293,7 +293,7 @@ function repsAt(scene: Scene, opacity: number): RepsPose | null {
 }
 
 /**
- * Where step `step`'s reps (dial or confirmed count) are drawn. Going from a
+ * Where step `step`'s reps (dial or confirmed reps) are drawn. Going from a
  * step with reps to another, the new step's reps glide from where the old
  * ones were (the prototype's FLIP), crossfading over the first quarter;
  * otherwise they fade in or out where they are.
@@ -315,12 +315,12 @@ export function repsPose(scenes: readonly Scene[], move: Move, t: number, step: 
   });
   if (step === move.to) {
     if (!moving) return own;
-    if (from && move.carry !== move.from) return glide(from, own, cross);
+    if (from && move.toCorner !== move.from) return glide(from, own, cross);
     return { ...own, opacity: GLIDE(clamp01(t / 0.5)) };
   }
   if (step === move.from && moving) {
-    // Its dial flies off as the corner card; its label leaves from here (repsCarried).
-    if (move.carry === step) return own;
+    // Its dial flies off as the corner card; its label leaves from here (repsToCorner).
+    if (move.toCorner === step) return own;
     if (to) return glide(own, to, 1 - cross);
     return { ...own, opacity: 1 - GLIDE(clamp01(t / 0.4)) };
   }
@@ -332,14 +332,14 @@ export function repsPose(scenes: readonly Scene[], move: Move, t: number, step: 
  * 0..1), or null when they aren't: its dial goes as the card, and the
  * "reps" of its label flies into the card's label while the rest fades.
  */
-export function repsCarried(move: Move, t: number, step: number): number | null {
+export function repsToCorner(move: Move, t: number, step: number): number | null {
   'worklet';
-  if (move.carry !== step || move.direction <= 0 || t >= 1) return null;
+  if (move.toCorner !== step || move.direction <= 0 || t >= 1) return null;
   return GLIDE(Math.max(0, t));
 }
 
 /** The corner card's dial line, as drawn: centre, scale from the card's own size, the card's chrome and label. */
-export type CarryPose = { cx: number; cy: number; scale: number; opacity: number; chrome: number; label: number };
+export type CornerPose = { cx: number; cy: number; scale: number; opacity: number; chrome: number; label: number };
 
 /**
  * Where step `step`'s corner card is (stage coordinates, like the scenes).
@@ -347,17 +347,17 @@ export type CarryPose = { cx: number; cy: number; scale: number; opacity: number
  * (`corner`), its background and label fading in, and fades away when the
  * run moves on again.
  */
-export function carryPose(
+export function cornerPose(
   scenes: readonly Scene[],
   move: Move,
   t: number,
   step: number,
   corner: { cx: number; cy: number; width: number },
-): CarryPose | null {
+): CornerPose | null {
   'worklet';
-  const rest: CarryPose = { cx: corner.cx, cy: corner.cy, scale: 1, opacity: 1, chrome: 1, label: 1 };
-  if (move.carry === step) {
-    // It flies in with the move that carries it; a timer restart leaves it waiting.
+  const rest: CornerPose = { cx: corner.cx, cy: corner.cy, scale: 1, opacity: 1, chrome: 1, label: 1 };
+  if (move.toCorner === step) {
+    // It flies in with the move that sends it there; a timer restart leaves it waiting.
     if (t >= 1 || move.direction <= 0) return rest;
     const place = scenes[step]?.reps;
     if (!place) return rest;
@@ -375,7 +375,7 @@ export function carryPose(
       label: t < LANDING ? 0 : (t - LANDING) / (1 - LANDING),
     };
   }
-  if (move.carryBefore === step && move.direction !== 0 && t < 0.4) {
+  if (move.waitingBefore === step && move.direction !== 0 && t < 0.4) {
     return { ...rest, opacity: 1 - t / 0.4 };
   }
   return null;

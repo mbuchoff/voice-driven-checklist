@@ -1,5 +1,5 @@
 import { computeScene, ghostWordStyle, stepWordStyle, type Scene } from './runScene';
-import { carryPose, CARD_LABEL_OPACITY, linePose, planMove, repsCarried, repsPose, restingMove, wordPose, wordsShown } from './stepMoves';
+import { cornerPose, CARD_LABEL_OPACITY, linePose, planMove, repsToCorner, repsPose, restingMove, wordPose, wordsShown } from './stepMoves';
 import { measureKey } from './TextMeasurer';
 
 const steps = [
@@ -115,25 +115,25 @@ describe('repsPose', () => {
 
   it('reps not confirmed, going on, fly off as the corner card instead', () => {
     const move = planMove(scenes, 1, 2, restingMove(1), 1, true);
-    expect(move.carry).toBe(1);
+    expect(move.toCorner).toBe(1);
     // Its reps stay where they were (their label leaves from there); the dial flies as the card.
     expect(repsPose(scenes, move, 0.1, 1)).toEqual({ cx: scenes[1].reps!.cx, top: scenes[1].reps!.top, scale: 1, opacity: 1 });
-    expect(repsCarried(move, 0.1, 1)).toBeGreaterThan(0);
-    expect(repsCarried(move, 1, 1)).toBeNull();
-    expect(repsCarried(move, 0.1, 2)).toBeNull();
+    expect(repsToCorner(move, 0.1, 1)).toBeGreaterThan(0);
+    expect(repsToCorner(move, 1, 1)).toBeNull();
+    expect(repsToCorner(move, 0.1, 2)).toBeNull();
     const corner = { cx: 120, cy: 360, width: 188 };
-    const start = carryPose(scenes, move, 0, 1, corner)!;
+    const start = cornerPose(scenes, move, 0, 1, corner)!;
     expect(start.cx).toBeCloseTo(scenes[1].reps!.cx, 5);
     expect(start.chrome).toBe(0);
-    expect(carryPose(scenes, move, 1, 1, corner)).toEqual({ cx: 120, cy: 360, scale: 1, opacity: 1, chrome: 1, label: 1 });
+    expect(cornerPose(scenes, move, 1, 1, corner)).toEqual({ cx: 120, cy: 360, scale: 1, opacity: 1, chrome: 1, label: 1 });
     // Restarting the next step's timer, the card stays where it waits.
     const restart = planMove(scenes, 2, 2, move, 1);
-    expect(carryPose(scenes, restart, 0, 1, corner)).toEqual({ cx: 120, cy: 360, scale: 1, opacity: 1, chrome: 1, label: 1 });
+    expect(cornerPose(scenes, restart, 0, 1, corner)).toEqual({ cx: 120, cy: 360, scale: 1, opacity: 1, chrome: 1, label: 1 });
     // Moving on again, the card goes.
     const next = planMove(scenes, 2, 3, move, 1);
-    expect(next.carryBefore).toBe(1);
-    expect(carryPose(scenes, next, 0.2, 1, corner)!.opacity).toBeCloseTo(0.5, 5);
-    expect(carryPose(scenes, next, 0.5, 1, corner)).toBeNull();
+    expect(next.waitingBefore).toBe(1);
+    expect(cornerPose(scenes, next, 0.2, 1, corner)!.opacity).toBeCloseTo(0.5, 5);
+    expect(cornerPose(scenes, next, 0.5, 1, corner)).toBeNull();
   });
 });
 
@@ -158,8 +158,8 @@ describe('a step whose reps go to the corner card', () => {
     expect(end.opacity).toBeCloseTo(0, 3);
 
     const corner = { cx: 120, cy: 360, width: 188 };
-    expect(carryPose(scenes, move, 0.8, 1, corner)!.label).toBe(0);
-    expect(carryPose(scenes, move, 1, 1, corner)!.label).toBe(1);
+    expect(cornerPose(scenes, move, 0.8, 1, corner)!.label).toBe(0);
+    expect(cornerPose(scenes, move, 1, 1, corner)!.label).toBe(1);
   });
 
   it('lets its faint line above the next step fade in on its own', () => {

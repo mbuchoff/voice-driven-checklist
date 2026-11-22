@@ -12,7 +12,7 @@ import type { StepCountdown } from '../useStepCountdown';
 import { AlarmGlow, MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
-import { StepCarry, StepReps } from './RunReps';
+import { CornerCard, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure } from './runScene';
 import { screenFrame } from './runLayout';
 import { SideButtons, useButtonMotion } from './SideButtons';
@@ -29,7 +29,7 @@ import { useTimeMotion } from './useTimeMotion';
  * for a timer restart), and whether the leaving step's reps (not confirmed)
  * go to the corner card.
  */
-export type StepMove = { to: number; carries: boolean };
+export type StepMove = { to: number; waits: boolean };
 
 export type SidewaysRunViewProps = {
   title: string;
@@ -128,12 +128,12 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // value waits for the busy UI thread, which delayed the motion).
   const scenesRef = useRef(scenes);
   scenesRef.current = scenes;
-  const beginMove = ({ to, carries }: StepMove) => {
+  const beginMove = ({ to, waits }: StepMove) => {
     const from = shownIndex.current;
     shownIndex.current = to;
     const toScene = scenesRef.current[to];
-    // Carried reps take the step's name with them, into the card's label.
-    const stepPlan = stepMotion.prepare(from, to, carries, carries ? (cardLabelsRef.current[from]?.name ?? null) : null);
+    // Reps going to the corner card take the step's name with them, into the card's label.
+    const stepPlan = stepMotion.prepare(from, to, waits, waits ? (cardLabelsRef.current[from]?.name ?? null) : null);
     const timePlan = time.prepare(steps[from], steps[to], toScene);
     const buttonPlan = buttons.prepare(timePlan.isTimed);
     const { start: startStep } = stepMotion;
@@ -266,7 +266,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       </View>
       {props.reps.map((reps, k) =>
         reps ? (
-          <StepCarry
+          <CornerCard
             key={k}
             stepIndex={k}
             stepText={steps[k].text}

@@ -57,11 +57,11 @@ describe('RunScreen reps', () => {
     await flush();
     await next();
 
-    expect(screen.getByTestId('run-carry-0')).toBeOnTheScreen();
-    expect(screen.getByTestId('run-carry-dial-0')).toHaveProp('accessibilityValue', expect.objectContaining({ now: 15 }));
-    fireEvent.press(screen.getByTestId('run-carry-confirm-0'));
+    expect(screen.getByTestId('run-corner-0')).toBeOnTheScreen();
+    expect(screen.getByTestId('run-corner-dial-0')).toHaveProp('accessibilityValue', expect.objectContaining({ now: 15 }));
+    fireEvent.press(screen.getByTestId('run-corner-confirm-0'));
     await flush();
-    expect(screen.queryByTestId('run-carry-0')).toBeNull();
+    expect(screen.queryByTestId('run-corner-0')).toBeNull();
   });
 
   it('keeps the corner card and the voice card clear of the screen\'s side insets', async () => {
@@ -71,7 +71,7 @@ describe('RunScreen reps', () => {
     fireEvent.press(screen.getByTestId('run-mic'));
     await flush();
 
-    expect(screen.getByTestId('run-carry-0')).toHaveStyle({ left: 48 + 18 });
+    expect(screen.getByTestId('run-corner-0')).toHaveStyle({ left: 48 + 18 });
     expect(screen.getByTestId('voice-card')).toHaveStyle({ right: 32 + 14 });
   });
 
