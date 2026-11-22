@@ -167,6 +167,8 @@ export function RunScreen({
   const leftArrivalRef = useRef<number | null>(null);
   // The countdown as last drawn, for Previous's rule (restart more than 2 s in).
   const countdownRef = useRef<StepCountdown | null>(null);
+  // Starts the screen's move to a step at once (filled in by the sideways view).
+  const moveRef = useRef<((to: number) => void) | null>(null);
 
   const runAction = useCallback(
     (action: 'next' | 'previous' | 'repeat', arrival: number = arrivalRef.current) => {
@@ -188,18 +190,32 @@ export function RunScreen({
         action === 'next' &&
         state.snapshot != null &&
         state.currentStepIndex === state.snapshot.steps.length - 1;
-      // The cue starts here, with the command, so the reading that follows
-      // can wait for it (completing plays the completion chime instead).
-      cueStartedRef.current = onCue && !completes
-        ? Promise.resolve(onCue(action)).then(
-            (audible) => audible !== false,
-            () => false,
-          )
-        : null;
+      // The screen moves first, on the UI thread, before anything else here.
+      if (action === 'next' && !completes) moveRef.current?.(state.currentStepIndex + 1);
+      else if (move === 'restart') moveRef.current?.(state.currentStepIndex);
+      else if (move === 'back') moveRef.current?.(state.currentStepIndex - 1);
+      // The cue starts just after the state update (creating its player
+      // takes a moment); the reading that follows waits for it (completing
+      // plays the completion chime instead).
+      let startCue: (() => void) | null = null;
+      if (onCue && !completes) {
+        let started: (audible: boolean) => void = () => undefined;
+        cueStartedRef.current = new Promise<boolean>((resolve) => {
+          started = resolve;
+        });
+        startCue = () => {
+          Promise.resolve()
+            .then(() => onCue(action))
+            .then((audible) => started(audible !== false), () => started(false));
+        };
+      } else {
+        cueStartedRef.current = null;
+      }
       if (action === 'next') dispatch({ type: 'NEXT', arrival });
       else if (move === 'restart') dispatch({ type: 'RESTART_TIMER', arrival });
       else if (action === 'previous') dispatch({ type: 'PREVIOUS', arrival });
       else dispatch({ type: 'REPEAT' });
+      startCue?.();
     },
     [onCue, state.currentStepIndex, state.snapshot],
   );
@@ -541,6 +557,7 @@ export function RunScreen({
       })}
       scheme={scheme}
       holdingStop={holdingStop}
+      moveRef={moveRef}
       stopControl={
         <StopRunControl
           theme={theme}

@@ -1,17 +1,8 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
-import {
-  Easing,
-  useDerivedValue,
-  useSharedValue,
-  withDelay,
-  withTiming,
-  type SharedValue,
-} from 'react-native-reanimated';
+import { Easing, useDerivedValue, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { scheduleOnUI } from 'react-native-worklets';
-
-import { afterFirstDraw } from './startAfterMount';
 
 import type { Step } from '@/src/features/routines/types';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
@@ -25,9 +16,10 @@ import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
 import { arcFlickerOpacity, ALARM_RED, digitFlipPlan, formatClock, mixColor, runningOut, secondPop, TIME_BLUR, TIME_WEIGHT, TIME_WIDTH } from './runningOut';
 import { CarryCard, CurrentReps } from './RunReps';
-import { computeScene, LIFT, planStepChange, splitWords, textsToMeasure, type Scene, type StepChange, type WordRect } from './runScene';
+import { computeScene, LIFT, splitWords, textsToMeasure, type Scene } from './runScene';
 import { RunTime } from './RunTime';
-import { GhostText, STEP_MOVE_MS, StepWords } from './RunWords';
+import { STEP_MOVE_MS, StepLine, StepWords, type MoveState } from './RunWords';
+import { planMove, restingMove } from './stepMoves';
 import { measureKey, TextMeasurer } from './TextMeasurer';
 import type { FlipState, GhostState, RippleState, TimeFrame, TimeLook } from './timeDrawing';
 import { pingPong, useRunClock, WAVE_MS } from './useRunClock';
@@ -37,6 +29,9 @@ const FLIP_MS = 900;
 const RECEDE_MS = 520;
 const CALM_MS = 450;
 const LIFT_MOVE = { duration: 500, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
+const GLIDE_MOVE = { duration: STEP_MOVE_MS, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
+/** A step's words stay mounted while it's within this many steps of the current one. */
+const WORDS_NEAR = 2;
 
 export type SidewaysRunViewProps = {
   title: string;
@@ -57,6 +52,11 @@ export type SidewaysRunViewProps = {
   stopControl: ReactNode;
   /** While the ✕ is held, its "Keep holding" takes the title's place. */
   holdingStop: boolean;
+  /**
+   * Filled in by the view: starts the move to a step (or a timer restart, the
+   * same step) at once, on the UI thread, before the run's state catches up.
+   */
+  moveRef?: MutableRefObject<((to: number) => void) | null>;
   onNext: () => void;
   onPause: () => void;
   onPrevious: () => void;
@@ -65,35 +65,14 @@ export type SidewaysRunViewProps = {
   onReopen: (index: number) => void;
 };
 
-type LeavingWords = {
-  key: string;
-  words: string[];
-  rects: WordRect[];
-  to: WordRect[] | null;
-  toOpacity: number;
-  wave: number;
-  fading: boolean;
-};
-
-type Flow = {
-  arrival: number;
-  index: number;
-  change: StepChange | null;
-  direction: 0 | 1 | -1;
-  leaving: LeavingWords[];
-  /** The old step two back, leaving upward. */
-  previousLeaving: Scene['previous'];
-  /** Where the last step's reps were (for gliding and the carried card). */
-  repsBefore: Scene['reps'];
-  /** Lines waiting for words to land in them. */
-  waiting: boolean;
-};
-
-
 /**
  * The sideways run screen (Run Round 14): the step and its time in the
  * middle, the steps before and after it faint above and below, Next, Pause
  * and Previous on the right, and the top bar across.
+ *
+ * Every step's layout is worked out up front and its words and line stay
+ * mounted, so moving between steps creates no view: a press starts the
+ * motion on the UI thread at once (moveRef), and React catches up after.
  */
 export function SidewaysRunView(props: SidewaysRunViewProps) {
   const { steps, index, arrival, countdown, paused, scheme } = props;
@@ -111,88 +90,36 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const [voiceOpen, setVoiceOpen] = useState(false);
   const step = steps[index];
   const timed = !!step.timerSeconds;
-  const timeText = countdown ? formatClock(countdown.remainingSeconds) : null;
 
-  // Until the words are measured, they're laid out from a guess and kept hidden.
+  // Every step's layout. Until the words are measured, they're laid out from a guess and kept hidden.
   const measured = !!widths && fontsReady;
   const guessed = useMemo(() => guessWidths(steps), [steps]);
-  const scene = useMemo(
-    () => computeScene({ width, height, steps, stepIndex: index, timeText: timed ? formatClock(step.timerSeconds!) : null, widths: widths ?? guessed, repsEmHeight: repsEm }),
-    [guessed, height, index, repsEm, step.timerSeconds, steps, timed, width, widths],
+  const scenes = useMemo(
+    () => steps.map((_, stepIndex) => computeScene({ width, height, steps, stepIndex, timeText: null, widths: widths ?? guessed, repsEmHeight: repsEm })),
+    [guessed, height, repsEm, steps, width, widths],
   );
+  const scene = scenes[index];
 
-  // ---- Step changes: worked out while rendering the new step, so nothing shows a frame early.
-  const lastScene = useRef<Scene | null>(null);
-  const currentProgress = useRef<SharedValue<number> | null>(null);
-  const [flow, setFlow] = useState<Flow>({ arrival, index, change: null, direction: 0, leaving: [], previousLeaving: null, repsBefore: null, waiting: false });
-  if (flow.arrival !== arrival) {
-    const before = lastScene.current;
-    const direction: 0 | 1 | -1 = index > flow.index ? 1 : index < flow.index ? -1 : 0;
-    const change = before && direction !== 0 && before.stepIndex !== scene.stepIndex ? planStepChange(before, scene, direction) : null;
-    const leaving: LeavingWords[] = flow.leaving.map((set) => ({ ...set, fading: true }));
-    if (before && direction !== 0) {
-      // The old step's words leave from exactly where they are now, even mid-flight.
-      const p = currentProgress.current?.value ?? 1;
-      const flewFrom = flow.change?.arriveFrom;
-      const e = GLIDE(p);
-      const rects = before.words.map((rest, i) => {
-        const from = flewFrom?.[i];
-        if (!from || p >= 1) return rest;
-        return {
-          cx: from.cx + (rest.cx - from.cx) * e,
-          cy: from.cy + (rest.cy - from.cy) * e,
-          width: rest.width,
-          fontSize: rest.fontSize,
-          scale: ((from.width * from.scale) / rest.width) + (rest.scale - (from.width * from.scale) / rest.width) * e,
-        };
-      });
-      leaving.push({
-        key: `w${flow.arrival}`,
-        words: splitWords(steps[before.stepIndex].text),
-        rects,
-        to: change?.leaveTo ?? null,
-        toOpacity: change?.leaveOpacity ?? 0,
-        wave: steps[before.stepIndex].timerSeconds ? 0.2 : 1,
-        fading: !change?.leaveTo,
-      });
-    }
-    setFlow({
-      arrival,
-      index,
-      change,
-      direction,
-      leaving,
-      previousLeaving: change?.previousLeaves ?? null,
-      repsBefore: before?.reps ?? null,
-      waiting: !!change?.leaveTo,
-    });
-  }
-  useEffect(() => {
-    lastScene.current = scene;
-  });
-  // Once the old step's words land, the line they landed in shows.
-  const dropLeaving = useCallback((key: string) => {
-    setFlow((f) => {
-      const done = f.leaving.find((set) => set.key === key);
-      return { ...f, leaving: f.leaving.filter((set) => set.key !== key), waiting: done && !done.fading ? false : f.waiting };
-    });
-  }, []);
+  // The step change before this one (for the reps' glide and the carried card's flight).
+  const [lastChange, setLastChange] = useState({ from: index, to: index });
+  if (lastChange.to !== index) setLastChange({ from: lastChange.to, to: index });
+  const repsBefore = lastChange.from !== lastChange.to ? scenes[lastChange.from]?.reps ?? null : null;
 
-  // ---- Lift: everything above the reps rises while they wait for a ✓.
+  // ---- Moves between steps, on the UI thread.
+  const scenesSV = useSharedValue<Scene[]>(scenes);
+  useLayoutEffect(() => {
+    scenesSV.value = scenes;
+  }, [scenes, scenesSV]);
+  const move = useSharedValue(restingMove(index));
+  const moveT = useSharedValue(1);
   const waitingForReps = step.targetReps != null && !props.confirmed[index];
   const lift = useSharedValue(waitingForReps ? -LIFT : 0);
-  useEffect(() => {
-    const to = waitingForReps ? -LIFT : 0;
-    scheduleOnUI(() => {
-      'worklet';
-      lift.value = withTiming(to, LIFT_MOVE);
-    });
-  }, [lift, waitingForReps]);
+  const moveState = useMemo<MoveState>(() => ({ scenes: scenesSV, move, t: moveT, lift }), [lift, move, moveT, scenesSV]);
 
   // ---- The time.
   // Drawn once it has a place (the first layout), then whenever the step has a timer.
   const shown = useSharedValue(false);
-  const text = useSharedValue(timeText ?? '');
+  const text = useSharedValue(countdown ? formatClock(countdown.remainingSeconds) : '');
   const flip = useSharedValue<FlipState | null>(null);
   const flipT = useSharedValue(0);
   const closing = useSharedValue(1);
@@ -257,7 +184,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     };
   });
 
-  // The screen's frame clock: the word wave beats twice as fast as the beat in the last seconds.
   useEffect(() => {
     clock.paused.value = paused;
     pausedSV.value = paused;
@@ -268,87 +194,129 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     [appear, clock.now, closing, closingWidth, flip, flipT, fraction, frame, ghost, ghostT, lift, look, ripples, rippleColor, shown, text],
   );
 
-  // Where the time sits: it glides when it moves between two timed steps.
-  const lastTime = useRef<Scene['time']>(null);
+  // Where the time sits for the step on screen, set straight away (first
+  // placement, or the screen's size changed).
+  const shownIndex = useRef(index);
   useLayoutEffect(() => {
-    if (!scene?.time) return;
-    const x = stageLeft + scene.unit.left + scene.time.cx;
-    const y = scene.time.cy;
-    const was = lastTime.current;
-    lastTime.current = scene.time;
-    if (was && shown.value) {
-      const glide = { duration: STEP_MOVE_MS, easing: Easing.bezier(0.22, 0.75, 0.2, 1) };
-      frameX.value = withTiming(x, glide);
-      frameY.value = withTiming(y, glide);
-      frameSize.value = withTiming(scene.time.fontSize, glide);
-      frameScale.value = withTiming(scene.time.scale, glide);
-    } else {
-      frameX.value = x;
-      frameY.value = y;
-      frameSize.value = scene.time.fontSize;
-      frameScale.value = scene.time.scale;
-      if (!was) shown.value = true;
-    }
-  }, [frameScale, frameSize, frameX, frameY, scene, shown, stageLeft]);
+    const time = scenes[shownIndex.current]?.time;
+    if (!time) return;
+    frameX.value = stageLeft + time.cx + scenes[shownIndex.current].unit.left;
+    frameY.value = time.cy;
+    frameSize.value = time.fontSize;
+    frameScale.value = time.scale;
+    if (!shown.value && timedSV.value) shown.value = true;
+  }, [frameScale, frameSize, frameX, frameY, scenes, shown, stageLeft, timedSV]);
 
-  // Arriving at a step (or restarting its timer): flip, appear or recede, and calm down.
-  const shownText = useRef(timeText ?? '');
+  // ---- Starting a move: the words, lines, lift and time all set off at once.
+  const shownText = useRef(countdown ? formatClock(countdown.remainingSeconds) : '');
+  const arrivalRef = useRef(arrival);
+  arrivalRef.current = arrival;
+  const begunArrival = useRef(arrival);
+  const confirmedRef = useRef(props.confirmed);
+  confirmedRef.current = props.confirmed;
+  const liftTarget = useRef(waitingForReps ? -LIFT : 0);
+  const beginMove = useCallback(
+    (to: number) => {
+      const from = shownIndex.current;
+      shownIndex.current = to;
+      begunArrival.current = arrivalRef.current + 1;
+      const target = steps[to];
+      const wasTimed = !!steps[from]?.timerSeconds;
+      const isTimed = !!target.timerSeconds;
+      const full = isTimed ? formatClock(target.timerSeconds!) : '';
+      const time = scenesSV.value[to]?.time ?? null;
+      const liftTo = target.targetReps != null && !confirmedRef.current[to] ? -LIFT : 0;
+      liftTarget.current = liftTo;
+      // The time: flip between two times, arrive, or recede; and calm down from the last seconds.
+      calmFrom.value = look.value;
+      calmT.value = 0;
+      pop.value = 1;
+      timedSV.value = isTimed;
+      alarm.value = 0;
+      clock.waveMs.value = WAVE_MS;
+      remaining.value = (target.timerSeconds ?? 0) * 1000;
+      const mode = isTimed && wasTimed ? 'flip' : isTimed ? 'appear' : wasTimed ? 'recede' : 'none';
+      if (mode === 'flip') {
+        flip.value = { slots: digitFlipPlan(shownText.current, full, FLIP_MS) };
+        flipT.value = 0;
+        text.value = full;
+      } else if (mode === 'appear') {
+        flip.value = null;
+        text.value = full;
+        fraction.value = 1;
+        appear.value = 0;
+      } else if (mode === 'recede') {
+        ghost.value = { text: shownText.current, fraction: fraction.value, frame: frame.value, look: look.value };
+        ghostT.value = 0;
+        shown.value = false;
+        flip.value = null;
+      }
+      shownText.current = full;
+      swellOn.value = 1;
+      const x = time ? stageLeft + scenesSV.value[to].unit.left + time.cx : 0;
+      scheduleOnUI(() => {
+        'worklet';
+        // The words and lines.
+        move.value = planMove(scenesSV.value, from, to, move.value, moveT.value);
+        moveT.value = 0;
+        moveT.value = withTiming(1, { duration: STEP_MOVE_MS, easing: Easing.linear });
+        lift.value = withTiming(liftTo, LIFT_MOVE);
+        // The time.
+        calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
+        if (time) {
+          if (mode === 'flip') {
+            frameX.value = withTiming(x, GLIDE_MOVE);
+            frameY.value = withTiming(time.cy, GLIDE_MOVE);
+            frameSize.value = withTiming(time.fontSize, GLIDE_MOVE);
+            frameScale.value = withTiming(time.scale, GLIDE_MOVE);
+          } else {
+            frameX.value = x;
+            frameY.value = time.cy;
+            frameSize.value = time.fontSize;
+            frameScale.value = time.scale;
+          }
+          shown.value = true;
+        }
+        if (mode === 'flip') {
+          flipT.value = withTiming(FLIP_MS, { duration: FLIP_MS, easing: Easing.linear }, (finished) => {
+            if (finished) flip.value = null;
+          });
+          fraction.value = withTiming(1, { duration: FLIP_MS, easing: Easing.out(Easing.cubic) });
+        } else if (mode === 'appear') {
+          appear.value = withDelay(120, withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }));
+        } else if (mode === 'recede') {
+          ghostT.value = withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }, (finished) => {
+            if (finished) ghost.value = null;
+          });
+        }
+      });
+    },
+    [alarm, appear, calmFrom, calmT, clock.waveMs, flip, flipT, fraction, frame, frameScale, frameSize, frameX, frameY, ghost, ghostT, lift, look, move, moveT, pop, remaining, scenesSV, shown, stageLeft, steps, swellOn, text, timedSV],
+  );
+  useLayoutEffect(() => {
+    if (props.moveRef) props.moveRef.current = beginMove;
+  }, [beginMove, props.moveRef]);
+  // An arrival a press didn't start (the run moved on its own way) starts its move here.
   const lastArrival = useRef(arrival);
-  const lastTimed = useRef(timed);
-  const lastIndex = useRef(index);
   useLayoutEffect(() => {
     if (lastArrival.current === arrival) return;
     lastArrival.current = arrival;
-    const wasTimed = lastTimed.current;
-    lastTimed.current = timed;
-    lastIndex.current = index;
-    // Everything is set to where it starts now; the motion itself starts on
-    // the UI thread once the new step's views exist (see startAfterMount).
-    calmFrom.value = look.value;
-    calmT.value = 0;
-    pop.value = 1;
-    timedSV.value = timed;
-    alarm.value = 0;
-    const full = timed ? formatClock(step.timerSeconds!) : '';
-    remaining.value = (step.timerSeconds ?? 0) * 1000;
-    const mode = timed && wasTimed ? 'flip' : timed ? 'appear' : wasTimed ? 'recede' : 'none';
-    if (mode === 'flip') {
-      flip.value = { slots: digitFlipPlan(shownText.current, full, FLIP_MS) };
-      flipT.value = 0;
-      text.value = full;
-      shown.value = true;
-    } else if (mode === 'appear') {
-      flip.value = null;
-      text.value = full;
-      fraction.value = 1;
-      appear.value = 0;
-      shown.value = true;
-    } else if (mode === 'recede') {
-      ghost.value = { text: shownText.current, fraction: fraction.value, frame: frame.value, look: look.value };
-      ghostT.value = 0;
-      shown.value = false;
-      flip.value = null;
+    if (begunArrival.current !== arrival) {
+      beginMove(index);
+      begunArrival.current = arrival;
     }
-    afterFirstDraw(() => {
+  }, [arrival, beginMove, index]);
+
+  // Confirming or reopening the reps lowers or raises everything above them.
+  useEffect(() => {
+    const to = waitingForReps ? -LIFT : 0;
+    if (liftTarget.current === to) return;
+    liftTarget.current = to;
+    scheduleOnUI(() => {
       'worklet';
-      // Ease back out of the running-out look.
-      calmT.value = withTiming(1, { duration: CALM_MS, easing: Easing.linear });
-      if (mode === 'flip') {
-        flipT.value = withTiming(FLIP_MS, { duration: FLIP_MS, easing: Easing.linear }, (finished) => {
-          if (finished) flip.value = null;
-        });
-        fraction.value = withTiming(1, { duration: FLIP_MS, easing: Easing.out(Easing.cubic) });
-      } else if (mode === 'appear') {
-        appear.value = withDelay(120, withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }));
-      } else if (mode === 'recede') {
-        ghostT.value = withTiming(1, { duration: RECEDE_MS, easing: Easing.linear }, (finished) => {
-          if (finished) ghost.value = null;
-        });
-      }
+      lift.value = withTiming(to, LIFT_MOVE);
     });
-    shownText.current = full;
-    swellOn.value = 1;
-  }, [alarm, appear, arrival, calmFrom, calmT, flip, flipT, fraction, frame, ghost, ghostT, index, look, pop, remaining, shown, step.timerSeconds, swellOn, text, timed, timedSV]);
+  }, [lift, waitingForReps]);
 
   // Each tick of the countdown: the digits, the arc, the last seconds' pops and ripples.
   const lastSecond = useRef<number | null>(null);
@@ -364,17 +332,13 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     if (next !== shownText.current) {
       const was = shownText.current;
       shownText.current = next;
-      if (!flip.value) {
-        // A lost digit's room closes instead of the whole time jumping (10:00 → 9:59).
-        if (was.length > next.length && /^\d/.test(was)) {
-          closingWidth.value = 0.7217 - 0.015;
-          closing.value = 0;
-          closing.value = withTiming(1, { duration: 400, easing: Easing.linear });
-        }
-        text.value = next;
-      } else {
-        text.value = next;
+      // A lost digit's room closes instead of the whole time jumping (10:00 → 9:59).
+      if (!flip.value && was.length > next.length && /^\d/.test(was)) {
+        closingWidth.value = 0.7217 - 0.015;
+        closing.value = 0;
+        closing.value = withTiming(1, { duration: 400, easing: Easing.linear });
       }
+      text.value = next;
     }
     const second = remainingSeconds;
     if (second !== lastSecond.current) {
@@ -423,6 +387,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // ---- Measuring text first.
   const measure = useMemo(() => textsToMeasure(steps), [steps]);
   const measurer = fontsReady ? <TextMeasurer texts={measure} onMeasured={setWidths} /> : null;
+  const wordSets = useMemo(() => steps.map((s) => splitWords(s.text)), [steps]);
 
   // Text is drawn only once Roboto Flex has loaded: Android keeps a text's
   // first measurement, and one taken in the fallback font cuts it off later.
@@ -431,11 +396,9 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const unit = scene.unit;
   const left = stageLeft + unit.left;
   const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
-  const change = flow.change;
-  const forward = flow.direction > 0;
-  const wave = timed ? 0.2 : 1;
   const repsTarget = step.targetReps;
   const carry = props.carryIndex != null ? steps[props.carryIndex] : null;
+  const near = (k: number) => Math.abs(k - index) <= WORDS_NEAR;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways">
@@ -443,71 +406,41 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
       {measurer}
       <View style={{ position: 'absolute', left: 0, top: 0, width: window.width, height, opacity: measured ? 1 : 0 }} pointerEvents="box-none">
 
-      {/* The later steps, under everything. */}
-      <View pointerEvents="none" style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}>
-        {scene.future.map((line, i) => (
-          <GhostText
-            key={`f${arrival}-${line.stepIndex}`}
-            line={line}
-            move={change ? (change.futureFrom[i] ? { kind: 'from', line: change.futureFrom[i]! } : i === 0 && change.futureWaits ? null : { kind: 'fadeIn', dy: 20 }) : null}
-            hidden={i === 0 && !!change?.futureWaits && flow.waiting}
-            lift={lift}
-            color={colors.text}
-          />
+      {/* Every step's line (the one above the current step, and the list below), under the time. */}
+      <View
+        pointerEvents="none"
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+        style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}
+      >
+        {steps.map((s, k) => (
+          <StepLine key={k} step={k} text={s.text} blur={k > index ? (k - index - 1) * 0.3 : 0} state={moveState} color={colors.text} />
         ))}
       </View>
 
       <RunTime drawing={drawing} width={window.width} height={height} />
 
-      {/* The step, and the one before it. */}
-      <View pointerEvents="none" style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}>
-        {flow.previousLeaving ? (
-          <GhostText
-            key={`pl${arrival}`}
-            line={flow.previousLeaving}
-            move={{ kind: 'leave' }}
-            lift={lift}
-            color={colors.text}
-            onDone={() => setFlow((f) => ({ ...f, previousLeaving: null }))}
-          />
-        ) : null}
-        {scene.previous ? (
-          <GhostText
-            key={`p${arrival}`}
-            line={scene.previous}
-            move={change && !forward && change.previousArrives ? { kind: 'fadeIn', dy: -24 } : null}
-            hidden={forward && flow.waiting}
-            lift={lift}
-            color={colors.text}
-          />
-        ) : null}
-        {flow.leaving.map((set) => (
-          <StepWords
-            key={set.key}
-            words={set.words}
-            rects={set.rects}
-            flight={{ to: set.to, toOpacity: set.toOpacity }}
-            fading={set.fading}
-            wave={set.wave}
-            clock={clock}
-            lift={lift}
-            color={colors.text}
-            onDone={() => dropLeaving(set.key)}
-          />
-        ))}
-        <StepWords
-          key={`w${arrival}`}
-          words={splitWords(step.text)}
-          rects={scene.words}
-          flight={change ? { from: change.arriveFrom, fromOpacity: change.arriveOpacity } : {}}
-          wave={wave}
-          clock={clock}
-          lift={lift}
-          color={colors.text}
-          progressOut={(p) => {
-            currentProgress.current = p;
-          }}
-        />
+      {/* The words of the steps near the current one. */}
+      <View
+        pointerEvents="none"
+        importantForAccessibility="no-hide-descendants"
+        accessibilityElementsHidden
+        style={{ position: 'absolute', left, top: unit.top, width: unit.width, height: unit.height }}
+      >
+        {steps.map((s, k) =>
+          near(k) ? (
+            <StepWords
+              key={k}
+              step={k}
+              words={wordSets[k]}
+              rects={scenes[k].words}
+              wave={s.timerSeconds ? 0.2 : 1}
+              state={moveState}
+              clock={clock}
+              color={colors.text}
+            />
+          ) : null,
+        )}
       </View>
 
       {/* What TalkBack reads: the step, and the time left. */}
@@ -544,8 +477,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             unitWidth={unit.width}
             colors={colors}
             glide={
-              change && flow.repsBefore
-                ? { dx: flow.repsBefore.cx - scene.reps.cx, dy: flow.repsBefore.top - scene.reps.top, scale: flow.repsBefore.fontSize / scene.reps.fontSize }
+              repsBefore && lastChange.from !== lastChange.to
+                ? { dx: repsBefore.cx - scene.reps.cx, dy: repsBefore.top - scene.reps.top, scale: repsBefore.fontSize / scene.reps.fontSize }
                 : null
             }
             glideKey={arrival}
@@ -566,8 +499,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           target={carry.targetReps ?? 0}
           leaving={false}
           flyFrom={
-            forward && flow.repsBefore
-              ? { cx: left + flow.repsBefore.cx, cy: flow.repsBefore.top + (DIAL_HEIGHT * flow.repsBefore.fontSize) / 2, width: 11.75 * flow.repsBefore.fontSize }
+            lastChange.to > lastChange.from && repsBefore
+              ? { cx: left + repsBefore.cx, cy: repsBefore.top + (DIAL_HEIGHT * repsBefore.fontSize) / 2, width: 11.75 * repsBefore.fontSize }
               : null
           }
           colors={colors}

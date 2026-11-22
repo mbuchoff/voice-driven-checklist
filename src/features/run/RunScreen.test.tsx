@@ -359,6 +359,8 @@ describe('RunScreen', () => {
       jest.useFakeTimers();
 
       fireEvent.press(screen.getByTestId('manual-next'));
+      // The cue starts just after the press (the screen moves first).
+      await act(async () => Promise.resolve());
 
       expect(onCue).toHaveBeenCalledWith('next');
       expect(playback.spoken).toEqual(['Item one']);
@@ -390,6 +392,7 @@ describe('RunScreen', () => {
       jest.useFakeTimers();
 
       fireEvent.press(screen.getByTestId('manual-next'));
+      await act(async () => Promise.resolve());
       act(() => jest.advanceTimersByTime(500));
       expect(playback.spoken).toEqual(['Item one']);
 
@@ -426,6 +429,7 @@ describe('RunScreen', () => {
       fireEvent.press(screen.getByTestId('manual-next'));
       await flush();
       fireEvent.press(screen.getByTestId('manual-previous'));
+      await flush();
 
       expect(onCue.mock.calls.map(([action]) => action)).toEqual(['repeat', 'next', 'previous']);
     });

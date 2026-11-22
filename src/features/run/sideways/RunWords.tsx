@@ -1,94 +1,63 @@
-import { useEffect, useLayoutEffect } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { memo } from 'react';
+import { Platform, StyleSheet } from 'react-native';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 
-import { EASE_IN_OUT, GLIDE } from './bezier';
+import { EASE_IN_OUT } from './bezier';
 import { RUN_FONT } from './runFonts';
-import { timingAfterMount } from './startAfterMount';
-import { GHOST_MAX_WIDTH, STEP_LETTER_SPACING, STEP_LINE_HEIGHT } from './runLayout';
-import { GHOST_LINE, GHOST_LINE_HEIGHT, type GhostLine, type WordRect } from './runScene';
+import { GHOST_FONT_SIZE, GHOST_MAX_WIDTH, STEP_LETTER_SPACING, STEP_LINE_HEIGHT } from './runLayout';
+import { GHOST_LINE, GHOST_LINE_HEIGHT, type Scene, type WordRect } from './runScene';
+import { linePose, wordPose, type Move } from './stepMoves';
 import { WAVE_MS, type RunClock } from './useRunClock';
+
+/** Roboto Flex's ascent plus descent, per font size (1900 + 500 of 2048). */
+const FONT_HEIGHT = (1900 + 500) / 2048;
 
 /** A step change's glide (650 ms, cubic-bezier(.22,.75,.2,1)). */
 export const STEP_MOVE_MS = 650;
-const linear = { duration: STEP_MOVE_MS, easing: Easing.linear };
 
 /** Android draws a blur filter from version 12; the web always does. */
 const canBlur = Platform.OS === 'web' || (Platform.OS === 'android' && Number(Platform.Version) >= 31);
 
-export type WordFlight = {
-  /** Arriving: where each word starts and how faint. */
-  from?: WordRect[] | null;
-  fromOpacity?: number;
-  /** Leaving: where each word goes and how faint it ends. */
-  to?: WordRect[] | null;
-  toOpacity?: number;
+/** What every word and line reads on the UI thread to know where it is. */
+export type MoveState = {
+  scenes: SharedValue<Scene[]>;
+  move: SharedValue<Move>;
+  t: SharedValue<number>;
+  lift: SharedValue<number>;
 };
 
-function lerpRect(a: WordRect, b: WordRect, t: number) {
-  'worklet';
-  return {
-    cx: a.cx + (b.cx - a.cx) * t,
-    cy: a.cy + (b.cy - a.cy) * t,
-    w: a.width * a.scale + (b.width * b.scale - a.width * a.scale) * t,
-    h: a.fontSize * a.scale + (b.fontSize * b.scale - a.fontSize * a.scale) * t,
-  };
-}
-
 function Word({
-  text,
+  step,
   index,
+  text,
   rest,
-  flight,
-  progress,
-  fade,
   wave,
+  state,
   clock,
-  lift,
   color,
 }: {
-  text: string;
+  step: number;
   index: number;
+  text: string;
+  /** Where the word sits when its step is current (its box is laid out there). */
   rest: WordRect;
-  flight: WordFlight;
-  progress: SharedValue<number>;
-  fade: SharedValue<number>;
   wave: number;
+  state: MoveState;
   clock: RunClock;
-  lift: SharedValue<number>;
   color: string;
 }) {
   const { fontSize } = rest;
   const lineHeight = STEP_LINE_HEIGHT * fontSize;
-  const from = flight.from?.[index] ?? null;
-  const to = flight.to?.[index] ?? null;
-  const fromOpacity = flight.fromOpacity ?? 1;
-  const toOpacity = flight.toOpacity ?? 1;
   const outer = useAnimatedStyle(() => {
-    const e = GLIDE(progress.value);
-    let rect = { cx: rest.cx, cy: rest.cy, w: rest.width * rest.scale, h: fontSize * rest.scale };
-    let opacity = 1;
-    if (from) {
-      rect = lerpRect(from, rest, e);
-      opacity = fromOpacity + (1 - fromOpacity) * e;
-    } else if (to) {
-      rect = lerpRect(rest, to, e);
-      opacity = 1 + (toOpacity - 1) * e;
-    }
+    const pose = wordPose(state.scenes.value, state.move.value, state.t.value, step, index);
+    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: 0 }, { scaleX: 1 }, { scaleY: 1 }] };
     return {
-      opacity: opacity * (1 - fade.value),
+      opacity: pose.opacity,
       transform: [
-        { translateX: rect.cx - rest.cx },
-        { translateY: rect.cy - rest.cy + lift.value },
-        { scaleX: rect.w / Math.max(1, rest.width) },
-        { scaleY: rect.h / fontSize },
+        { translateX: pose.cx - rest.cx },
+        { translateY: pose.cy - rest.cy + state.lift.value },
+        { scaleX: pose.w / Math.max(1, rest.width) },
+        { scaleY: pose.h / fontSize },
       ],
     };
   });
@@ -118,17 +87,21 @@ function Word({
         outer,
       ]}
     >
+      {/* The text keeps its full height (ascent and descent), placed so its
+          baseline sits where the 1.08 line puts it: a shorter text box cuts
+          off descenders like the g of "Lunges" on Android. */}
       <Animated.Text
         numberOfLines={1}
         style={[
           {
+            position: 'absolute',
+            left: 0,
+            top: ((STEP_LINE_HEIGHT - FONT_HEIGHT) / 2) * fontSize,
             fontFamily: RUN_FONT.display760,
             fontSize,
-            lineHeight,
             letterSpacing: STEP_LETTER_SPACING * fontSize,
             color,
             includeFontPadding: false,
-            textAlignVertical: 'center',
             paddingLeft: 1,
           },
           inner,
@@ -141,158 +114,88 @@ function Word({
 }
 
 /**
- * A step's words, each drawn on its own so it can bob in the word wave and
- * fly word by word between the step and its neighbours' lines.
+ * A step's words, drawn one by one so each bobs in the word wave and flies
+ * on its own between the step and its neighbours' lines. They stay mounted
+ * while the step is near the current one; where they are is worked out on
+ * the UI thread, so a step change starts without creating any view.
  */
-export function StepWords({
+export const StepWords = memo(function StepWords({
+  step,
   words,
   rects,
-  flight,
-  fading,
   wave,
+  state,
   clock,
-  lift,
   color,
-  onDone,
-  progressOut,
 }: {
+  step: number;
   words: string[];
   rects: WordRect[];
-  flight: WordFlight;
-  /** An older leaving step fades where it is instead. */
-  fading?: boolean;
   wave: number;
+  state: MoveState;
   clock: RunClock;
-  lift: SharedValue<number>;
   color: string;
-  onDone?: () => void;
-  /** Its flight's progress, for a quick second press to start from where the words are. */
-  progressOut?: (progress: SharedValue<number>) => void;
 }) {
-  const moving = !!(flight.from || flight.to);
-  const progress = useSharedValue(moving ? 0 : 1);
-  const fade = useSharedValue(0);
-  // Starts once the words exist on the UI thread, from its first frame.
-  useLayoutEffect(() => {
-    progressOut?.(progress);
-    if (!moving) return;
-    timingAfterMount(progress, 0, 1, linear, flight.to ? onDone : undefined);
-    // A flight runs once, from mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    if (!fading) return;
-    fade.value = withTiming(1, { duration: STEP_MOVE_MS * 0.4, easing: Easing.bezier(0, 0, 0.58, 1) }, (finished) => {
-      if (finished && onDone) scheduleOnRN(onDone);
-    });
-  }, [fade, fading, onDone]);
   return (
     <>
-      {words.map((word, i) => (
-        <Word
-          key={i}
-          text={word}
-          index={i}
-          rest={rects[i]}
-          flight={flight}
-          progress={progress}
-          fade={fade}
-          wave={wave}
-          clock={clock}
-          lift={lift}
-          color={color}
-        />
-      ))}
+      {words.map((word, i) =>
+        rects[i] ? (
+          <Word key={i} step={step} index={i} text={word} rest={rects[i]} wave={wave} state={state} clock={clock} color={color} />
+        ) : null,
+      )}
     </>
   );
-}
-
-export type LineMove =
-  | { kind: 'from'; line: GhostLine }
-  | { kind: 'fadeIn'; dy: number }
-  | { kind: 'leave' }
-  | null;
+});
 
 /**
- * A neighbouring step's line: the previous step above the current one, or a
- * later one in the list below. It can slide from where an old line was, fade
- * in, or leave upward.
+ * A neighbouring step's line: above the current step, or in the list below.
+ * Every step's line stays mounted; on the UI thread each slides along the
+ * list, drops in, leaves upward or hides while words fly out of or into it.
  */
-export function GhostText({
-  line,
-  move,
-  hidden,
-  lift,
+export const StepLine = memo(function StepLine({
+  step,
+  text,
+  blur,
+  state,
   color,
-  onDone,
 }: {
-  line: GhostLine;
-  move: LineMove;
-  hidden?: boolean;
-  lift: SharedValue<number>;
+  step: number;
+  text: string;
+  /** Later lines in the list are a touch blurrier (set at rest). */
+  blur: number;
+  state: MoveState;
   color: string;
-  onDone?: () => void;
 }) {
-  const progress = useSharedValue(move ? 0 : 1);
-  useLayoutEffect(() => {
-    if (!move) return;
-    const duration = move.kind === 'leave' ? STEP_MOVE_MS * 0.7 : STEP_MOVE_MS;
-    timingAfterMount(progress, 0, 1, { duration, easing: Easing.linear }, onDone);
-    // Each line moves once, from mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   const style = useAnimatedStyle(() => {
-    const e = GLIDE(progress.value);
-    let dx = 0;
-    let dy = 0;
-    let scale = line.scale;
-    let opacity = line.opacity;
-    if (move?.kind === 'from') {
-      const src = move.line;
-      dx = (src.cx - line.cx) * (1 - e);
-      dy = (src.cy - line.cy) * (1 - e);
-      scale = (src.fontSize * src.scale) / line.fontSize + (line.scale - (src.fontSize * src.scale) / line.fontSize) * e;
-      opacity = src.opacity + (line.opacity - src.opacity) * e;
-    } else if (move?.kind === 'fadeIn') {
-      dy = move.dy * (1 - e);
-      opacity = line.opacity * e;
-    } else if (move?.kind === 'leave') {
-      dy = -24 * e;
-      opacity = line.opacity * (1 - e);
-    }
+    const pose = linePose(state.scenes.value, state.move.value, state.t.value, step);
+    if (!pose) return { opacity: 0, transform: [{ translateX: 0 }, { translateY: 0 }, { scale: 1 }] };
     return {
-      opacity: hidden ? 0 : opacity,
-      transform: [{ translateX: dx }, { translateY: dy + lift.value }, { scale }],
+      opacity: pose.opacity,
+      transform: [
+        { translateX: pose.cx - GHOST_MAX_WIDTH / 2 },
+        { translateY: pose.cy - GHOST_LINE / 2 + state.lift.value },
+        { scale: pose.size / GHOST_FONT_SIZE },
+      ],
     };
   });
-  const lineHeight = line.fontSize * GHOST_LINE_HEIGHT;
   return (
     <Animated.View
       pointerEvents="none"
-      style={[
-        {
-          position: 'absolute',
-          left: line.cx - GHOST_MAX_WIDTH / 2,
-          top: line.cy - GHOST_LINE / 2,
-          width: GHOST_MAX_WIDTH,
-          height: GHOST_LINE,
-        },
-        style,
-      ]}
+      style={[{ position: 'absolute', left: 0, top: 0, width: GHOST_MAX_WIDTH, height: GHOST_LINE }, style]}
     >
       <Animated.Text
         numberOfLines={1}
         style={[
           styles.ghost,
-          { fontSize: line.fontSize, lineHeight, color },
-          canBlur && line.blur > 0 ? { filter: `blur(${line.blur}px)` } : null,
+          { fontSize: GHOST_FONT_SIZE, lineHeight: GHOST_FONT_SIZE * GHOST_LINE_HEIGHT, color },
+          canBlur && blur > 0 ? { filter: `blur(${blur}px)` } : null,
         ]}
       >
-        {line.text}
+        {text}
       </Animated.Text>
     </Animated.View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   ghost: {
@@ -301,11 +204,3 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
   },
 });
-
-export function WordsLayer({ children }: { children: React.ReactNode }) {
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {children}
-    </View>
-  );
-}
