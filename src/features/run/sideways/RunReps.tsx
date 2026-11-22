@@ -159,6 +159,7 @@ export const StepReps = memo(function StepReps({
   onChange: (step: number, n: number) => void;
   onConfirm: (step: number) => void;
   onReopen: (step: number) => void;
+  /** Told the height (in em) its dial and label take: every step's reps are placed by it. */
   onEmHeight: (height: number) => void;
   /** Where its corner card's "reps" sits (stage coordinates), once measured. */
   cardReps: LabelPlace | null;
@@ -203,8 +204,12 @@ export const StepReps = memo(function StepReps({
       accessibilityElementsHidden={!active}
     >
       <View
+        testID={`run-reps-body-${stepIndex}`}
         style={{ alignItems: 'center' }}
-        onLayout={(event) => onEmHeight(event.nativeEvent.layout.height / em)}
+        // Every step's reps are placed by the height of a dial and its label
+        // (one value for all steps); a confirmed count is shorter but sits
+        // where its dial was, so it doesn't report.
+        onLayout={confirmed ? undefined : (event) => onEmHeight(event.nativeEvent.layout.height / em)}
       >
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, carry.styles.restCarried]}>
           <Haze colors={colors} />
