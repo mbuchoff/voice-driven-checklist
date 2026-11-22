@@ -11,13 +11,14 @@ const BUTTON_WIDTH = 40;
 const BUTTON_ROOM = 38;
 const EDGE = 20;
 
-/** The top bar, the step-and-time unit, and the button column. */
+/** The top bar, the step-and-time unit, the button column, and the lower-left corner card's place (inside the insets). */
 export function screenFrame(width: number, height: number) {
   return {
     top: { left: EDGE, top: 12, width: width - EDGE * 2, height: 46 },
     // Full height: the top bar and the neighbouring steps float over its edges.
     unit: { left: EDGE, top: 0, width: width - EDGE - BUTTON_WIDTH - BUTTON_ROOM, height },
     buttons: { left: width - EDGE - BUTTON_WIDTH, top: 66, width: BUTTON_WIDTH, height: height - 66 - 16 },
+    corner: { left: 18, bottom: 12 },
   };
 }
 

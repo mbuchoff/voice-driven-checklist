@@ -303,6 +303,7 @@ export const StepCarry = memo(function StepCarry({
   target,
   confirmed,
   stage,
+  cardAt,
   colors,
   state,
   onChange,
@@ -321,6 +322,8 @@ export const StepCarry = memo(function StepCarry({
   onLabel: (step: number, label: CardLabel) => void;
   /** The stage's top left on screen: the card sits in the screen's corner, outside the stage, but measures itself in the stage's coordinates. */
   stage: { left: number; top: number };
+  /** Where the card sits on screen: its left edge, and its bottom edge up from the screen's bottom. */
+  cardAt: { left: number; bottom: number };
   colors: RunColors;
   state: MoveState;
   onChange: (step: number, n: number) => void;
@@ -392,8 +395,8 @@ export const StepCarry = memo(function StepCarry({
       style={[
         {
           position: 'absolute',
-          left: 18,
-          bottom: 12,
+          left: cardAt.left,
+          bottom: cardAt.bottom,
           zIndex: 4,
           alignItems: 'center',
           gap: 2,

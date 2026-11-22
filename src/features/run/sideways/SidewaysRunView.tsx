@@ -88,6 +88,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // screen: every step's layout and motion is in the stage's coordinates.
   const frame = useMemo(() => screenFrame(width, height), [height, width]);
   const stage = useMemo(() => ({ left: insets.left + frame.unit.left, top: frame.unit.top }), [frame, insets.left]);
+  const cardAt = useMemo(() => ({ left: insets.left + frame.corner.left, bottom: frame.corner.bottom }), [frame, insets.left]);
   const clock = useRunClock();
   const [widths, setWidths] = useState<Record<string, number> | null>(null);
   const [repsEm, setRepsEm] = useState<number | null>(null);
@@ -272,6 +273,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             target={s.targetReps}
             confirmed={!!props.confirmed[k]}
             stage={stage}
+            cardAt={cardAt}
             colors={colors}
             state={stepMotion.state}
             onChange={onSetReps}
@@ -337,6 +339,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         microphoneRefused={props.microphoneRefused}
         playbackAvailable={props.playbackAvailable}
         colors={colors}
+        insetRight={insets.right}
       />
       </View>
     </View>

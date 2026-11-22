@@ -64,6 +64,17 @@ describe('RunScreen reps', () => {
     expect(screen.queryByTestId('run-carry-0')).toBeNull();
   });
 
+  it('keeps the corner card and the voice card clear of the screen\'s side insets', async () => {
+    setup({ snapshot: morning, insets: { left: 48, right: 32, top: 0, bottom: 0 } });
+    await flush();
+    await next();
+    fireEvent.press(screen.getByTestId('run-mic'));
+    await flush();
+
+    expect(screen.getByTestId('run-carry-0')).toHaveStyle({ left: 48 + 18 });
+    expect(screen.getByTestId('voice-card')).toHaveStyle({ right: 32 + 14 });
+  });
+
   it('announces a step\'s timer and reps on arrival with TalkBack', async () => {
     const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => undefined);
     setup({

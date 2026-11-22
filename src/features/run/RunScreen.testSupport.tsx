@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react-native';
+import { SafeAreaInsetsContext, type EdgeInsets } from 'react-native-safe-area-context';
 
 import { DevicePreferencesProvider } from '@/src/features/settings/DevicePreferencesProvider';
 import { MemoryDevicePreferenceStore } from '@/src/features/settings/preferences';
@@ -34,7 +35,11 @@ type RunRenderOptions = Partial<
     | 'onSaveReps'
     | 'confirmLeave'
   >
-> & { snapshot?: RoutineRunSnapshot };
+> & {
+  snapshot?: RoutineRunSnapshot;
+  /** The screen's safe-area insets (a camera cutout or navigation bar at a side). */
+  insets?: EdgeInsets;
+};
 
 export function setupRunScreen(options: RunRenderOptions = {}) {
   const playback = new FakeSpeechPlaybackAdapter();
@@ -48,6 +53,7 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
   };
 
   const utils = render(
+    <SafeAreaInsetsContext.Provider value={options.insets ?? null}>
     <DevicePreferencesProvider store={new MemoryDevicePreferenceStore()}>
       <RunScreen
         snapshot={options.snapshot ?? runSnapshot}
@@ -64,7 +70,8 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
         onSaveReps={options.onSaveReps}
         confirmLeave={options.confirmLeave}
       />
-    </DevicePreferencesProvider>,
+    </DevicePreferencesProvider>
+    </SafeAreaInsetsContext.Provider>,
   );
 
   return {

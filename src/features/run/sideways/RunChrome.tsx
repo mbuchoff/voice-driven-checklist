@@ -100,6 +100,7 @@ export function VoiceCard({
   microphoneRefused,
   playbackAvailable,
   colors,
+  insetRight,
 }: {
   open: boolean;
   state: MicState;
@@ -108,6 +109,8 @@ export function VoiceCard({
   microphoneRefused: boolean;
   playbackAvailable: boolean;
   colors: RunColors;
+  /** The screen's inset on the right (a cutout or navigation bar): the card keeps clear of it. */
+  insetRight: number;
 }) {
   const shown = useSharedValue(open ? 1 : 0);
   useEffect(() => {
@@ -130,7 +133,7 @@ export function VoiceCard({
         {
           position: 'absolute',
           top: 62,
-          right: 14,
+          right: 14 + insetRight,
           width: 270,
           zIndex: 7,
           paddingVertical: 14,

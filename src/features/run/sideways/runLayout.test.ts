@@ -8,11 +8,12 @@ import {
 } from './runLayout';
 
 describe('screenFrame', () => {
-  it('puts the step and time on the left, the buttons in a column on the right, and the top bar across', () => {
+  it('puts the step and time on the left, the buttons in a column on the right, the top bar across, and the corner card in the lower left', () => {
     expect(screenFrame(915, 412)).toEqual({
       top: { left: 20, top: 12, width: 875, height: 46 },
       unit: { left: 20, top: 0, width: 817, height: 412 },
       buttons: { left: 855, top: 66, width: 40, height: 330 },
+      corner: { left: 18, bottom: 12 },
     });
   });
 
