@@ -27,6 +27,32 @@ A step that has a timer.
 A step's timer running down during a run, starting the moment the run reaches that step.
 _Avoid_: Timer (for the running clock)
 
+**Target reps**:
+The number of repetitions set on a step. You set it in the editor; each finished run replaces it with that step's confirmed reps.
+_Avoid_: Goal, reps target
+
+**Step with reps**:
+A step that has target reps.
+_Avoid_: Reps step
+
+**Reps**:
+The number of repetitions logged for a step with reps during a run. They start at the step's target reps.
+_Avoid_: Count, score, result
+
+**Confirmed reps**:
+Reps you accepted with ✓.
+_Avoid_: Confirmed count
+
+**Unconfirmed reps for former steps**:
+Reps for a step you moved past without confirming them. They wait in the lower-left corner of the next step until you confirm them there; moving on again leaves them unconfirmed until the screen that ends the run, where you confirm them at the latest.
+_Avoid_: Carried count, carried reps
+
+**Finished run**:
+A run that reached the end with every step's reps confirmed. Only a finished run changes target reps.
+
+**Stopped run**:
+A run left before it finished. It changes nothing in the routine.
+
 **Recent time chips**:
 One-tap timer choices made from the timers used since the app started or the account last changed.
 _Avoid_: Suggestions, remembered times, session times

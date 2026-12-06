@@ -22,6 +22,7 @@ function setup(initial: Partial<Props> = {}) {
     arrival: 1,
     active: true,
     keepsRunningInBackground: true,
+    paused: false,
     onExpire,
     ...initial,
   };
@@ -165,5 +166,47 @@ describe('useStepCountdown', () => {
     jest.mocked(releaseCountdownWakeLock).mockClear();
     unmount();
     expect(releaseCountdownWakeLock).toHaveBeenCalled();
+  });
+  describe('pause', () => {
+    it('holds the time left while paused, however long, and counts on from it on resume', () => {
+      const { result, rerender, props, onExpire } = setup({ timerSeconds: 30 });
+      act(() => jest.advanceTimersByTime(10_000));
+      rerender({ ...props, paused: true });
+      act(() => jest.advanceTimersByTime(120_000));
+      expect(result.current?.remainingSeconds).toBe(20);
+      expect(onExpire).not.toHaveBeenCalled();
+
+      rerender({ ...props, paused: false });
+      act(() => jest.advanceTimersByTime(19_800));
+      expect(onExpire).not.toHaveBeenCalled();
+      act(() => jest.advanceTimersByTime(400));
+      expect(onExpire).toHaveBeenCalledTimes(1);
+    });
+
+    // Previous more than 2 s in restarts the timer as a new arrival; a paused timer stays paused, now full.
+    it('starts a new arrival paused at its full time when the run is paused', () => {
+      const { result, rerender, props } = setup({ timerSeconds: 45 });
+      act(() => jest.advanceTimersByTime(10_000));
+      rerender({ ...props, paused: true });
+      rerender({ ...props, paused: true, arrival: 2 });
+      act(() => jest.advanceTimersByTime(30_000));
+      expect(result.current?.remainingSeconds).toBe(45);
+    });
+
+    it('lets go of the wake lock while paused and takes it again for the time left on resume', () => {
+      const { rerender, props } = setup({ timerSeconds: 30 });
+      act(() => jest.advanceTimersByTime(10_000));
+      jest.mocked(acquireCountdownWakeLock).mockClear();
+      rerender({ ...props, paused: true });
+      expect(releaseCountdownWakeLock).toHaveBeenCalled();
+      rerender({ ...props, paused: false });
+      expect(acquireCountdownWakeLock).toHaveBeenCalledWith(20_000 + 60_000);
+    });
+
+    it('reports the time left in milliseconds for smooth drawing', () => {
+      const { result } = setup({ timerSeconds: 30 });
+      act(() => jest.advanceTimersByTime(10_250));
+      expect(result.current?.remainingMs).toBe(19_750);
+    });
   });
 });

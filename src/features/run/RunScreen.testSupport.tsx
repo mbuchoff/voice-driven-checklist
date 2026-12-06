@@ -1,4 +1,5 @@
 import { act, render } from '@testing-library/react-native';
+import { SafeAreaInsetsContext, type EdgeInsets } from 'react-native-safe-area-context';
 
 import { DevicePreferencesProvider } from '@/src/features/settings/DevicePreferencesProvider';
 import { MemoryDevicePreferenceStore } from '@/src/features/settings/preferences';
@@ -14,9 +15,9 @@ export const runSnapshot: RoutineRunSnapshot = {
   routineId: 'cl-1',
   routineTitle: 'Demo',
   steps: [
-    { id: 'i1', text: 'Item one', order: 0, timerSeconds: null },
-    { id: 'i2', text: 'Item two', order: 1, timerSeconds: null },
-    { id: 'i3', text: 'Item three', order: 2, timerSeconds: null },
+    { id: 'i1', text: 'Item one', order: 0, timerSeconds: null, targetReps: null },
+    { id: 'i2', text: 'Item two', order: 1, timerSeconds: null, targetReps: null },
+    { id: 'i3', text: 'Item three', order: 2, timerSeconds: null, targetReps: null },
   ],
 };
 
@@ -31,8 +32,14 @@ type RunRenderOptions = Partial<
     | 'initialAvailability'
     | 'onCue'
     | 'screenReaderEnabled'
+    | 'onSaveReps'
+    | 'confirmLeave'
   >
-> & { snapshot?: RoutineRunSnapshot };
+> & {
+  snapshot?: RoutineRunSnapshot;
+  /** The screen's safe-area insets (a camera cutout or navigation bar at a side). */
+  insets?: EdgeInsets;
+};
 
 export function setupRunScreen(options: RunRenderOptions = {}) {
   const playback = new FakeSpeechPlaybackAdapter();
@@ -46,6 +53,7 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
   };
 
   const utils = render(
+    <SafeAreaInsetsContext.Provider value={options.insets ?? null}>
     <DevicePreferencesProvider store={new MemoryDevicePreferenceStore()}>
       <RunScreen
         snapshot={options.snapshot ?? runSnapshot}
@@ -59,8 +67,11 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
         screenReaderEnabled={options.screenReaderEnabled}
         onVoiceRunStart={options.onVoiceRunStart}
         onVoiceRunStop={options.onVoiceRunStop}
+        onSaveReps={options.onSaveReps}
+        confirmLeave={options.confirmLeave}
       />
-    </DevicePreferencesProvider>,
+    </DevicePreferencesProvider>
+    </SafeAreaInsetsContext.Provider>,
   );
 
   return {

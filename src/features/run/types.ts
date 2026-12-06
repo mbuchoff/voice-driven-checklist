@@ -6,28 +6,49 @@ export type RoutineRunSnapshot = {
   steps: Step[];
 };
 
-export type RunStatus = 'idle' | 'speaking' | 'listening' | 'manual' | 'completed';
+/** A step with reps' reps in this run: its target, the count on its dial (it starts at the target), and whether it's confirmed. */
+export type StepRunReps = { target: number; value: number; confirmed: boolean };
+
+/**
+ * A step change the run is about to make, as the screen draws it: the step it
+ * goes to (the same one for a timer restart), and whether the leaving step's
+ * reps (not confirmed) go to wait in the corner card.
+ */
+export type StepMove = { to: number; waits: boolean };
+
+export type RunStatus = 'speaking' | 'listening' | 'manual' | 'completed';
 
 export type RoutineRunState = {
   status: RunStatus;
-  snapshot: RoutineRunSnapshot | null;
+  snapshot: RoutineRunSnapshot;
   currentStepIndex: number;
   voiceControlAvailable: boolean;
+  /** Voice is off because the microphone was refused (the voice card says to allow it). */
+  microphoneRefused: boolean;
   spokenPlaybackAvailable: boolean;
   latestRecognizedPhrase: string;
   /**
    * Increments every time the current step should be re-presented (initial
-   * mount, NEXT-advance, REPEAT, PREVIOUS, RESTART). The run-screen
+   * mount, NEXT-advance, REPEAT, PREVIOUS). The run-screen
    * orchestrator depends on this so that REPEAT can re-trigger speech even
    * when the index and status are unchanged.
    */
   playbackTick: number;
   /**
    * Increments each time the run arrives at a step (start, next, previous,
-   * restart), but not on a repeat, so a step's countdown starts on arrival
+   * restarting its timer), but not on a repeat, so a step's countdown starts on arrival
    * and a repeat leaves it running.
    */
   arrival: number;
+  /** Each step's reps in this run, by step index; null for a step without reps. */
+  reps: (StepRunReps | null)[];
+  /**
+   * The step just left without confirming its reps: they wait in the next
+   * step's lower-left corner until confirmed (or until the run moves on again).
+   */
+  waitingIndex: number | null;
+  /** A timed step's countdown is paused. */
+  paused: boolean;
 };
 
 export type RunAction =
@@ -35,10 +56,16 @@ export type RunAction =
   // arrival already left is ignored, so a step is left only once.
   | { type: 'NEXT'; arrival: number }
   | { type: 'REPEAT' }
-  | { type: 'PREVIOUS'; arrival: number }
-  | { type: 'RESTART' }
+  // Previous goes back a step, or restarts a timed step's timer more than
+  // 2 s in (decided from the time left on its countdown right then, null
+  // for an untimed step), or does nothing on the first step.
+  | { type: 'PREVIOUS'; arrival: number; remainingMs: number | null }
+  | { type: 'SET_REPS'; index: number; reps: number }
+  | { type: 'CONFIRM_REPS'; index: number }
+  | { type: 'REOPEN_REPS'; index: number }
+  | { type: 'PAUSE' }
+  | { type: 'RESUME' }
   | { type: 'RECOGNIZED_PHRASE'; phrase: string }
-  | { type: 'VOICE_UNAVAILABLE' }
+  | { type: 'VOICE_UNAVAILABLE'; microphoneRefused?: boolean }
   | { type: 'PLAYBACK_UNAVAILABLE' }
-  | { type: 'PLAYBACK_FINISHED' }
-  | { type: 'DISCARD_RUN' };
+  | { type: 'PLAYBACK_FINISHED' };

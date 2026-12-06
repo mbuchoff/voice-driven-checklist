@@ -52,6 +52,8 @@ import {
 const e2eRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixturePath = resolve(e2eRoot, 'fixtures/17-routines.json');
 const timedFixturePath = resolve(e2eRoot, 'fixtures/timed-routine.json');
+const repsFixturePath = resolve(e2eRoot, 'fixtures/reps-routine.json');
+const repsTitle = 'E2E Reps Routine';
 const fixture = JSON.parse(await readFile(fixturePath, 'utf8'));
 const expectedTitles = fixture.checklists.map(({ title }) => title);
 const firstTitle = expectedTitles[0];
@@ -225,13 +227,16 @@ async function editLastStep() {
     inputRect.y + inputRect.height <= windowRect.height,
     'focused editor row should remain above the resized keyboard viewport',
   );
-  // A timer from the open step's chips, and one from the timer panel.
-  // The times show under the open step and the list scrolls them above the
-  // keyboard; tap them once they've stopped moving.
+  // A timer from the open step's chips, and one from the panel. The switch's
+  // Timer half shows the times under the open step, and the list scrolls
+  // them above the keyboard; tap them once they've stopped moving.
+  await (await waitForDisplayed(byId(driver, 'step-switch-10-timer'))).click();
   const thirtySeconds = await waitForDisplayed(byId(driver, 'step-chip-10-30'));
   await (await waitForSettled(driver, thirtySeconds)).click();
-  // The step stays open; tapping the step above moves to it, times and all.
+  // The step stays open; tapping the step above moves to it, and its own
+  // Timer half shows its times and ⋯.
   await (await scrollToLabel(driver, `Edit step 10: ${fixture.checklists[0].items[9].text}`)).click();
+  await (await waitForDisplayed(byId(driver, 'step-switch-9-timer'))).click();
   const more = await waitForDisplayed(byId(driver, 'step-more-9'));
   await (await waitForSettled(driver, more)).click();
   await waitForDisplayed(byId(driver, 'timer-panel'));
@@ -244,6 +249,53 @@ async function editLastStep() {
   await byId(driver, 'save').click();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
   await expectTopTitle(firstTitle);
+}
+
+/** Exports a backup from Settings (open) and returns it, parsed; the file is kept as an artifact. */
+async function exportBackup(label) {
+  const exportName = `voice-checklist-e2e-${label}-${runId}.json`;
+  const exportPath = `/sdcard/Download/${exportName}`;
+  createdDocuments.add(exportPath);
+  const exportButton = await scrollToLabel(driver, 'Export backup');
+  await exportButton.click();
+  await finishAndroidSaveDialog(exportName);
+  await waitForDisplayed(byId(driver, 'settings-safe-area'), 30_000);
+  const exportedFiles = adb(['shell', 'find', '/sdcard/Download', '-maxdepth', '1', '-name', exportName], { capture: true }).trim();
+  assert.notEqual(exportedFiles, '', 'Android export should write a backup file');
+  const exportedText = adb(['shell', 'cat', exportPath], { capture: true });
+  await writeFile(resolve(process.env.E2E_ARTIFACT_DIR, `${label}-backup.json`), exportedText);
+  return JSON.parse(exportedText);
+}
+
+/** Taps text where it's drawn, such as a number on a reps dial (a number is tapped to pick it). */
+async function tapShownText(text) {
+  const matches = await driver.$$(`android=new UiSelector().text("${text}")`);
+  for (const element of matches) {
+    if (await element.isDisplayed()) {
+      await element.click();
+      return;
+    }
+  }
+  throw new Error(`nothing showing "${text}"`);
+}
+
+/** Holds the run's ✕ until the run stops (it takes 1.2 s). */
+async function holdToStopRun() {
+  const stop = await waitForDisplayed(byId(driver, 'stop-hold-control'));
+  const { x, y, width, height } = await elementRect(driver, stop);
+  await driver
+    .action('pointer', { parameters: { pointerType: 'touch' } })
+    .move({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) })
+    .down()
+    .pause(2_000)
+    .up()
+    .perform();
+  await driver.releaseActions();
+}
+
+/** A step's badge as TalkBack reads it, in the open editor. */
+async function badgeLabel(index) {
+  return (await waitForDisplayed(byId(driver, `step-clock-${index}`))).getAttribute('content-desc');
 }
 
 before(async () => {
@@ -526,9 +578,87 @@ scenario('run: stops with confirmation and completes all steps', { timeout: 5 * 
   }
   await waitForDisplayed(byId(driver, 'completion-screen'), 30_000);
   await capture(driver, '06-run-completion');
+  // Next went past Stretch's count without a ✓: "Back to Routines" waits for it.
+  const counted = fixture.checklists[0].items.findIndex(({ reps }) => reps != null);
+  assert.equal(await byId(driver, 'completion-return').isEnabled(), false);
+  await byId(driver, `completion-confirm-${counted}`).click();
+  await waitForDisplayed(byId(driver, `completion-confirmed-${counted}`));
   await byId(driver, 'completion-return').click();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
   await expectTopTitle(firstTitle);
+});
+
+scenario('editor-reps: a step gets reps from its switch, shown on its badge and kept in a backup', { timeout: 5 * 60_000 }, async () => {
+  await importFreshLibrary({ path: repsFixturePath, titles: [repsTitle] });
+  await openEditor(repsTitle);
+  await (await scrollToLabel(driver, 'Edit step 1: Jumping jacks')).click();
+  await (await waitForDisplayed(byId(driver, 'step-switch-0-reps'))).click();
+  const twenty = await waitForDisplayed(byId(driver, 'step-reps-chip-0-20'));
+  await (await waitForSettled(driver, twenty)).click();
+  if (await driver.isKeyboardShown()) await driver.hideKeyboard();
+  await byId(driver, 'save').click();
+  await waitForDisplayed(byId(driver, 'library-safe-area'));
+
+  // The closed step's badge: the clock and the tally.
+  await openEditor(repsTitle);
+  assert.equal(await badgeLabel(0), 'Timer and reps for step 1: 30 seconds, 20 reps');
+  await capture(driver, '10-editor-reps-badge');
+  await driver.back();
+  await waitForDisplayed(byId(driver, 'library-safe-area'));
+
+  await openSettings();
+  const exported = await exportBackup('editor-reps');
+  assert.deepEqual(exported.checklists[0].items, [
+    { text: 'Jumping jacks', timer: 30, reps: 20 },
+    { text: 'Squats', reps: 15 },
+    { text: 'Stretch' },
+  ]);
+  await returnFromSettings();
+});
+
+scenario('counted-run: a finished run\'s confirmed reps become the step\'s target', { timeout: 5 * 60_000 }, async () => {
+  await importFreshLibrary({ path: repsFixturePath, titles: [repsTitle] });
+  grantRunPermissions();
+  await tapLabel(driver, `Start ${repsTitle}`);
+  await waitForDisplayed(byId(driver, 'run-header'), 45_000);
+  assert.equal(await driver.getOrientation(), 'LANDSCAPE');
+  await byId(driver, 'manual-next').click();
+  await waitForDisplayed(byId(driver, 'run-reps-dial-1'));
+  // Two numbers right of the target is still in the dial (three out is faded away over the ✓).
+  await tapShownText('17');
+  await byId(driver, 'run-reps-confirm-1').click();
+  await waitForDisplayed(byId(driver, 'run-reps-confirmed-1'));
+  await capture(driver, '11-counted-run-confirmed');
+  await byId(driver, 'manual-next').click();
+  await byId(driver, 'manual-next').click();
+  await waitForDisplayed(byId(driver, 'completion-screen'), 30_000);
+  await byId(driver, 'completion-return').click();
+  await waitForDisplayed(byId(driver, 'library-safe-area'));
+  assert.equal(await driver.getOrientation(), 'PORTRAIT');
+
+  await openEditor(repsTitle);
+  assert.equal(await badgeLabel(1), 'Reps for step 2: 17 reps');
+  await driver.back();
+  await waitForDisplayed(byId(driver, 'library-safe-area'));
+});
+
+scenario('stopped-run: a run stopped part way leaves the targets as they were', { timeout: 5 * 60_000 }, async () => {
+  await importFreshLibrary({ path: repsFixturePath, titles: [repsTitle] });
+  grantRunPermissions();
+  await tapLabel(driver, `Start ${repsTitle}`);
+  await waitForDisplayed(byId(driver, 'run-header'), 45_000);
+  await byId(driver, 'manual-next').click();
+  await waitForDisplayed(byId(driver, 'run-reps-dial-1'));
+  await tapShownText('17');
+  await byId(driver, 'run-reps-confirm-1').click();
+  await waitForDisplayed(byId(driver, 'run-reps-confirmed-1'));
+  await holdToStopRun();
+  await waitForDisplayed(byId(driver, 'library-safe-area'), 30_000);
+
+  await openEditor(repsTitle);
+  assert.equal(await badgeLabel(1), 'Reps for step 2: 15 reps');
+  await driver.back();
+  await waitForDisplayed(byId(driver, 'library-safe-area'));
 });
 
 scenario('create-delete: prepends a routine and deletes it from its editor', { timeout: 4 * 60_000 }, async () => {
@@ -594,29 +724,7 @@ scenario('editor-settings-backup: preserves a keyboard edit through settings and
   );
   assert.equal(await localAccount.isDisplayed(), true);
 
-  const exportName = `voice-checklist-e2e-export-${runId}.json`;
-  const exportPath = `/sdcard/Download/${exportName}`;
-  createdDocuments.add(exportPath);
-  const exportButton = await scrollToLabel(driver, 'Export backup');
-  await exportButton.click();
-  await finishAndroidSaveDialog(exportName);
-  await waitForDisplayed(byId(driver, 'settings-safe-area'), 30_000);
-  const exportedFiles = adb(
-    [
-      'shell',
-      'find',
-      '/sdcard/Download',
-      '-maxdepth',
-      '1',
-      '-name',
-      exportName,
-    ],
-    { capture: true },
-  ).trim();
-  assert.notEqual(exportedFiles, '', 'Android export should write a backup file');
-  const exportedText = adb(['shell', 'cat', exportPath], { capture: true });
-  await writeFile(resolve(process.env.E2E_ARTIFACT_DIR, 'exported-backup.json'), exportedText);
-  const exported = JSON.parse(exportedText);
+  const exported = await exportBackup('export');
   assert.deepEqual(Object.keys(exported).sort(), ['checklists', 'exportedAt', 'format', 'version']);
   assert.equal(exported.format, 'voice-driven-checklist-backup');
   assert.equal(exported.version, 1);

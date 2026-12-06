@@ -1,14 +1,17 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import * as ScreenOrientation from 'expo-screen-orientation';
+import { setStatusBarHidden } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Text, View } from 'react-native';
 
 import { confirmAction } from '@/src/components/confirm';
 import { useDatabase } from '@/src/db/DatabaseProvider';
-import { RunScreen } from '@/src/features/run/RunScreen';
+import { RunScreen, type RunScreenProps } from '@/src/features/run/RunScreen';
 import { createSnapshot } from '@/src/features/run/snapshot';
 import { requestRunStopConfirmation } from '@/src/features/run/stopConfirmation';
 import type { RoutineRunSnapshot } from '@/src/features/run/types';
-import { getRoutine } from '@/src/features/routines/repository';
+import { getRoutine, saveConfirmedReps } from '@/src/features/routines/repository';
+import type { ConfirmedReps } from '@/src/features/routines/types';
 import { useDevicePreferences } from '@/src/features/settings/DevicePreferencesProvider';
 import { CueSoundPlayer } from '@/src/services/audio/CueSoundPlayer';
 import type { CueAction } from '@/src/services/audio/cues';
@@ -26,7 +29,7 @@ type LoadState =
   | {
       kind: 'ready';
       snapshot: RoutineRunSnapshot;
-      initialAvailability: { spokenPlaybackAvailable: boolean; voiceControlAvailable: boolean };
+      initialAvailability: RunScreenProps['initialAvailability'];
     };
 
 export default function RunRoute() {
@@ -92,9 +95,11 @@ export default function RunRoute() {
       const snapshot = createSnapshot(routine);
       const playbackAvail = await adapters.playback.isAvailable();
       let voiceAvail = await adapters.recognition.isAvailable();
+      let microphoneRefused = false;
       if (voiceAvail) {
         const perm = await adapters.recognition.requestPermissionsIfNeeded();
         if (perm !== 'granted') voiceAvail = false;
+        microphoneRefused = perm === 'denied';
       }
       if (cancelled) return;
       setLoadState({
@@ -103,6 +108,7 @@ export default function RunRoute() {
         initialAvailability: {
           spokenPlaybackAvailable: playbackAvail,
           voiceControlAvailable: voiceAvail,
+          microphoneRefused,
         },
       });
     })();
@@ -132,6 +138,18 @@ export default function RunRoute() {
 
   useEffect(() => setListeningNotificationStopHandler(exitRun), [exitRun]);
 
+  // A run is sideways, either way round, with no status bar; the rest of the app is upright.
+  // (Hidden imperatively: the root layout's <StatusBar> entry would override a hidden one here.)
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => undefined);
+    setStatusBarHidden(true, 'fade');
+    return () => {
+      setStatusBarHidden(false, 'fade');
+      void ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.PORTRAIT_UP).catch(() => undefined);
+    };
+  }, []);
+
   const routineTitle = loadState.kind === 'ready' ? loadState.snapshot.routineTitle : '';
   const startVoiceRun = useCallback(
     () => startListeningNotification(routineTitle),
@@ -142,6 +160,14 @@ export default function RunRoute() {
       await cueSound.play('complete');
     },
     [cueSound],
+  );
+  // A finished run's confirmed reps become each step's target reps.
+  const routineId = loadState.kind === 'ready' ? loadState.snapshot.routineId : null;
+  const saveReps = useCallback(
+    async (confirmed: ConfirmedReps[]) => {
+      if (routineId && confirmed.length) await saveConfirmedReps(db, routineId, confirmed);
+    },
+    [db, routineId],
   );
   const playActionCue = useCallback(
     (action: Exclude<CueAction, 'complete'>) => cueSound.play(action),
@@ -181,6 +207,7 @@ export default function RunRoute() {
       onExit={exitRun}
       onRequestStop={confirmAndExitRun}
       onCompletion={playCompletionSound}
+      onSaveReps={saveReps}
       onCue={playActionCue}
       onVoiceRunStart={startVoiceRun}
       onVoiceRunStop={stopListeningNotification}

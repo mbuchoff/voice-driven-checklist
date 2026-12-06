@@ -1,0 +1,121 @@
+diff --git a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoAudioRecorder.kt b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoAudioRecorder.kt
+index aaa462a..25b850f 100644
+--- a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoAudioRecorder.kt
++++ b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoAudioRecorder.kt
+@@ -15,6 +15,7 @@ import java.io.File
+ import java.io.FileOutputStream
+ import java.io.IOException
+ import java.util.UUID
++import java.util.concurrent.Executors
+ import kotlin.concurrent.thread
+ 
+ interface AudioRecorder {
+@@ -33,8 +34,10 @@ class ExpoAudioRecorder(
+     private val context: Context,
+     // Optional output file path
+     private val outputFilePath: String?,
++    // Told when the recorder fails off the main thread (on that thread).
++    private val onFailure: ((Exception) -> Unit)? = null,
+ ) : AudioRecorder {
+-    private var audioRecorder: AudioRecord? = null
++    @Volatile private var audioRecorder: AudioRecord? = null
+ 
+     var outputFile: File? = null
+     var outputFileUri = "file://$outputFilePath"
+@@ -63,11 +66,22 @@ class ExpoAudioRecorder(
+     private val bufferSizeInBytes = AudioRecord.getMinBufferSize(sampleRateInHz, channelConfig, audioFormat)
+ 
+     private var recordingThread: Thread? = null
+-    private var isRecordingAudio = false
++    @Volatile private var isRecordingAudio = false
+ 
+     companion object {
+         private const val TAG = "ExpoAudioRecorder"
+ 
++        /**
++         * Creating, starting and stopping an AudioRecord wait on the audio
++         * server, for tens of milliseconds. Done on the main thread, that
++         * stalls the app's drawing; they run here instead, one at a time and
++         * in order (a recorder is always released before the next starts).
++         */
++        private val audioThread =
++            Executors.newSingleThreadExecutor { runnable ->
++                Thread(runnable, "ExpoAudioRecorder").apply { isDaemon = true }
++            }
++
+         private fun shortReverseBytes(s: Short): Int =
+             java.lang.Short
+                 .reverseBytes(s)
+@@ -142,6 +156,24 @@ class ExpoAudioRecorder(
+         )
+ 
+     override fun start() {
++        // A recording kept as a file starts and stops as before, on the caller's thread.
++        if (outputFilePath != null) {
++            startNow()
++        } else {
++            audioThread.execute {
++                try {
++                    startNow()
++                } catch (e: Exception) {
++                    Log.e(TAG, "Failed to start recording", e)
++                    onFailure?.invoke(e)
++                }
++            }
++        }
++    }
++
++    private fun startNow() {
++        // Stopped before it got going.
++        if (outputStream == null) return
+         createRecorder().apply {
+             audioRecorder = this
+ 
+@@ -162,6 +194,22 @@ class ExpoAudioRecorder(
+     }
+ 
+     override fun stop() {
++        isRecordingAudio = false
++        // A recording kept as a file must be written before the caller reads it.
++        if (outputFilePath != null) {
++            stopNow()
++        } else {
++            audioThread.execute {
++                try {
++                    stopNow()
++                } catch (e: Exception) {
++                    Log.e(TAG, "Failed to stop recording", e)
++                }
++            }
++        }
++    }
++
++    private fun stopNow() {
+         isRecordingAudio = false
+         audioRecorder?.stop()
+         audioRecorder?.release()
+diff --git a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechService.kt b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechService.kt
+index 06ff2e0..2e38051 100644
+--- a/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechService.kt
++++ b/node_modules/expo-speech-recognition/android/src/main/java/expo/modules/speechrecognition/ExpoSpeechService.kt
+@@ -276,7 +276,19 @@ class ExpoSpeechService(
+             } else if (options.continuous == true) {
+                 // Feature: Continuous transcription from microphone using `RecognizerIntent.EXTRA_AUDIO_SOURCE`
+                 // This also has the side effect of not playing the "beep" sound when starting and stopping recognition
+-                audioRecorder = ExpoAudioRecorder(reactContext, null)
++                // Its start and stop run off the main thread; a failure there is
++                // reported as the same audio-capture error as before, unless a
++                // newer recognition has replaced this recorder meanwhile.
++                var recorder: ExpoAudioRecorder? = null
++                recorder =
++                    ExpoAudioRecorder(reactContext, null) { e ->
++                        mainHandler.post {
++                            if (audioRecorder !== recorder) return@post
++                            sendEvent("error", mapOf("error" to "audio-capture", "message" to (e.localizedMessage ?: "Unknown error"), "code" to -1))
++                            teardownAndEnd()
++                        }
++                    }
++                audioRecorder = recorder
+             }
+ 
+             // Set common intent extras if audioRecorder is initialized

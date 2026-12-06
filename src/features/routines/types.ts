@@ -6,6 +6,11 @@ export type Step = {
   order: number;
   /** Whole seconds from 1 to 3600, or null for an untimed step. */
   timerSeconds: number | null;
+  /**
+   * The step's target reps: a whole number from 0 to 999, or null for a step
+   * without reps. The editor sets 1 to 999; only a finished run can leave 0.
+   */
+  targetReps: number | null;
 };
 
 export type Routine = {
@@ -32,6 +37,7 @@ export type RoutineInput = {
 export type StepInput = {
   text: string;
   timerSeconds?: number | null;
+  targetReps?: number | null;
 };
 
 /** Everything needed to put a deleted routine back exactly where it was. */
@@ -42,3 +48,6 @@ export type DeletedRoutine = {
   createdAt: number;
   updatedAt: number;
 };
+
+/** One step's confirmed reps from a finished run. */
+export type ConfirmedReps = { stepId: string; reps: number };

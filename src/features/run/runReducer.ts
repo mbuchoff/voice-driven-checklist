@@ -1,13 +1,62 @@
+import type { ConfirmedReps } from '@/src/features/routines/types';
+import { TARGET_REPS_MAX } from '@/src/features/routines/validation';
+
 import type {
   RoutineRunSnapshot,
   RoutineRunState,
   RunAction,
   RunStatus,
+  StepMove,
+  StepRunReps,
 } from './types';
 
-type CommandableState = RoutineRunState & { snapshot: RoutineRunSnapshot };
+/** Each step with reps starts the run at its target reps, not confirmed. */
+function startingReps(snapshot: RoutineRunSnapshot): (StepRunReps | null)[] {
+  return snapshot.steps.map((step) =>
+    step.targetReps != null ? { target: step.targetReps, value: step.targetReps, confirmed: false } : null,
+  );
+}
 
-function statusForActiveStep(state: RoutineRunState): RunStatus {
+/** Every step with reps has its reps confirmed: "All done" can save and leave. */
+export function allRepsConfirmed(state: RoutineRunState): boolean {
+  return state.reps.every((reps) => !reps || reps.confirmed);
+}
+
+/** What a finished run saves: each step with reps' confirmed reps, by step identity. */
+export function confirmedRepsToSave(state: RoutineRunState): ConfirmedReps[] {
+  const { steps } = state.snapshot;
+  return state.reps.flatMap((reps, index) => (reps?.confirmed ? [{ stepId: steps[index].id, reps: reps.value }] : []));
+}
+
+/** The step has reps that aren't confirmed. */
+function waitingReps(state: RoutineRunState, index: number): boolean {
+  const reps = state.reps[index];
+  return !!reps && !reps.confirmed;
+}
+
+/** Going from step `from`, its reps wait in the corner card (the reducer's waitingIndex). */
+export function waitsInCorner(waitingIndex: number | null, from: number): boolean {
+  return waitingIndex != null && waitingIndex === from;
+}
+
+/**
+ * The move the screen makes for an action that took the run from `was` to
+ * `next`: the step it arrives at, and whether the step left waits in the
+ * corner. Null if it arrived nowhere (a repeat) or the run ended.
+ */
+export function stepMoveFor(was: RoutineRunState, next: RoutineRunState): StepMove | null {
+  if (next.arrival === was.arrival || next.status === 'completed') return null;
+  return { to: next.currentStepIndex, waits: waitsInCorner(next.waitingIndex, was.currentStepIndex) };
+}
+
+/** The run's reps with step `index`'s changed (it has reps). */
+function withReps(state: RoutineRunState, index: number, change: Partial<StepRunReps>): RoutineRunState {
+  const reps = state.reps.slice();
+  reps[index] = { ...reps[index]!, ...change };
+  return { ...state, reps };
+}
+
+function statusForActiveStep(state: Pick<RoutineRunState, 'spokenPlaybackAvailable' | 'voiceControlAvailable'>): RunStatus {
   if (state.spokenPlaybackAvailable) return 'speaking';
   if (state.voiceControlAvailable) return 'listening';
   return 'manual';
@@ -18,25 +67,28 @@ export function isRunActive(status: RunStatus): boolean {
   return status === 'speaking' || status === 'listening' || status === 'manual';
 }
 
-function canAcceptCommand(state: RoutineRunState): state is CommandableState {
+function canAcceptCommand(state: RoutineRunState): boolean {
   return isRunActive(state.status);
 }
 
 export function initialRunState(
   snapshot: RoutineRunSnapshot,
-  options: { voiceControlAvailable: boolean; spokenPlaybackAvailable: boolean },
+  options: { voiceControlAvailable: boolean; spokenPlaybackAvailable: boolean; microphoneRefused?: boolean },
 ): RoutineRunState {
-  const base: RoutineRunState = {
-    status: 'idle',
+  return {
+    status: statusForActiveStep(options),
     snapshot,
     currentStepIndex: 0,
     voiceControlAvailable: options.voiceControlAvailable,
+    microphoneRefused: !options.voiceControlAvailable && !!options.microphoneRefused,
     spokenPlaybackAvailable: options.spokenPlaybackAvailable,
     latestRecognizedPhrase: '',
     playbackTick: 1,
     arrival: 1,
+    reps: startingReps(snapshot),
+    waitingIndex: null,
+    paused: false,
   };
-  return { ...base, status: statusForActiveStep(base) };
 }
 
 export function runReducer(state: RoutineRunState, action: RunAction): RoutineRunState {
@@ -45,7 +97,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       if (!canAcceptCommand(state) || action.arrival !== state.arrival) return state;
       const lastIndex = state.snapshot.steps.length - 1;
       if (state.currentStepIndex >= lastIndex) {
-        return { ...state, status: 'completed', latestRecognizedPhrase: '' };
+        return { ...state, status: 'completed', latestRecognizedPhrase: '', waitingIndex: null, paused: false };
       }
       return {
         ...state,
@@ -54,6 +106,9 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
         playbackTick: state.playbackTick + 1,
         arrival: state.arrival + 1,
         status: statusForActiveStep(state),
+        // The step just left waits in the corner if its reps aren't confirmed.
+        waitingIndex: waitingReps(state, state.currentStepIndex) ? state.currentStepIndex : null,
+        paused: false,
       };
     }
 
@@ -69,26 +124,48 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
 
     case 'PREVIOUS': {
       if (!canAcceptCommand(state) || action.arrival !== state.arrival) return state;
-      return {
+      const move = previousMove({
+        index: state.currentStepIndex,
+        timerSeconds: state.snapshot.steps[state.currentStepIndex]?.timerSeconds ?? null,
+        remainingMs: action.remainingMs,
+      });
+      if (move === 'none') return state;
+      const arrived = {
         ...state,
-        currentStepIndex: Math.max(0, state.currentStepIndex - 1),
         latestRecognizedPhrase: '',
         playbackTick: state.playbackTick + 1,
         arrival: state.arrival + 1,
         status: statusForActiveStep(state),
       };
+      // Restarting the timer arrives at the same step again; a paused timer stays paused, now full.
+      if (move === 'restart') return arrived;
+      return { ...arrived, currentStepIndex: state.currentStepIndex - 1, waitingIndex: null, paused: false };
     }
 
-    case 'RESTART': {
-      if (state.status !== 'completed') return state;
-      return {
-        ...state,
-        currentStepIndex: 0,
-        latestRecognizedPhrase: '',
-        playbackTick: state.playbackTick + 1,
-        arrival: state.arrival + 1,
-        status: statusForActiveStep(state),
-      };
+    case 'SET_REPS': {
+      if (!state.reps[action.index]) return state;
+      return withReps(state, action.index, { value: Math.max(0, Math.min(TARGET_REPS_MAX, Math.round(action.reps))) });
+    }
+
+    case 'CONFIRM_REPS': {
+      if (!state.reps[action.index]) return state;
+      const confirmed = withReps(state, action.index, { confirmed: true });
+      return { ...confirmed, waitingIndex: state.waitingIndex === action.index ? null : state.waitingIndex };
+    }
+
+    case 'REOPEN_REPS': {
+      if (!state.reps[action.index]?.confirmed) return state;
+      return withReps(state, action.index, { confirmed: false });
+    }
+
+    case 'PAUSE': {
+      const step = state.snapshot.steps[state.currentStepIndex];
+      if (!canAcceptCommand(state) || !step?.timerSeconds) return state;
+      return { ...state, paused: true };
+    }
+
+    case 'RESUME': {
+      return state.paused ? { ...state, paused: false } : state;
     }
 
     case 'RECOGNIZED_PHRASE': {
@@ -100,6 +177,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       return {
         ...state,
         voiceControlAvailable: false,
+        microphoneRefused: !!action.microphoneRefused,
         latestRecognizedPhrase: '',
         status: state.status === 'listening' ? 'manual' : state.status,
       };
@@ -119,18 +197,28 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       if (state.status !== 'speaking') return state;
       return { ...state, status: state.voiceControlAvailable ? 'listening' : 'manual' };
     }
-
-    case 'DISCARD_RUN': {
-      return {
-        status: 'idle',
-        snapshot: null,
-        currentStepIndex: 0,
-        voiceControlAvailable: state.voiceControlAvailable,
-        spokenPlaybackAvailable: state.spokenPlaybackAvailable,
-        latestRecognizedPhrase: '',
-        playbackTick: 0,
-        arrival: 0,
-      };
-    }
   }
+}
+
+/** What Previous does now: restart the step's timer, go back a step, or nothing. */
+export type PreviousMove = 'restart' | 'back' | 'none';
+
+/** How long into a timed step Previous still goes back a step instead of restarting it. */
+export const PREVIOUS_RESTART_AFTER_MS = 2000;
+
+/**
+ * Previous more than 2 s into a timed step starts its timer over; otherwise it
+ * goes back a step, or does nothing on the first step.
+ */
+export function previousMove({
+  index,
+  timerSeconds,
+  remainingMs,
+}: {
+  index: number;
+  timerSeconds: number | null;
+  remainingMs: number | null;
+}): PreviousMove {
+  if (timerSeconds && remainingMs != null && timerSeconds * 1000 - remainingMs > PREVIOUS_RESTART_AFTER_MS) return 'restart';
+  return index > 0 ? 'back' : 'none';
 }

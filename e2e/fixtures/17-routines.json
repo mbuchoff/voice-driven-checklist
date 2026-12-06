@@ -13,7 +13,7 @@
         { "text": "Brush teeth" },
         { "text": "Wash face" },
         { "text": "Take medication" },
-        { "text": "Stretch" },
+        { "text": "Stretch", "reps": 10 },
         { "text": "Get dressed" },
         { "text": "Make breakfast" },
         { "text": "Eat breakfast" },

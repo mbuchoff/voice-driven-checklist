@@ -95,6 +95,16 @@ export function tapToEdit(index: number) {
   });
 }
 
+/** Taps the Timer half of an open step's Timer | Reps switch, showing its time chips (Round 30A). */
+export function showTimes(index: number) {
+  fireEvent.press(screen.getByTestId(`step-switch-${index}-timer`));
+}
+
+/** Taps the Reps half of an open step's switch, showing its rep chips. */
+export function showReps(index: number) {
+  fireEvent.press(screen.getByTestId(`step-switch-${index}-reps`));
+}
+
 export function primeRowLayouts(heights: number[], gap = 0) {
   let y = 0;
   heights.forEach((height, index) => {
@@ -179,6 +189,10 @@ export function layOutChips(index: number, times: number[], chipWidth = 40, room
 export function layOutPanelChips(times: number[]) {
   fireEvent(screen.getByTestId('panel-chips-room', HIDDEN), 'layout', {
     nativeEvent: { layout: { x: 0, y: 0, width: 370, height: 62 } },
+  });
+  // The panel's "No timer" ends its quick picks (Round 30A2).
+  fireEvent(screen.getByTestId('panel-chip-measure-none', HIDDEN), 'layout', {
+    nativeEvent: { layout: { x: 0, y: 0, width: 60, height: 44 } },
   });
   for (const time of times) {
     fireEvent(screen.getByTestId(`panel-chip-measure-${time}`, HIDDEN), 'layout', {

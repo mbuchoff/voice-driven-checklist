@@ -59,7 +59,7 @@ describe('regression: snapshot survives source deletion mid-run', () => {
     fireEvent.press(screen.getByTestId('manual-next'));
     await flush();
 
-    expect(screen.getByText(/routine complete/i)).toBeOnTheScreen();
+    expect(screen.getByText('All done')).toBeOnTheScreen();
     expect(onCompletion).toHaveBeenCalledTimes(1);
     expect(playback.spoken).toEqual(['first', 'second']);
   });

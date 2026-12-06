@@ -8,6 +8,7 @@ import {
   layOutChips,
   renderEditor,
   setupEditorDatabase as setupDb,
+  showTimes,
   tapToEdit,
 } from './RoutineEditor.testSupport';
 
@@ -90,6 +91,7 @@ describe('RoutineEditor', () => {
       await longStep();
       tapToEdit(0);
       layOutChips(0, [30, 60, 120, 300]);
+      showTimes(0);
       fireEvent.press(screen.getByTestId('step-chip-0-120'));
       // The time badge that will show when it closes is 60 wide (and the row's gap 8).
       fireEvent(screen.getByTestId('step-clock-measure-0', HIDDEN), 'layout', {

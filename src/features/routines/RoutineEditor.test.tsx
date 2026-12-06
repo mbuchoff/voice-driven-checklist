@@ -6,6 +6,7 @@ import {
   layOutChips,
   renderEditor,
   setupEditorDatabase as setupDb,
+  showTimes,
   tapToEdit,
 } from './RoutineEditor.testSupport';
 import { getRoutine } from './repository';
@@ -181,6 +182,7 @@ describe('RoutineEditor', () => {
       await renderEditor({ initialRoutine: await existing(database) }, { database });
       tapToEdit(1);
       layOutChips(1, [30, 60, 120, 300]);
+      showTimes(1);
       fireEvent.press(screen.getByTestId('step-more-1'));
       // Its field lets go of the keyboard for the panel.
       fireEvent(screen.getByTestId('step-text-1'), 'blur');
@@ -394,6 +396,7 @@ describe('RoutineEditor', () => {
 
       tapToEdit(1);
       layOutChips(1, [30, 60, 120, 300]);
+      showTimes(1);
       fireEvent.press(screen.getByTestId('step-more-1'));
       expect(screen.getByTestId('timer-panel')).toBeOnTheScreen();
       fireEvent(screen.getByTestId('timer-plus'), 'pressIn');

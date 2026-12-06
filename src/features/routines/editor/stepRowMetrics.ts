@@ -16,8 +16,8 @@ export const CONTENT_LEFT = ROW_PAD_X - ROW_BLEED;
 export const ROW_GAP = 8;
 /** The step number's badge. */
 export const BADGE_SIZE = 30;
-/** The time's badge. */
-export const TIME_BADGE_HEIGHT = 34;
+/** The timer-and-reps badge (StepBadge). */
+export const STEP_BADGE_HEIGHT = 34;
 
 /** A step's words, as the row shows them. */
 export const STEP_WORDS = { fontSize: 20, lineHeight: 26 } as const;

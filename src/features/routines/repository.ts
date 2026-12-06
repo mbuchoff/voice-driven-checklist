@@ -4,6 +4,7 @@ import type { Database, DatabaseQueries } from '@/src/db/database';
 
 import { pickRoutineColorKey, storedRoutineColorKey, type RoutineColorKey } from './routineColors';
 import type {
+  ConfirmedReps,
   DeletedRoutine,
   LibraryRoutine,
   Routine,
@@ -15,6 +16,7 @@ import {
   validateRoutineTitle,
   validateStepText,
   validateStepTimer,
+  validateTargetReps,
 } from './validation';
 
 // A new routine's random color avoids the colors of this many routines at
@@ -33,19 +35,22 @@ function buildSteps(inputs: RoutineInput['steps']): Step[] {
     if (!text.ok) throw new Error(text.error);
     const timer = validateStepTimer(input.timerSeconds);
     if (!timer.ok) throw new Error(timer.error);
-    return { id: uuidv4(), text: text.value, order, timerSeconds: timer.value };
+    const reps = validateTargetReps(input.targetReps);
+    if (!reps.ok) throw new Error(reps.error);
+    return { id: uuidv4(), text: text.value, order, timerSeconds: timer.value, targetReps: reps.value };
   });
 }
 
 async function insertSteps(db: DatabaseQueries, routineId: string, steps: Step[]): Promise<void> {
   for (const step of steps) {
     await db.runAsync(
-      'INSERT INTO steps (id, routine_id, position, text, timer_seconds) VALUES (?, ?, ?, ?, ?)',
+      'INSERT INTO steps (id, routine_id, position, text, timer_seconds, reps_target) VALUES (?, ?, ?, ?, ?, ?)',
       step.id,
       routineId,
       step.order,
       step.text,
       step.timerSeconds,
+      step.targetReps,
     );
   }
 }
@@ -246,8 +251,9 @@ async function readRoutine(db: DatabaseQueries, id: string): Promise<Routine | n
     text: string;
     position: number;
     timer_seconds: number | null;
+    reps_target: number | null;
   }>(
-    'SELECT id, text, position, timer_seconds FROM steps WHERE routine_id = ? ORDER BY position ASC',
+    'SELECT id, text, position, timer_seconds, reps_target FROM steps WHERE routine_id = ? ORDER BY position ASC',
     id,
   );
 
@@ -260,6 +266,7 @@ async function readRoutine(db: DatabaseQueries, id: string): Promise<Routine | n
       text: r.text,
       order: r.position,
       timerSeconds: r.timer_seconds,
+      targetReps: r.reps_target,
     })),
   };
 }
@@ -278,9 +285,10 @@ async function readLibrary(db: Database): Promise<LibraryRow[]> {
     color: string;
     text: string | null;
     timer_seconds: number | null;
+    reps_target: number | null;
   }>(
     `SELECT r.id AS id, r.title AS title, r.color AS color,
-            s.text AS text, s.timer_seconds AS timer_seconds
+            s.text AS text, s.timer_seconds AS timer_seconds, s.reps_target AS reps_target
      FROM routines r
      LEFT JOIN steps s ON s.routine_id = r.id
      ORDER BY r.library_position ASC, s.position ASC`,
@@ -291,7 +299,11 @@ async function readLibrary(db: Database): Promise<LibraryRow[]> {
       routines.push({ id: row.id, title: row.title, colorKey: storedRoutineColorKey(row.color), steps: [] });
     }
     if (row.text != null) {
-      routines[routines.length - 1].steps.push({ text: row.text, timerSeconds: row.timer_seconds });
+      routines[routines.length - 1].steps.push({
+        text: row.text,
+        timerSeconds: row.timer_seconds,
+        targetReps: row.reps_target,
+      });
     }
   }
   return routines;
@@ -355,5 +367,33 @@ export async function reorderRoutines(
       throw new Error('A complete library order is required.');
     }
     await writeLibraryOrder(transaction, orderedIds);
+  });
+}
+
+/**
+ * A finished run makes each step's confirmed reps its new target reps (0
+ * included), changing nothing else about the step. Steps are matched by
+ * identity; a step that no longer exists (the routine was saved elsewhere
+ * during the run) is skipped. Out-of-range reps save none of them.
+ */
+export async function saveConfirmedReps(
+  db: Database,
+  routineId: string,
+  confirmed: readonly ConfirmedReps[],
+): Promise<void> {
+  const checked = confirmed.map(({ stepId, reps }) => {
+    const result = validateTargetReps(reps);
+    if (!result.ok || result.value == null) throw new Error(result.ok ? 'Reps are required.' : result.error);
+    return { stepId, reps: result.value };
+  });
+  await db.withTransactionAsync(async (transaction) => {
+    for (const { stepId, reps } of checked) {
+      await transaction.runAsync(
+        'UPDATE steps SET reps_target = ? WHERE id = ? AND routine_id = ?',
+        reps,
+        stepId,
+        routineId,
+      );
+    }
   });
 }
