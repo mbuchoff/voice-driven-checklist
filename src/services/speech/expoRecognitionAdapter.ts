@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 
 import type {
   RecognitionListenOptions,
+  RecognitionPermission,
   SpeechRecognitionAdapter,
 } from './adapters';
 
@@ -18,10 +19,17 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
     }
   }
 
-  async requestPermissionsIfNeeded(): Promise<'granted' | 'denied' | 'unavailable'> {
+  async checkPermission(): Promise<RecognitionPermission> {
     try {
-      const result = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
-      return result.granted ? 'granted' : 'denied';
+      return recognitionPermission(await ExpoSpeechRecognitionModule.getPermissionsAsync());
+    } catch {
+      return 'unavailable';
+    }
+  }
+
+  async requestPermissionsIfNeeded(): Promise<RecognitionPermission> {
+    try {
+      return recognitionPermission(await ExpoSpeechRecognitionModule.requestPermissionsAsync());
     } catch {
       return 'unavailable';
     }
@@ -82,6 +90,11 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
     for (const sub of this.subscriptions) sub.remove();
     this.subscriptions = [];
   }
+}
+
+function recognitionPermission(result: { granted: boolean; canAskAgain: boolean }): RecognitionPermission {
+  if (result.granted) return 'granted';
+  return result.canAskAgain === false ? 'denied-permanently' : 'denied';
 }
 
 function supportsSegmentedContinuousRecognition(): boolean {

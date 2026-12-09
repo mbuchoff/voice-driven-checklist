@@ -1,5 +1,6 @@
 import type {
   RecognitionListenOptions,
+  RecognitionPermission,
   RecognitionResult,
   SpeechPlaybackAdapter,
   SpeechRecognitionAdapter,
@@ -62,7 +63,7 @@ export class FakeSpeechPlaybackAdapter implements SpeechPlaybackAdapter {
  */
 export class FakeSpeechRecognitionAdapter implements SpeechRecognitionAdapter {
   available = true;
-  permissionResult: 'granted' | 'denied' | 'unavailable' = 'granted';
+  permissionResult: RecognitionPermission = 'granted';
   startCount = 0;
   stopCount = 0;
 
@@ -72,7 +73,7 @@ export class FakeSpeechRecognitionAdapter implements SpeechRecognitionAdapter {
     this.available = value;
   }
 
-  setPermissionResult(value: 'granted' | 'denied' | 'unavailable') {
+  setPermissionResult(value: RecognitionPermission) {
     this.permissionResult = value;
   }
 
@@ -80,7 +81,11 @@ export class FakeSpeechRecognitionAdapter implements SpeechRecognitionAdapter {
     return this.available;
   }
 
-  async requestPermissionsIfNeeded(): Promise<'granted' | 'denied' | 'unavailable'> {
+  async checkPermission(): Promise<RecognitionPermission> {
+    return this.permissionResult;
+  }
+
+  async requestPermissionsIfNeeded(): Promise<RecognitionPermission> {
     return this.permissionResult;
   }
 

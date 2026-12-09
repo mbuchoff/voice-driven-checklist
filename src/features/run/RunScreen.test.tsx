@@ -72,7 +72,7 @@ describe('RunScreen', () => {
       expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Off' });
       openVoiceCard();
       expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(
-        'Voice control is off: speech recognition isn\u2019t available on this phone right now. The buttons still work.',
+        'Speech recognition isn\u2019t available on this phone right now. The buttons still work.',
       );
       expect(recognition.startCount).toBe(0);
       fireEvent.press(screen.getByTestId('manual-next'));
@@ -83,12 +83,12 @@ describe('RunScreen', () => {
 
   describe('when voice or reading aloud isn\'t available', () => {
     it('says to allow the microphone when it was refused', async () => {
-      setup({ initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false, microphoneRefused: true } });
+      setup({ initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false, voiceIssue: 'microphone' } });
       await flush();
       expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Off' });
       openVoiceCard();
       expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(
-        'Voice control is off: allow the microphone for Voice Checklist in Settings. The buttons still work.',
+        'Allow the microphone to use listening. The buttons still work. Open Settings → Listening to fix it.',
       );
     });
 
@@ -100,7 +100,7 @@ describe('RunScreen', () => {
       act(() => recognition.emitError('not-allowed'));
       await flush();
       openVoiceCard();
-      expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/allow the microphone/);
+      expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/allow the microphone/i);
     });
 
     it('shows the mic listening without reading aloud when steps can\'t be read aloud, and its card lists the commands and says steps aren\'t read aloud', async () => {

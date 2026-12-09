@@ -10,6 +10,7 @@ import {
   pickBackupFile,
 } from '@/src/features/routines/backupIO';
 import { createRoutine, listRoutines } from '@/src/features/routines/repository';
+import { FakeSpeechRecognitionAdapter } from '@/src/services/speech/fakes';
 import { createTestDatabase } from '@/src/test/createTestDatabase';
 import { renderWithDatabase } from '@/src/test/renderWithDatabase';
 
@@ -54,8 +55,10 @@ async function renderSettings({
   onBack = jest.fn(),
   onManageAccounts = jest.fn(),
   previewSound = jest.fn(),
+  recognition = new FakeSpeechRecognitionAdapter(),
 }: {
   account?: AccountContextValue;
+  recognition?: FakeSpeechRecognitionAdapter;
   store?: MemoryDevicePreferenceStore;
   onBack?: () => void;
   onManageAccounts?: () => void;
@@ -68,6 +71,7 @@ async function renderSettings({
       <DevicePreferencesProvider store={store}>
         <SettingsContent
           account={account}
+          recognition={recognition}
           onBack={onBack}
           onManageAccounts={onManageAccounts}
           previewSound={previewSound}
@@ -90,6 +94,41 @@ describe('SettingsContent', () => {
     exportBackupFileMock.mockResolvedValue(undefined);
     pickBackupFileMock.mockReset();
     pickBackupFileMock.mockResolvedValue(null);
+  });
+
+  it('selecting On and refusing microphone access leaves Listening Off with an explanation', async () => {
+    const recognition = new FakeSpeechRecognitionAdapter();
+    recognition.setPermissionResult('denied');
+    const { store } = await renderSettings({ recognition });
+
+    fireEvent.press(screen.getByRole('button', { name: /say "next"/i }));
+    expect(await screen.findByText(/allow the microphone/i)).toBeOnTheScreen();
+    await expect(store.load()).resolves.toMatchObject({ listening: false });
+  });
+
+  it('after microphone access is lost, Listening stays On and a successful Allow removes the warning', async () => {
+    const recognition = new FakeSpeechRecognitionAdapter();
+    recognition.setPermissionResult('denied-permanently');
+    const store = new MemoryDevicePreferenceStore();
+    await store.saveListening(true);
+    await renderSettings({ recognition, store });
+
+    const allow = await screen.findByRole('button', { name: 'Allow' });
+    await expect(store.load()).resolves.toMatchObject({ listening: true });
+    recognition.setPermissionResult('granted');
+    await act(async () => fireEvent.press(allow));
+    expect(screen.queryByRole('alert')).toBeNull();
+    await expect(store.load()).resolves.toMatchObject({ listening: true });
+  });
+
+  it('selecting On leaves Listening Off when speech recognition is unavailable', async () => {
+    const recognition = new FakeSpeechRecognitionAdapter();
+    recognition.setAvailable(false);
+    const { store } = await renderSettings({ recognition });
+
+    fireEvent.press(screen.getByRole('button', { name: /say "next"/i }));
+    expect(await screen.findByText(/speech recognition isn’t available/i)).toBeOnTheScreen();
+    await expect(store.load()).resolves.toMatchObject({ listening: false });
   });
 
   it('offers device theme, step sound, backup, and account settings', async () => {
@@ -172,6 +211,7 @@ describe('SettingsContent', () => {
     });
     expect(JSON.parse(jsonText)).not.toHaveProperty('theme');
     expect(JSON.parse(jsonText)).not.toHaveProperty('sound');
+    expect(JSON.parse(jsonText)).not.toHaveProperty('listening');
     expect(JSON.parse(jsonText)).not.toHaveProperty('account');
   });
 
@@ -180,6 +220,7 @@ describe('SettingsContent', () => {
       theme: 'dark',
       sound: 'ping',
       routineReorderHintDismissed: false,
+      listening: true,
     });
     pickBackupFileMock.mockResolvedValue(
       serializeBackup([
@@ -199,6 +240,7 @@ describe('SettingsContent', () => {
       theme: 'dark',
       sound: 'ping',
       routineReorderHintDismissed: false,
+      listening: true,
     });
   });
 

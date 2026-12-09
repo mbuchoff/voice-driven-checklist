@@ -197,8 +197,9 @@ Once your Play account is verified, in [Play Console](https://play.google.com/co
    - **Foreground service permissions** — declare **Microphone** for background audio access / voice
      commands without saving. Use this functionality description:
 
-     > Voice Checklist uses a microphone foreground service only during a checklist run explicitly
-     > started by the user. It listens for the commands "next," "repeat," and "previous" and passes
+     > Listening is off by default. Voice Checklist uses a microphone foreground service only
+     > during a checklist run after the user opts in to Listening and grants the microphone
+     > and notification permissions in Settings. It listens for "next," "repeat," and "previous" and passes
      > microphone audio directly to Android's speech recognition service. The app does not record or
      > retain audio. While listening, it displays an ongoing notification with a Stop action. The
      > service stops when the user stops or completes the checklist.
@@ -209,8 +210,8 @@ Once your Play account is verified, in [Play Console](https://play.google.com/co
      > cannot operate the checklist hands-free. If interrupted, active speech recognition stops and
      > spoken commands are missed until the checklist run is restarted.
 
-     Provide a publicly accessible or unlisted demo video that shows selecting a checklist, tapping
-     Start, granting any requested permissions, the ongoing listening notification, the UI responding
+     Provide a publicly accessible or unlisted demo video that shows turning Listening on in
+     Settings, granting the requested permissions, starting a checklist, the ongoing notification, the UI responding
      to "next," "repeat," and "previous," and the notification's Stop action.
    - **Government apps** — No.
    - **News apps** — No.

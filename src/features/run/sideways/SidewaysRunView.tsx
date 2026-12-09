@@ -4,6 +4,7 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { scheduleOnUI } from 'react-native-worklets';
 
 import type { Step } from '@/src/features/routines/types';
+import type { ListeningIssue } from '@/src/services/speech/listening';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import { waitsInCorner, type PreviousMove } from '../runReducer';
@@ -30,8 +31,8 @@ export type SidewaysRunViewProps = {
   index: number;
   status: RunStatus;
   voiceAvailable: boolean;
-  /** Voice is off because the microphone was refused. */
-  microphoneRefused: boolean;
+  listening: boolean;
+  voiceIssue: ListeningIssue | null;
   playbackAvailable: boolean;
   paused: boolean;
   countdown: StepCountdown | null;
@@ -80,7 +81,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const height = window.height;
   // The screen's areas (inside the insets), and the stage's top left on
   // screen: every step's layout and motion is in the stage's coordinates.
-  const frame = useMemo(() => screenFrame(width, height), [height, width]);
+  const frame = useMemo(() => screenFrame(width, height, props.listening), [height, props.listening, width]);
   const stage = useMemo(() => ({ left: insets.left + frame.unit.left, top: frame.unit.top }), [frame, insets.left]);
   const cardAt = useMemo(() => ({ left: insets.left + frame.corner.left, bottom: frame.corner.bottom }), [frame, insets.left]);
   const clock = useRunClock();
@@ -303,7 +304,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           position: 'absolute',
           left: insets.left + frame.top.left,
           top: frame.top.top,
-          width: frame.top.width,
+          width: frame.top.width - (props.listening ? 0 : frame.buttons.width + 14),
           height: frame.top.height,
           flexDirection: 'row',
           alignItems: 'center',
@@ -323,25 +324,25 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] }}>{index + 1}</Text>
           <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}> of {steps.length}</Text>
         </View>
-        <MicButton
+        {props.listening ? <MicButton
           state={micState}
           readsAloud={props.playbackAvailable}
           open={voiceOpen}
           colors={colors}
           clock={clock}
           onPress={() => setVoiceOpen((open) => !open)}
-        />
+        /> : null}
       </View>
-      <VoiceCard
+      {props.listening ? <VoiceCard
         open={voiceOpen}
         state={micState}
         previous={props.previous}
         voiceAvailable={props.voiceAvailable}
-        microphoneRefused={props.microphoneRefused}
+        issue={props.voiceIssue}
         playbackAvailable={props.playbackAvailable}
         colors={colors}
         insetRight={insets.right}
-      />
+      /> : null}
       </View>
     </View>
   );

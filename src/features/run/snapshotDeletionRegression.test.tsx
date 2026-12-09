@@ -38,6 +38,7 @@ describe('regression: snapshot survives source deletion mid-run', () => {
 
     render(
       <RunScreen
+        listening
         snapshot={snapshot}
         playback={playback}
         recognition={recognition}

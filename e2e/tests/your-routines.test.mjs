@@ -737,9 +737,21 @@ scenario('editor-settings-backup: preserves a keyboard edit through settings and
   await returnFromSettings();
 });
 
-scenario('timers: a timed routine moves on by itself, also with the app in the background', { timeout: 4 * 60_000 }, async () => {
+scenario('timers: a timed routine with Listening Off advances while the app is in front', { timeout: 4 * 60_000 }, async () => {
+  await importFreshLibrary({ path: timedFixturePath, titles: ['E2E Timed Routine'] });
+  await tapLabel(driver, 'Start E2E Timed Routine');
+  await waitForDisplayed(byId(driver, 'run-header'), 45_000);
+  await waitForDisplayed(byId(driver, 'completion-screen'), 45_000);
+  await byId(driver, 'completion-return').click();
+  await waitForDisplayed(byId(driver, 'library-safe-area'));
+});
+
+scenario('timers: a timed routine with Listening On advances while the app is in the background', { timeout: 4 * 60_000 }, async () => {
   await importFreshLibrary({ path: timedFixturePath, titles: ['E2E Timed Routine'] });
   grantRunPermissions();
+  await openSettings();
+  await selectLabeledOption('On. Say "next", "previous", "repeat"');
+  await returnFromSettings();
   await tapLabel(driver, 'Start E2E Timed Routine');
   await waitForDisplayed(byId(driver, 'run-header'), 45_000);
   // The first step's 20 s outlasts the run's start-up, so the rest of it and

@@ -77,8 +77,9 @@ does not delete the Cognito account.
 
 ## Microphone and speech recognition
 
-When you start a checklist, the app listens for the voice commands "next,"
-"repeat," and "previous" so you can advance through items hands-free.
+Listening is off by default. If you turn it on in Settings, the app can listen
+for "next," "repeat," and "previous" during a checklist run so you can move
+through items hands-free. The setting stays on your device.
 
 The app uses your device's built-in speech recognition service. On Android,
 this is typically Google's speech recognition service. The service processes
@@ -101,15 +102,16 @@ The app does not:
 
 ## Permissions
 
-The app requests these permissions:
+The app asks for these permissions in Settings when you turn Listening on or
+choose to restore access:
 
 - **Microphone (`RECORD_AUDIO`)** — used only while a checklist is running, to
   capture audio for the platform speech recognition service.
 - **Notifications (`POST_NOTIFICATIONS`)** — used for the ongoing Android
   notification while voice listening is active.
 
-You can deny these permissions. Voice control will be unavailable, but the
-on-screen checklist controls remain usable.
+On-screen checklist controls remain usable if you decline either permission,
+turn Listening off, or lose access later.
 
 ## Children
 

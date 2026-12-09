@@ -18,6 +18,7 @@ function preferenceStore(
     load,
     saveTheme: async () => undefined,
     saveSound: async () => undefined,
+    saveListening: async () => undefined,
     dismissRoutineReorderHint: async () => undefined,
   };
 }
@@ -76,6 +77,7 @@ describe('DevicePreferencesProvider', () => {
       theme: 'dark',
       sound: 'wood',
       routineReorderHintDismissed: false,
+      listening: false,
     });
     await waitFor(() =>
       expect(screen.getByText('dark:wood:false')).toBeOnTheScreen(),
@@ -89,9 +91,11 @@ describe('DevicePreferencesProvider', () => {
         theme: 'system',
         sound: 'chime',
         routineReorderHintDismissed: persisted,
+        listening: false,
       }),
       saveTheme: async () => undefined,
       saveSound: async () => undefined,
+      saveListening: async () => undefined,
       dismissRoutineReorderHint: async () => {
         persisted = true;
       },

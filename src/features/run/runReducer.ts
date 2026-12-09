@@ -5,6 +5,7 @@ import type {
   RoutineRunSnapshot,
   RoutineRunState,
   RunAction,
+  RunAvailability,
   RunStatus,
   StepMove,
   StepRunReps,
@@ -73,14 +74,14 @@ function canAcceptCommand(state: RoutineRunState): boolean {
 
 export function initialRunState(
   snapshot: RoutineRunSnapshot,
-  options: { voiceControlAvailable: boolean; spokenPlaybackAvailable: boolean; microphoneRefused?: boolean },
+  options: RunAvailability,
 ): RoutineRunState {
   return {
     status: statusForActiveStep(options),
     snapshot,
     currentStepIndex: 0,
     voiceControlAvailable: options.voiceControlAvailable,
-    microphoneRefused: !options.voiceControlAvailable && !!options.microphoneRefused,
+    voiceIssue: options.voiceIssue ?? null,
     spokenPlaybackAvailable: options.spokenPlaybackAvailable,
     latestRecognizedPhrase: '',
     playbackTick: 1,
@@ -177,7 +178,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       return {
         ...state,
         voiceControlAvailable: false,
-        microphoneRefused: !!action.microphoneRefused,
+        voiceIssue: action.issue ?? 'recognizer',
         latestRecognizedPhrase: '',
         status: state.status === 'listening' ? 'manual' : state.status,
       };

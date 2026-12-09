@@ -4,10 +4,12 @@ import { useEffect, useMemo } from 'react';
 import { useDevicePreferences } from '@/src/features/settings/DevicePreferencesProvider';
 import { SettingsScreen } from '@/src/features/settings/SettingsScreen';
 import { CueSoundPlayer } from '@/src/services/audio/CueSoundPlayer';
+import { createSpeechAdapters } from '@/src/services/speech/createSpeechAdapters';
 
 export default function SettingsRoute() {
   const router = useRouter();
   const { preferences } = useDevicePreferences();
+  const { recognition } = useMemo(() => createSpeechAdapters(), []);
   const cues = useMemo(() => new CueSoundPlayer(), []);
 
   useEffect(() => {
@@ -18,6 +20,7 @@ export default function SettingsRoute() {
 
   return (
     <SettingsScreen
+      recognition={recognition}
       onBack={() => router.back()}
       onManageAccounts={() => router.push('/settings/account')}
       previewSound={(sound, action) => {

@@ -133,6 +133,12 @@ const migrations: Migration[] = [
         CHECK (reps_target IS NULL OR reps_target BETWEEN 0 AND 999);
     `);
   },
+  async (db) => {
+    await db.execAsync(`
+      ALTER TABLE device_preferences ADD COLUMN listening INTEGER NOT NULL DEFAULT 0
+        CHECK (listening IN (0, 1));
+    `);
+  },
 ];
 
 export async function runMigrations(db: Database): Promise<void> {

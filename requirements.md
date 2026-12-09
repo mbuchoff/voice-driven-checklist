@@ -8,7 +8,7 @@ It does not define implementation architecture, framework choice, or remote serv
 ## Product Overview
 The product is a local-first, single-user checklist app.
 Users manage their own checklists on-device, then run a checklist in a voice-guided mode.
-When a checklist is running, the app reads each item aloud and listens for a small set of spoken commands to control progress.
+When a checklist is running, the app reads each item aloud and, when listening is on, listens for a small set of spoken commands to control progress.
 
 ## Core Requirements
 
@@ -33,8 +33,8 @@ When a checklist is running, the app reads each item aloud and listens for a sma
 - An active checklist run uses a snapshot of the checklist captured when the run starts.
 - Editing or deleting a checklist while it is running does not change the active run in progress.
 - When a checklist starts, the app immediately reads the first item aloud.
-- After the current item is read, the app enters a listening state and waits for a spoken command.
-- Spoken commands are processed only while the app is in the listening state.
+- After the current item is read, when listening is on, the app waits for a spoken command.
+- Spoken commands are processed only while the app is waiting for a command.
 - Speech detected while the app is reading an item aloud does not trigger command handling in v1.
 - In v1, checklist progress is determined by the current item position within the active run snapshot; items before the current item are treated as completed, and the current item and later items are not.
 - The supported spoken commands in v1 are:
@@ -53,11 +53,13 @@ When a checklist is running, the app reads each item aloud and listens for a sma
 - If recognized speech is not one of the supported commands, it is treated as non-command speech.
 - Non-command speech must not change checklist progress.
 - The latest recognized phrase must be shown on screen so the user can tell the app is actively listening.
-- The displayed phrase is updated for any recognized speech, including supported commands, while the app is in the listening state.
+- The displayed phrase is updated for any recognized speech, including supported commands, while the app is waiting for a command.
 - The displayed phrase is cleared when a new item begins playback, when the run ends, or when voice control becomes unavailable.
 
 ### Voice Availability
-- If microphone permission is denied, unavailable, or speech recognition cannot start, the app must clearly indicate that voice control is unavailable for the current run.
+- Listening is a setting on each device, Off by default, including on devices that allowed the microphone before the setting existed. With listening off, runs never use the microphone and are controlled with the buttons.
+- The app asks for the microphone, and for notifications, only when the user turns listening on in Settings. If either is refused, or speech recognition is not available on the device, listening stays off and Settings says why.
+- If listening is on but microphone permission is denied, unavailable, or speech recognition cannot start, the app must clearly indicate that voice control is unavailable for the current run.
 - When voice control is unavailable, the user must still be able to complete the checklist using manual controls.
 - If voice control becomes unavailable during an active run, the app must keep the current checklist item active, show that voice control is unavailable, and allow the run to continue with manual controls.
 - If spoken playback is unavailable, the app must clearly indicate that spoken playback is unavailable, keep the current item text visible on screen, and allow the run to continue with manual controls.
@@ -117,7 +119,7 @@ A checklist run state must include enough information to represent:
 - which checklist is active
 - the checklist snapshot being used for the active run
 - the current item index
-- whether the app is idle, speaking, listening, or completed
+- whether the app is idle, speaking, waiting for a command, or completed
 - whether voice control is available for the current run
 - the latest recognized phrase shown to the user
 - `idle` represents the non-running state before a checklist begins or after a run has been exited.
@@ -131,12 +133,12 @@ A checklist run state must include enough information to represent:
 6. A checklist can be started from the checklist library.
 7. Starting a checklist causes the first item to be read aloud immediately.
 8. An active run continues to use the checklist snapshot captured at run start even if the saved checklist is edited or deleted during the run.
-9. Spoken commands are acted on only after the app enters the listening state; speech heard while the app is reading an item does not trigger command handling.
+9. Spoken commands are acted on only while the app is waiting for a command; speech heard while the app is reading an item does not trigger command handling.
 10. Saying `next` advances exactly one item and reads the new current item aloud, except on the final item where it completes the run without reading another item.
 11. Saying `repeat` replays the current item without changing progress.
 12. Saying `previous` moves back one item, makes that item the current unfinished item, and reads it aloud, or re-reads the first item if already at the beginning.
-13. Any recognized speech during the listening state, including supported commands and unrelated words, updates the displayed latest recognized phrase, and that phrase is cleared when the run state leaves active listening.
-14. If microphone access or speech recognition is unavailable, the app clearly indicates that voice control is unavailable and the checklist remains usable through manual controls.
+13. Any recognized speech while the app is waiting for a command, including supported commands and unrelated words, updates the displayed latest recognized phrase, and that phrase is cleared when the app stops waiting for a command.
+14. If listening is on but microphone access or speech recognition is unavailable, the app clearly indicates that voice control is unavailable and the checklist remains usable through manual controls.
 15. If voice control becomes unavailable during a run, the current checklist item remains active and the run can continue through manual controls.
 16. If spoken playback is unavailable, the current item text remains visible and the run can continue through manual controls.
 17. The playback screen includes manual controls for Previous, Repeat, Next, and Stop or Exit.
@@ -146,6 +148,7 @@ A checklist run state must include enough information to represent:
 21. From the completed state, the user can restart the checklist from item 1 or return to the checklist library, and the app no longer listens for voice input.
 22. Leaving a checklist mid-run by any supported exit path discards progress so the next run starts from the beginning.
 23. These requirements remain valid regardless of whether the product is later implemented for web, iPhone, or Android.
+24. On a new install, and after updating from a version without the setting, listening is off; turning it on asks for the microphone and notifications, and a refusal leaves it off.
 
 ## Out of Scope for v1
 - User accounts

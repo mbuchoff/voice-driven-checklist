@@ -254,9 +254,12 @@ type RecognitionResult = {
   isFinal: boolean;
 };
 
+type RecognitionPermission = 'granted' | 'denied' | 'denied-permanently' | 'unavailable';
+
 type SpeechRecognitionAdapter = {
   isAvailable(): Promise<boolean>;
-  requestPermissionsIfNeeded(): Promise<'granted' | 'denied' | 'unavailable'>;
+  checkPermission(): Promise<RecognitionPermission>;
+  requestPermissionsIfNeeded(): Promise<RecognitionPermission>;
   startListening(opts: {
     locale: string;
     onResult: (result: RecognitionResult) => void;
@@ -273,11 +276,13 @@ type SpeechRecognitionAdapter = {
   - If speech recognition is missing, mark voice control unavailable but keep manual controls active.
   - If spoken playback is missing, mark spoken playback unavailable but keep the item text visible.
 - iOS
-  - Request speech recognition permission only when the user starts a run that will use voice control.
+  - Request speech recognition permission from Settings → Listening.
   - Configure `NSSpeechRecognitionUsageDescription` and `NSMicrophoneUsageDescription` through the `expo-speech-recognition` config plugin.
   - Use `expo-speech` for spoken playback.
 - Android
-  - Request `RECORD_AUDIO` permission at run start through the recognition package flow.
+  - In Settings, turning Listening on requests the microphone first and notifications second.
+  - With Listening on, a run checks existing grants and the listening notification channel without prompting.
+  - With Listening off, a run skips recognition and the foreground service.
   - Use one-shot listening instead of continuous recognition.
   - Ensure recognition resources are stopped and released on screen exit.
 
@@ -446,7 +451,7 @@ type SpeechRecognitionAdapter = {
 
 ### Native Verification
 - iOS simulator/device:
-  - permission prompt at first voice-enabled run
+  - permission prompts when enabling Listening in Settings
   - permission denied fallback
   - recognition-start failure fallback
   - voice unavailable fallback
@@ -454,7 +459,7 @@ type SpeechRecognitionAdapter = {
   - spoken playback unavailable fallback
   - manual controls interrupt speech
 - Android emulator/device:
-  - permission prompt at first voice-enabled run
+  - permission prompts when enabling Listening in Settings
   - permission denied fallback
   - recognition-start failure fallback
   - one-shot recognition loop

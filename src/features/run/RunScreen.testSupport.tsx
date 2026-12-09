@@ -30,6 +30,7 @@ type RunRenderOptions = Partial<
     | 'onVoiceRunStart'
     | 'onVoiceRunStop'
     | 'initialAvailability'
+    | 'listening'
     | 'onCue'
     | 'screenReaderEnabled'
     | 'onSaveReps'
@@ -57,6 +58,7 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
     <DevicePreferencesProvider store={new MemoryDevicePreferenceStore()}>
       <RunScreen
         snapshot={options.snapshot ?? runSnapshot}
+        listening={options.listening ?? true}
         playback={playback}
         recognition={recognition}
         initialAvailability={initialAvailability}

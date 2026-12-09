@@ -1,3 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { SqliteDevicePreferenceStore } from '@/src/features/settings/preferences';
 import { createTestDatabase } from '@/src/test/createTestDatabase';
 
 import type { Database } from './database';
@@ -34,6 +39,7 @@ type DevicePreferenceRow = {
   theme: string;
   sound: string;
   routine_reorder_hint_dismissed: number;
+  listening: number;
 };
 
 async function accountPreference(db: Database): Promise<AccountPreferenceRow | null> {
@@ -46,7 +52,7 @@ async function accountPreference(db: Database): Promise<AccountPreferenceRow | n
 
 async function devicePreference(db: Database): Promise<DevicePreferenceRow | null> {
   return db.getFirstAsync<DevicePreferenceRow>(
-    `SELECT theme, sound, routine_reorder_hint_dismissed
+    `SELECT theme, sound, routine_reorder_hint_dismissed, listening
      FROM device_preferences
      WHERE id = 1`,
   );
@@ -66,11 +72,12 @@ describe('database migrations', () => {
     });
     await expect(
       db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'),
-    ).resolves.toEqual({ user_version: 5 });
+    ).resolves.toEqual({ user_version: 6 });
     await expect(devicePreference(db)).resolves.toEqual({
       theme: 'system',
       sound: 'chime',
       routine_reorder_hint_dismissed: 0,
+      listening: 0,
     });
   });
 
@@ -120,6 +127,7 @@ describe('database migrations', () => {
       theme: 'system',
       sound: 'chime',
       routine_reorder_hint_dismissed: 0,
+      listening: 0,
     });
   });
 
@@ -152,6 +160,7 @@ describe('database migrations', () => {
       theme: 'system',
       sound: 'chime',
       routine_reorder_hint_dismissed: 0,
+      listening: 0,
     });
   });
 
@@ -204,10 +213,11 @@ describe('database migrations', () => {
       theme: 'dark',
       sound: 'wood',
       routine_reorder_hint_dismissed: 0,
+      listening: 0,
     });
     await expect(
       db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'),
-    ).resolves.toEqual({ user_version: 5 });
+    ).resolves.toEqual({ user_version: 6 });
   });
 
   it('rolls back version-three ordering when its migration fails', async () => {
@@ -373,10 +383,11 @@ describe('database migrations', () => {
         theme: 'dark',
         sound: 'ping',
         routine_reorder_hint_dismissed: 1,
+        listening: 0,
       });
       await expect(
         db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'),
-      ).resolves.toEqual({ user_version: 5 });
+      ).resolves.toEqual({ user_version: 6 });
     });
 
     it('stores the color each routine showed before, as its nearest of the thirty', async () => {
@@ -503,6 +514,42 @@ describe('database migrations', () => {
       PRAGMA user_version = 4;
     `;
 
+    it('after updating the app, the saved routine and settings remain and Listening starts Off', async () => {
+      const folder = mkdtempSync(join(tmpdir(), 'listening-preference-'));
+      const filename = join(folder, 'library.sqlite');
+      let db = createTestDatabase(filename);
+      try {
+        await db.execAsync(VERSION_FOUR_LIBRARY);
+        await db.execAsync(`
+          ALTER TABLE steps ADD COLUMN reps_target INTEGER
+            CHECK (reps_target IS NULL OR reps_target BETWEEN 0 AND 999);
+          UPDATE device_preferences SET theme = 'dark', sound = 'wood', routine_reorder_hint_dismissed = 1;
+          UPDATE steps SET reps_target = 12 WHERE id = 's3';
+          PRAGMA user_version = 5;
+        `);
+        await db.closeAsync();
+        db = createTestDatabase(filename);
+        await runMigrations(db);
+
+        await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
+          theme: 'dark', sound: 'wood', routineReorderHintDismissed: true, listening: false,
+        });
+        await expect(db.getFirstAsync('SELECT title FROM routines')).resolves.toEqual({ title: 'Morning reset' });
+        await expect(db.getFirstAsync("SELECT reps_target FROM steps WHERE id = 's3'")).resolves.toEqual({ reps_target: 12 });
+
+        await new SqliteDevicePreferenceStore(db).saveListening(true);
+        for (let reopen = 0; reopen < 2; reopen++) {
+          await db.closeAsync();
+          db = createTestDatabase(filename);
+          await runMigrations(db);
+          await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toMatchObject({ listening: true });
+        }
+      } finally {
+        await db.closeAsync();
+        rmSync(folder, { recursive: true, force: true });
+      }
+    });
+
     it('gives every step of a version-four library an empty reps target and keeps its timer', async () => {
       const db = createTestDatabase();
       await db.execAsync(VERSION_FOUR_LIBRARY);
@@ -518,7 +565,7 @@ describe('database migrations', () => {
       ]);
       await expect(
         db.getFirstAsync<{ user_version: number }>('PRAGMA user_version'),
-      ).resolves.toEqual({ user_version: 5 });
+      ).resolves.toEqual({ user_version: 6 });
     });
 
     // A finished run can store 0 (you did none); the editor itself never sets it.

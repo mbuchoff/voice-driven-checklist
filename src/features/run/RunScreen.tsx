@@ -40,7 +40,8 @@ import { AllDone } from './sideways/AllDone';
 import { SidewaysRunView } from './sideways/SidewaysRunView';
 import { RUN_COLORS } from './sideways/runColors';
 import { StopRunControl } from './StopRunControl';
-import type { RoutineRunSnapshot, RunAction, StepMove } from './types';
+import { useRunScreenAwake } from './useRunScreenAwake';
+import type { RoutineRunSnapshot, RunAction, RunAvailability, StepMove } from './types';
 import { useStepCountdown } from './useStepCountdown';
 
 const LOCALE = 'en-US';
@@ -66,8 +67,8 @@ export type RunScreenProps = {
   snapshot: RoutineRunSnapshot;
   playback: SpeechPlaybackAdapter;
   recognition: SpeechRecognitionAdapter;
-  /** Whether steps can be read aloud and voice can be used; and whether voice is off because the microphone was refused. */
-  initialAvailability: { spokenPlaybackAvailable: boolean; voiceControlAvailable: boolean; microphoneRefused?: boolean };
+  listening: boolean;
+  initialAvailability: RunAvailability;
   onExit: () => void | Promise<void>;
   onRequestStop: () => void | Promise<void>;
   onCompletion?: () => void | Promise<void>;
@@ -93,6 +94,7 @@ export function RunScreen({
   playback,
   recognition,
   initialAvailability,
+  listening,
   onExit,
   onRequestStop,
   onCompletion,
@@ -107,6 +109,7 @@ export function RunScreen({
   const [state, dispatch] = useReducer(runReducer, undefined, () =>
     initialRunState(snapshot, initialAvailability),
   );
+  useRunScreenAwake(isRunActive(state.status) && !state.paused);
   const [voiceServiceReady, setVoiceServiceReady] = useState(!onVoiceRunStart);
   const [talkBackEnabled, setTalkBackEnabled] = useState(
     screenReaderEnabled ?? true,
@@ -363,7 +366,7 @@ export function RunScreen({
               });
             } else {
               cancelled = true;
-              dispatch({ type: 'VOICE_UNAVAILABLE', microphoneRefused: error === 'not-allowed' });
+              dispatch({ type: 'VOICE_UNAVAILABLE', issue: error === 'not-allowed' ? 'microphone' : 'recognizer' });
             }
           },
         })
@@ -482,15 +485,15 @@ export function RunScreen({
     if (state.status !== 'completed') return;
     let cancelled = false;
     const startup = voiceRunStartupRef.current;
-    void recognition.stopListening();
+    if (startup) void recognition.stopListening();
     void Promise.resolve()
       .then(() => onCompletion?.())
       .catch(() => undefined)
       .then(() => startup?.startup)
       .catch(() => undefined)
       .then(() => {
-        if (cancelled) return;
-        if (startup && voiceRunStartupRef.current?.token === startup.token) {
+        if (cancelled || !startup) return;
+        if (voiceRunStartupRef.current?.token === startup.token) {
           voiceRunStartupRef.current = null;
         }
         return stopVoiceRun();
@@ -505,9 +508,9 @@ export function RunScreen({
   useEffect(() => {
     return () => {
       playback.dispose();
-      recognition.dispose();
+      if (listening) recognition.dispose();
     };
-  }, [playback, recognition]);
+  }, [listening, playback, recognition]);
 
   // Stable handlers, so the run screen's parts aren't rebuilt on every tick.
   const onNext = useCallback(() => runAction('next'), [runAction]);
@@ -578,7 +581,8 @@ export function RunScreen({
       index={state.currentStepIndex}
       status={state.status}
       voiceAvailable={state.voiceControlAvailable}
-      microphoneRefused={state.microphoneRefused}
+      listening={listening}
+      voiceIssue={state.voiceIssue}
       playbackAvailable={state.spokenPlaybackAvailable}
       paused={state.paused}
       countdown={countdown}

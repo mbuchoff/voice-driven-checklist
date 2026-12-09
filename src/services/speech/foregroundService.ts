@@ -44,12 +44,32 @@ export function setListeningNotificationStopHandler(handler: StopHandler): () =>
   };
 }
 
+export type ListeningNotificationIssue = 'notifications' | 'listening-channel';
+
+export async function checkListeningNotification(): Promise<ListeningNotificationIssue | null> {
+  if (Platform.OS !== 'android') return null;
+  const settings = await notifee.getNotificationSettings();
+  if (settings.authorizationStatus === AuthorizationStatus.DENIED) return 'notifications';
+  const channel = await notifee.getChannel(LISTENING_CHANNEL_ID);
+  return channel?.blocked ? 'listening-channel' : null;
+}
+
+export async function requestListeningNotification(): Promise<ListeningNotificationIssue | null> {
+  if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+    await notifee.requestPermission();
+  }
+  return checkListeningNotification();
+}
+
+export function openListeningNotificationSettings(issue: ListeningNotificationIssue): Promise<void> {
+  return notifee.openNotificationSettings(issue === 'listening-channel' ? LISTENING_CHANNEL_ID : undefined);
+}
+
 export async function startListeningNotification(routineTitle: string): Promise<void> {
   if (Platform.OS !== 'android') return;
 
-  const settings = await notifee.requestPermission();
-  if (settings.authorizationStatus === AuthorizationStatus.DENIED) {
-    throw new Error('Notification permission denied.');
+  if (await checkListeningNotification()) {
+    throw new Error('The listening notification is unavailable.');
   }
 
   await notifee.createChannel({

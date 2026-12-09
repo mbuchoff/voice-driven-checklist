@@ -1,4 +1,5 @@
 import type { Step } from '@/src/features/routines/types';
+import type { ListeningIssue } from '@/src/services/speech/listening';
 
 export type RoutineRunSnapshot = {
   routineId: string;
@@ -18,13 +19,18 @@ export type StepMove = { to: number; waits: boolean };
 
 export type RunStatus = 'speaking' | 'listening' | 'manual' | 'completed';
 
+export type RunAvailability = {
+  voiceControlAvailable: boolean;
+  spokenPlaybackAvailable: boolean;
+  voiceIssue?: ListeningIssue | null;
+};
+
 export type RoutineRunState = {
   status: RunStatus;
   snapshot: RoutineRunSnapshot;
   currentStepIndex: number;
   voiceControlAvailable: boolean;
-  /** Voice is off because the microphone was refused (the voice card says to allow it). */
-  microphoneRefused: boolean;
+  voiceIssue: ListeningIssue | null;
   spokenPlaybackAvailable: boolean;
   latestRecognizedPhrase: string;
   /**
@@ -66,6 +72,6 @@ export type RunAction =
   | { type: 'PAUSE' }
   | { type: 'RESUME' }
   | { type: 'RECOGNIZED_PHRASE'; phrase: string }
-  | { type: 'VOICE_UNAVAILABLE'; microphoneRefused?: boolean }
+  | { type: 'VOICE_UNAVAILABLE'; issue?: ListeningIssue }
   | { type: 'PLAYBACK_UNAVAILABLE' }
   | { type: 'PLAYBACK_FINISHED' };

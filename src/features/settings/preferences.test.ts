@@ -4,13 +4,14 @@ import { createTestDatabase } from '@/src/test/createTestDatabase';
 import { SqliteDevicePreferenceStore } from './preferences';
 
 describe('device preferences', () => {
-  it('loads the System theme and Soft Chime defaults', async () => {
+  it('starts a fresh installation with System theme, Soft Chime, and Listening Off', async () => {
     const database = createTestDatabase();
     await runMigrations(database);
 
     await expect(new SqliteDevicePreferenceStore(database).load()).resolves.toEqual({
       theme: 'system',
       sound: 'chime',
+      listening: false,
       routineReorderHintDismissed: false,
     });
   });
@@ -26,6 +27,7 @@ describe('device preferences', () => {
     await expect(new SqliteDevicePreferenceStore(database).load()).resolves.toEqual({
       theme: 'dark',
       sound: 'wood',
+      listening: false,
       routineReorderHintDismissed: false,
     });
   });
@@ -42,6 +44,7 @@ describe('device preferences', () => {
     await expect(store.load()).resolves.toEqual({
       theme: 'dark',
       sound: 'ping',
+      listening: false,
       routineReorderHintDismissed: false,
     });
   });
@@ -58,6 +61,7 @@ describe('device preferences', () => {
     await expect(new SqliteDevicePreferenceStore(database).load()).resolves.toEqual({
       theme: 'dark',
       sound: 'wood',
+      listening: false,
       routineReorderHintDismissed: true,
     });
   });

@@ -22,6 +22,7 @@ type DevicePreferencesContextValue = {
   preferences: DevicePreferences;
   setTheme(theme: ThemePreference): Promise<void>;
   setSound(sound: SoundPreference): Promise<void>;
+  setListening(listening: boolean): Promise<void>;
   dismissRoutineReorderHint(): Promise<void>;
 };
 
@@ -94,6 +95,13 @@ export function DevicePreferencesProvider({
         setPreferences((current) => ({
           ...(current ?? DEFAULT_DEVICE_PREFERENCES),
           sound,
+        }));
+      },
+      async setListening(listening) {
+        await store.saveListening(listening);
+        setPreferences((current) => ({
+          ...(current ?? DEFAULT_DEVICE_PREFERENCES),
+          listening,
         }));
       },
       async dismissRoutineReorderHint() {

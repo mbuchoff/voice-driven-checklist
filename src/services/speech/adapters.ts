@@ -21,9 +21,12 @@ export type RecognitionListenOptions = {
   onError: (error: string) => void;
 };
 
+export type RecognitionPermission = 'granted' | 'denied' | 'denied-permanently' | 'unavailable';
+
 export type SpeechRecognitionAdapter = {
   isAvailable(): Promise<boolean>;
-  requestPermissionsIfNeeded(): Promise<'granted' | 'denied' | 'unavailable'>;
+  checkPermission(): Promise<RecognitionPermission>;
+  requestPermissionsIfNeeded(): Promise<RecognitionPermission>;
   /**
    * Begins a recognition session. Implementations must replace any previous
    * result/error listeners, and this may be called after a natural recognizer

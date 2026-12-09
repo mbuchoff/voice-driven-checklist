@@ -18,12 +18,14 @@ const mockNotifee = {
     return mockUnsubscribe;
   }),
   registerForegroundService: jest.fn(),
+  getNotificationSettings: jest.fn(async () => ({ authorizationStatus: 1 })),
+  getChannel: jest.fn<Promise<{ blocked: boolean } | null>, [string]>(async () => null),
   requestPermission: jest.fn(async () => ({ authorizationStatus: 1 })),
   stopForegroundService: jest.fn(async () => undefined),
 };
 
 jest.mock('react-native', () => ({
-  Platform: { OS: 'android' },
+  Platform: { OS: 'android', Version: 33 },
 }));
 
 jest.mock('@notifee/react-native', () => ({
@@ -60,6 +62,8 @@ beforeEach(() => {
   mockNotifee.onBackgroundEvent.mockClear();
   mockNotifee.onForegroundEvent.mockClear();
   mockNotifee.registerForegroundService.mockClear();
+  mockNotifee.getNotificationSettings.mockClear();
+  mockNotifee.getChannel.mockClear();
   mockNotifee.requestPermission.mockClear();
   mockNotifee.stopForegroundService.mockClear();
 });
@@ -81,7 +85,7 @@ describe('foreground speech service', () => {
 
     await startListeningNotification('Morning checklist');
 
-    expect(mockNotifee.requestPermission).toHaveBeenCalledTimes(1);
+    expect(mockNotifee.requestPermission).not.toHaveBeenCalled();
     expect(mockNotifee.createChannel).toHaveBeenCalledWith({
       id: 'voice-checklist-listening',
       name: 'Voice checklist listening',
@@ -101,11 +105,11 @@ describe('foreground speech service', () => {
   });
 
   it('rejects when Android notification permission is denied', async () => {
-    mockNotifee.requestPermission.mockResolvedValueOnce({ authorizationStatus: 0 });
+    mockNotifee.getNotificationSettings.mockResolvedValueOnce({ authorizationStatus: 0 });
     const { startListeningNotification } = await loadService();
 
     await expect(startListeningNotification('Morning checklist')).rejects.toThrow(
-      /notification permission denied/i,
+      /listening notification is unavailable/i,
     );
     expect(mockNotifee.displayNotification).not.toHaveBeenCalled();
   });

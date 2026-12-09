@@ -3,6 +3,8 @@ import { Pressable, Text, View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
+import { LISTENING_ISSUE_TEXT, type ListeningIssue } from '@/src/services/speech/listening';
+
 import type { PreviousMove } from '../runReducer';
 import { EASE_IN_OUT } from './bezier';
 import { RUN_FONT } from './runFonts';
@@ -54,7 +56,7 @@ export function MicButton({
     <Pressable
       testID="run-mic"
       accessibilityRole="button"
-      accessibilityLabel={voiceOff ? 'Voice is off' : 'Voice commands'}
+      accessibilityLabel={voiceOff ? 'Listening is unavailable' : 'Voice commands'}
       accessibilityValue={{ text: value }}
       accessibilityState={{ expanded: open }}
       onPress={onPress}
@@ -96,7 +98,7 @@ export function VoiceCard({
   state,
   previous,
   voiceAvailable,
-  microphoneRefused,
+  issue,
   playbackAvailable,
   colors,
   insetRight,
@@ -105,7 +107,7 @@ export function VoiceCard({
   state: MicState;
   previous: PreviousMove;
   voiceAvailable: boolean;
-  microphoneRefused: boolean;
+  issue: ListeningIssue | null;
   playbackAvailable: boolean;
   colors: RunColors;
   /** The screen's inset on the right (a cutout or navigation bar): the card keeps clear of it. */
@@ -121,7 +123,7 @@ export function VoiceCard({
     ['Previous', previous === 'restart' ? 'start this timer over' : 'go back a step'],
     ['Repeat', 'hear this step again'],
   ];
-  const heading = !voiceAvailable ? 'Voice is off' : state === 'speaking' ? 'Speaking · then say' : 'Listening · say';
+  const heading = !voiceAvailable ? 'Listening is unavailable' : state === 'speaking' ? 'Speaking · then say' : 'Listening · say';
   return (
     <Animated.View
       testID="voice-card"
@@ -172,9 +174,8 @@ export function VoiceCard({
         ))
       ) : (
         <Text testID="voice-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
-          {microphoneRefused
-            ? 'Voice control is off: allow the microphone for Voice Checklist in Settings. The buttons still work.'
-            : 'Voice control is off: speech recognition isn’t available on this phone right now. The buttons still work.'}
+          {LISTENING_ISSUE_TEXT[issue ?? 'recognizer']} The buttons still work.
+          {issue && issue !== 'recognizer' ? ' Open Settings → Listening to fix it.' : ''}
         </Text>
       )}
       {!playbackAvailable ? (
