@@ -109,14 +109,16 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const time = useTimeMotion({ colors, clock, countdown, paused, scenes, stage, shownIndex, lift: stepMotion.lift });
   const { focus, controlsDarkening } = time;
   const web = Platform.OS === 'web';
+  // Reanimated processes every filter update, including the reset to rest.
+  const noFilter: ViewStyle['filter'] = web ? 'none' : [];
   const backgroundBlur = useAnimatedStyle<ViewStyle>(() => {
     const { blur } = focus.value;
-    return { filter: RUN_BLUR_SUPPORTED && blur > 0 ? (web ? `blur(${blur}px)` : [{ blur }]) : undefined };
+    return { filter: RUN_BLUR_SUPPORTED && blur > 0 ? (web ? `blur(${blur}px)` : [{ blur }]) : noFilter };
   });
   const backgroundShade = useAnimatedStyle(() => ({ opacity: focus.value.darkness }));
   const wordsFilter = useAnimatedStyle<ViewStyle>(() => {
     const { darkness, blur } = focus.value;
-    if (darkness <= 0 && blur <= 0) return { filter: undefined };
+    if (darkness <= 0 && blur <= 0) return { filter: noFilter };
     const brightness = 1 - darkness;
     const filter = RUN_BLUR_SUPPORTED && blur > 0
       ? (web ? `blur(${blur}px) brightness(${brightness})` : [{ blur }, { brightness }])
@@ -125,7 +127,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   });
   const chromeFilter = useAnimatedStyle<ViewStyle>(() => {
     const darkness = focus.value.darkness * controlsDarkening.value;
-    if (darkness <= 0) return { filter: undefined };
+    if (darkness <= 0) return { filter: noFilter };
     const brightness = 1 - darkness;
     return { filter: web ? `brightness(${brightness})` : [{ brightness }] };
   });

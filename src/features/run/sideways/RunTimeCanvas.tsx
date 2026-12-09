@@ -325,7 +325,7 @@ export default function RunTimeCanvas({
 
   return (
     <>
-      <Canvas style={[box, { zIndex: 2 }]} pointerEvents="none">
+      <Canvas style={{ ...box, zIndex: 2 }} pointerEvents="none">
         <Picture picture={ring} />
       </Canvas>
       <Animated.View style={[box, digitLayer]} pointerEvents="none">
