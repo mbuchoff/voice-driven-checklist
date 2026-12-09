@@ -18,8 +18,10 @@ import {
   type SkRect,
   type SkTypefaceFontProvider,
 } from '@shopify/react-native-skia';
-import { PixelRatio } from 'react-native';
-import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { useState } from 'react';
+import { PixelRatio, View } from 'react-native';
+import { useAnimatedReaction, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { clamp01 } from './motionMath';
 import { cubicBezier, GLIDE } from './bezier';
@@ -292,7 +294,15 @@ export default function RunTimeCanvas({
   const spriteCache = useSharedValue<Sprites>({ items: {}, order: [] });
   const density = PixelRatio.get();
   const box = { position: 'absolute', left: 0, top: 0, width, height } as const;
-  const digitLayer = useAnimatedStyle(() => ({ zIndex: front.value ? 6 : 3 }));
+  const [digitsInFront, setDigitsInFront] = useState(false);
+  // Fabric sorts siblings in the shadow tree. Reanimated's Android fast
+  // path updates the native view's zIndex without reordering that tree.
+  useAnimatedReaction(
+    () => front.value,
+    (next, previous) => {
+      if (next !== previous) scheduleOnRN(setDigitsInFront, next);
+    },
+  );
   const ring = useDerivedValue(() => createPicture((canvas) => {
     const ghost = d.ghost.value;
     if (ghost) {
@@ -328,11 +338,11 @@ export default function RunTimeCanvas({
       <Canvas style={{ ...box, zIndex: 2 }} pointerEvents="none">
         <Picture picture={ring} />
       </Canvas>
-      <Animated.View style={[box, digitLayer]} pointerEvents="none">
+      <View style={{ ...box, zIndex: digitsInFront ? 6 : 3 }} pointerEvents="none">
         <Canvas style={box} pointerEvents="none">
           <Picture picture={digits} />
         </Canvas>
-      </Animated.View>
+      </View>
     </>
   );
 }
