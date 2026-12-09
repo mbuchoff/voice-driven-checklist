@@ -14,7 +14,7 @@ import { getRoutine, saveConfirmedReps } from '@/src/features/routines/repositor
 import type { ConfirmedReps } from '@/src/features/routines/types';
 import { useDevicePreferences } from '@/src/features/settings/DevicePreferencesProvider';
 import { CueSoundPlayer } from '@/src/services/audio/CueSoundPlayer';
-import type { CueAction } from '@/src/services/audio/cues';
+import type { CommandCue } from '@/src/services/audio/cues';
 import { createSpeechAdapters } from '@/src/services/speech/createSpeechAdapters';
 import { checkListening } from '@/src/services/speech/listening';
 import {
@@ -67,9 +67,10 @@ export default function RunRoute() {
   }, [adapters]);
 
   const exitRun = useCallback(async () => {
+    cueSound.release();
     await stopRunResources();
     router.replace('/');
-  }, [router, stopRunResources]);
+  }, [cueSound, router, stopRunResources]);
 
   const confirmAndExitRun = useCallback(async () => {
     await requestRunStopConfirmation({
@@ -176,9 +177,11 @@ export default function RunRoute() {
     [db, routineId],
   );
   const playActionCue = useCallback(
-    (action: Exclude<CueAction, 'complete'>) => cueSound.play(action),
+    (action: CommandCue) => cueSound.play(action),
     [cueSound],
   );
+
+  const prepareTick = useCallback(() => cueSound.prepareTick(), [cueSound]);
 
   if (loadState.kind === 'loading') {
     return (
@@ -217,6 +220,7 @@ export default function RunRoute() {
       onCompletion={playCompletionSound}
       onSaveReps={saveReps}
       onCue={playActionCue}
+      prepareTick={preferences.sound === 'quiet' ? undefined : prepareTick}
       onVoiceRunStart={startVoiceRun}
       onVoiceRunStop={stopListeningNotification}
     />

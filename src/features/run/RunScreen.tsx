@@ -12,7 +12,7 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import type { CueAction } from '@/src/services/audio/cues';
+import type { CommandCue, PreparedTick } from '@/src/services/audio/cues';
 import type {
   SpeechPlaybackAdapter,
   SpeechRecognitionAdapter,
@@ -76,9 +76,8 @@ export type RunScreenProps = {
   onSaveReps?: (confirmed: ConfirmedReps[]) => void | Promise<void>;
   /** Asks before leaving "All done" without saving (injected by tests). */
   confirmLeave?: () => Promise<boolean>;
-  onCue?: (
-    action: Exclude<CueAction, 'complete'>,
-  ) => boolean | void | Promise<boolean | void>;
+  onCue?: (action: CommandCue) => boolean | void | Promise<boolean | void>;
+  prepareTick?: () => PreparedTick | null;
   onVoiceRunStart?: () => void | Promise<void>;
   onVoiceRunStop?: () => void | Promise<void>;
   screenReaderEnabled?: boolean;
@@ -101,6 +100,7 @@ export function RunScreen({
   onSaveReps,
   confirmLeave = askToLeaveWithoutSaving,
   onCue,
+  prepareTick,
   onVoiceRunStart,
   onVoiceRunStop,
   screenReaderEnabled,
@@ -184,7 +184,7 @@ export function RunScreen({
   // Returns whether it acted (a command that can't do anything, such as
   // Previous on the first step, leaves everything as it was).
   const runAction = useCallback(
-    (action: 'next' | 'previous' | 'repeat', arrival: number = stateRef.current.arrival): boolean => {
+    (action: CommandCue, arrival = stateRef.current.arrival, expiry?: StepMove['expiry']): boolean => {
       if (action !== 'repeat') {
         const { status, arrival: current } = stateRef.current;
         if (!isRunActive(status) || arrival !== current || leftArrivalRef.current === arrival) return false;
@@ -203,7 +203,7 @@ export function RunScreen({
       if (action !== 'repeat') leftArrivalRef.current = arrival;
       const completes = next.status === 'completed' && was.status !== 'completed';
       const move = stepMoveFor(was, next);
-      if (move) moveRef.current?.(move);
+      if (move) moveRef.current?.(expiry ? { ...move, expiry } : move);
       dispatch(runStep);
       // The cue starts just after the state update (creating its player
       // takes a moment), and the reading that follows waits for it: whether
@@ -400,13 +400,26 @@ export function RunScreen({
   const currentStep = state.snapshot.steps[state.currentStepIndex];
   const runActionRef = useRef(runAction);
   runActionRef.current = runAction;
+  const prepareArrivalTick = useCallback((arrival: number) => {
+    if (leftArrivalRef.current === arrival) return null;
+    const tick = prepareTick?.();
+    if (!tick) return null;
+    return {
+      play: () => {
+        if (leftArrivalRef.current === arrival) tick.cancel();
+        else tick.play();
+      },
+      cancel: tick.cancel,
+    };
+  }, [prepareTick]);
   const countdown = useStepCountdown({
     timerSeconds: currentStep.timerSeconds ?? null,
     arrival: state.arrival,
     active: isRunActive(state.status),
     keepsRunningInBackground: voiceRunActive,
     paused: state.paused,
-    onExpire: (arrival) => runActionRef.current('next', arrival),
+    onExpire: (arrival, whileAway) => runActionRef.current('next', arrival, whileAway ? 'while-away' : 'on-time'),
+    prepareTick: prepareTick ? prepareArrivalTick : undefined,
   });
   remainingNowRef.current = countdown?.remainingNow ?? null;
   // What Previous does now, as its button shows it (the reducer applies the same rule at a press).

@@ -15,7 +15,7 @@ export type StepRunReps = { target: number; value: number; confirmed: boolean };
  * goes to (the same one for a timer restart), and whether the leaving step's
  * reps (not confirmed) go to wait in the corner card.
  */
-export type StepMove = { to: number; waits: boolean };
+export type StepMove = { to: number; waits: boolean; expiry?: 'on-time' | 'while-away' };
 
 export type RunStatus = 'speaking' | 'listening' | 'manual' | 'completed';
 

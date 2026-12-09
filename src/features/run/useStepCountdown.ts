@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
+import type { PreparedTick } from '@/src/services/audio/cues';
 import { elapsedRealtimeMs } from '@/src/services/clock/elapsedRealtime';
 import {
   acquireCountdownWakeLock,
   releaseCountdownWakeLock,
 } from '@/src/services/power/countdownWakeLock';
+
+import { scheduleCountdownTicks } from './countdownTicks';
 
 const TICK_MS = 250;
 /** The wake lock outlasts the countdown a little, as a safety net. */
@@ -27,7 +30,8 @@ type Options = {
   /** The countdown holds its time left, however long, until resumed. */
   paused?: boolean;
   /** Called once when the countdown for `arrival` reaches zero. */
-  onExpire: (arrival: number) => void;
+  onExpire: (arrival: number, whileAway?: true) => void;
+  prepareTick?: (arrival: number) => PreparedTick | null;
 };
 
 export type StepCountdown = {
@@ -36,6 +40,8 @@ export type StepCountdown = {
   /** Milliseconds left at the last check, for drawing between checks. */
   remainingMs: number;
   totalSeconds: number;
+  arrival: number;
+  foregroundRevision: number;
   /** Milliseconds left right now (between checks), for rules decided at a press. */
   remainingNow: () => number;
 };
@@ -54,9 +60,11 @@ export function useStepCountdown({
   keepsRunningInBackground,
   paused = false,
   onExpire,
+  prepareTick,
 }: Options): StepCountdown | null {
   // The time left belongs to the arrival it was counted for, so a new
   // arrival shows its own full time from its first render.
+  const [foregroundRevision, setForegroundRevision] = useState(0);
   const [left, setLeft] = useState<{ arrival: number; ms: number } | null>(null);
   const onExpireRef = useRef(onExpire);
   onExpireRef.current = onExpire;
@@ -67,7 +75,8 @@ export function useStepCountdown({
   // The run screen opens in front; app state changes keep this current.
   const inFrontRef = useRef(true);
   // The current countdown's check, run again when the app comes back to front.
-  const tickRef = useRef<(() => void) | null>(null);
+  const tickRef = useRef<((returning?: true) => void) | null>(null);
+  const armSoundsRef = useRef<(() => void) | null>(null);
   // When the countdown reaches zero (elapsed-clock ms), and the time left it
   // holds while paused.
   const deadlineRef = useRef(0);
@@ -83,8 +92,16 @@ export function useStepCountdown({
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      inFrontRef.current = state === 'active';
-      if (state === 'active') tickRef.current?.();
+      const inFront = state === 'active';
+      const returned = inFront && !inFrontRef.current;
+      if (inFront === inFrontRef.current) return;
+      inFrontRef.current = inFront;
+      if (returned) {
+        setForegroundRevision((revision) => revision + 1);
+        tickRef.current?.(true);
+      }
+      // Voice runs keep their existing schedule through a screen lock.
+      if (!backgroundRef.current) armSoundsRef.current?.();
     });
     return () => subscription.remove();
   }, []);
@@ -96,23 +113,30 @@ export function useStepCountdown({
     // A run that's paused when it arrives (a restarted timer) holds its full time.
     heldRef.current = pausedRef.current ? seconds * 1000 : null;
     let fired = false;
-    const tick = () => {
+    let timer: ReturnType<typeof setTimeout>;
+    const tick = (returning?: true) => {
+      clearTimeout(timer);
       if (fired) return;
-      const remaining = heldRef.current ?? deadlineRef.current - elapsedRealtimeMs();
+      const held = heldRef.current;
+      const remaining = held ?? deadlineRef.current - elapsedRealtimeMs();
       const ms = Math.max(0, remaining);
       setLeft((current) => (current?.arrival === arrival && current.ms === ms ? current : { arrival, ms }));
-      if (remaining > 0 || heldRef.current != null) return;
+      if (held != null) return;
+      if (remaining > 0) {
+        timer = setTimeout(tick, Math.min(TICK_MS, Math.ceil(remaining)));
+        return;
+      }
       // Without the listening service, a countdown that ran out while the
       // app was in the background moves the run on once it's back in front.
       if (!backgroundRef.current && !inFrontRef.current) return;
       fired = true;
-      clearInterval(interval);
-      onExpireRef.current(arrival);
+      if (returning) onExpireRef.current(arrival, true);
+      else onExpireRef.current(arrival);
     };
     tickRef.current = tick;
-    const interval = setInterval(tick, TICK_MS);
+    timer = setTimeout(tick, TICK_MS);
     return () => {
-      clearInterval(interval);
+      clearTimeout(timer);
       if (tickRef.current === tick) tickRef.current = null;
     };
   }, [arrival, seconds]);
@@ -128,6 +152,26 @@ export function useStepCountdown({
     }
     tickRef.current?.();
   }, [paused, seconds]);
+
+  useEffect(() => {
+    if (!seconds || !prepareTick || paused) return;
+    let cancel = () => {};
+    const canPlay = () => !pausedRef.current && (backgroundRef.current || inFrontRef.current);
+    const arm = () => {
+      cancel();
+      cancel = scheduleCountdownTicks({
+        deadline: deadlineRef.current,
+        prepare: () => prepareTick(arrival),
+        canPlay,
+      });
+    };
+    armSoundsRef.current = arm;
+    arm();
+    return () => {
+      cancel();
+      if (armSoundsRef.current === arm) armSoundsRef.current = null;
+    };
+  }, [arrival, keepsRunningInBackground, paused, prepareTick, seconds]);
 
   // A voice run holds a wake lock while it's on a timed step, from arrival
   // until it moves on (the next step's lock takes over without a gap), and
@@ -154,6 +198,8 @@ export function useStepCountdown({
     remainingSeconds: Math.ceil(ms / 1000),
     remainingMs: ms,
     totalSeconds: seconds,
+    arrival,
+    foregroundRevision,
     remainingNow,
   };
 }

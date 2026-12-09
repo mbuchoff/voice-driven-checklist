@@ -12,8 +12,6 @@ export const TIME_LETTER_SPACING = -0.015;
 export const TIME_PADDING = 0.08;
 const DIGIT_ADVANCE = 0.7217;
 const COLON_ADVANCE = 0.2588;
-/** One digit's room in the time, per font size: its advance and the letter spacing. */
-export const DIGIT_ROOM = DIGIT_ADVANCE + TIME_LETTER_SPACING;
 /** The font's ascent and descent, per font size. */
 export const TIME_ASCENT = FLEX_ASCENT;
 export const TIME_DESCENT = FLEX_DESCENT;

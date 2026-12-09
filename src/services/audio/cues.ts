@@ -1,7 +1,10 @@
 import type { SoundPreference } from '@/src/features/settings/preferences';
 
-export const CUE_ACTIONS = ['next', 'previous', 'repeat', 'complete'] as const;
+export const CUE_ACTIONS = ['next', 'previous', 'repeat', 'complete', 'tick'] as const;
 export type CueAction = (typeof CUE_ACTIONS)[number];
+export type CommandCue = Exclude<CueAction, 'complete' | 'tick'>;
+
+export type PreparedTick = { play(): void; cancel(): void };
 
 export const SOUND_OPTIONS: readonly {
   id: SoundPreference;

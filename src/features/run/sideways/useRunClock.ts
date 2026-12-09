@@ -14,14 +14,11 @@ export type RunClock = {
   swell: SharedValue<number>;
   glow: SharedValue<number>;
   blink: SharedValue<number>;
-  beat: SharedValue<number>;
   listen: SharedValue<number>;
   /** ms since the screen opened, for motions that never pause (the mic). */
   now: SharedValue<number>;
-  /** Set by the screen: paused, the word wave's cycle and the running-out beat. */
+  /** Set by the screen to hold the motions while paused. */
   paused: SharedValue<boolean>;
-  waveMs: SharedValue<number>;
-  beatMs: SharedValue<number>;
 };
 
 /**
@@ -34,31 +31,27 @@ export function useRunClock(): RunClock {
   const swell = useSharedValue(0);
   const glow = useSharedValue(0);
   const blink = useSharedValue(0);
-  const beat = useSharedValue(0);
   const listen = useSharedValue(0);
   const now = useSharedValue(0);
   const paused = useSharedValue(false);
-  const waveMs = useSharedValue(WAVE_MS);
-  const beatMs = useSharedValue(1000);
   useFrameCallback((frame) => {
     'worklet';
     const dt = Math.min(100, frame.timeSincePreviousFrame ?? 16);
     now.value += dt;
     listen.value += dt / LISTEN_MS;
-    beat.value += dt / Math.max(100, beatMs.value);
     if (paused.value) {
       blink.value += dt / BLINK_MS;
       return;
     }
     blink.value = 0;
-    wave.value += dt / Math.max(100, waveMs.value);
+    wave.value += dt / WAVE_MS;
     swell.value += dt / SWELL_MS;
     glow.value += dt / GLOW_MS;
   });
   // The same object every render: worklets that capture it aren't rebuilt.
   return useMemo(
-    () => ({ wave, swell, glow, blink, beat, listen, now, paused, waveMs, beatMs }),
-    [beat, beatMs, blink, glow, listen, now, paused, swell, wave, waveMs],
+    () => ({ wave, swell, glow, blink, listen, now, paused }),
+    [blink, glow, listen, now, paused, swell, wave],
   );
 }
 

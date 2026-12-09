@@ -2,8 +2,7 @@ import { Easing } from 'react-native-reanimated';
 
 /**
  * A CSS `cubic-bezier()` timing function, usable on the UI thread, for
- * animations driven frame by frame (the word wave, the time's swell, the
- * alarm) rather than by a single withTiming.
+ * animations driven frame by frame (the word wave and the time's swell).
  *
  * The returned worklet captures only numbers: on Android a worklet runs on
  * the UI thread, where plain functions captured from the JS thread can't be
@@ -49,9 +48,8 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
   };
 }
 
-/** CSS `ease-in-out`, `ease-out` and the run screen's glide (`cubic-bezier(.22,.75,.2,1)`). */
+/** CSS `ease-in-out` and the run screen's glide (`cubic-bezier(.22,.75,.2,1)`). */
 export const EASE_IN_OUT = cubicBezier(0.42, 0, 0.58, 1);
-export const EASE_OUT = cubicBezier(0, 0, 0.58, 1);
 export const GLIDE = cubicBezier(0.22, 0.75, 0.2, 1);
 /** The same glide, for Reanimated's timings. */
 export const GLIDE_EASING = Easing.bezier(0.22, 0.75, 0.2, 1);

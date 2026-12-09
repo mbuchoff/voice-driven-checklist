@@ -311,14 +311,13 @@ export const SideButtons = memo(function SideButtons({
         <RunIcon name="left" size={24} color={colors.text} />
       </SideButtonLook>
       <SideButtonTarget testID="manual-next" label="Next" span={rest.next} pressed={nextPressed} onPress={onNext} />
-      <SideButtonTarget
+      {timed ? <SideButtonTarget
         testID="run-pause"
         label={paused ? 'Resume' : 'Pause'}
-        disabled={!timed}
         span={rest.pause}
         pressed={pausePressed}
         onPress={onPause}
-      />
+      /> : null}
       <SideButtonTarget
         testID="manual-previous"
         label={previous === 'restart' ? 'Restart the timer' : 'Previous'}

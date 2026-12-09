@@ -32,6 +32,7 @@ type RunRenderOptions = Partial<
     | 'initialAvailability'
     | 'listening'
     | 'onCue'
+    | 'prepareTick'
     | 'screenReaderEnabled'
     | 'onSaveReps'
     | 'confirmLeave'
@@ -66,6 +67,7 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
         onRequestStop={onRequestStop}
         onCompletion={onCompletion}
         onCue={options.onCue}
+        prepareTick={options.prepareTick}
         screenReaderEnabled={options.screenReaderEnabled}
         onVoiceRunStart={options.onVoiceRunStart}
         onVoiceRunStop={options.onVoiceRunStop}

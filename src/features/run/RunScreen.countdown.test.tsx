@@ -1,4 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
+import { AppState } from 'react-native';
 
 import { setupRunScreen as setupBase } from './RunScreen.testSupport';
 import type { RoutineRunSnapshot } from './types';
@@ -56,6 +57,78 @@ describe('RunScreen countdowns', () => {
     expect(playback.stopCount).toBeGreaterThan(0);
     expect(screen.getByTestId('run-step-1')).toBeOnTheScreen();
     expect(screen.queryByTestId('run-countdown')).toBeNull();
+  });
+
+  it.each([
+    [60, [50, 51, 52, 53, 54, 55, 56, 57, 58, 59]],
+    [10, [1, 2, 3, 4, 5, 6, 7, 8, 9]],
+    [5, [1, 2, 3, 4]],
+    [1, []],
+  ])('a %i-second step ticks %j seconds after it starts and plays the Next sound at zero', async (seconds, expected) => {
+    const snapshot = { ...timed, steps: [{ ...timed.steps[0], timerSeconds: seconds }, timed.steps[1]] };
+    const heard: number[] = [];
+    const startedAt = performance.now();
+    const onCue = jest.fn();
+    const prepareTick = () => ({ play: () => heard.push((performance.now() - startedAt) / 1000), cancel: () => {} });
+    setupRunScreen({ snapshot, onCue, prepareTick });
+    await advance(0);
+
+    await advance(seconds * 1000);
+    expect(heard).toEqual(expected);
+    expect(onCue.mock.calls).toEqual([['next']]);
+  });
+
+  it('pausing between ticks keeps the step quiet until the countdown reaches its next second after Resume', async () => {
+    const heard = jest.fn();
+    const prepareTick = () => ({ play: heard, cancel: () => {} });
+    setupRunScreen({ snapshot: timed, prepareTick });
+    await advance(0);
+
+    await advance(475);
+    fireEvent.press(screen.getByRole('button', { name: 'Pause' }));
+    await advance(20_000);
+    expect(heard).not.toHaveBeenCalled();
+    fireEvent.press(screen.getByRole('button', { name: 'Resume' }));
+    await advance(524);
+    expect(heard).not.toHaveBeenCalled();
+    await advance(1);
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('with Listening Off, returning to the app after the countdown ends plays the Next sound without replaying missed ticks', async () => {
+    const listeners: ((state: 'active' | 'background') => void)[] = [];
+    const original = Object.getOwnPropertyDescriptor(AppState, 'addEventListener')!;
+    Object.defineProperty(AppState, 'addEventListener', {
+      configurable: true,
+      value: (event: string, listener: (state: 'active' | 'background') => void) => {
+        if (event === 'change') listeners.push(listener);
+        return { remove: () => listeners.splice(listeners.indexOf(listener), 1) };
+      },
+    });
+    const changeTo = (state: 'active' | 'background') => act(() => listeners.forEach((listener) => listener(state)));
+    const play = jest.fn();
+    const onCue = jest.fn();
+    const unmount = setupRunScreen({
+      listening: false,
+      initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: false },
+      snapshot: timed,
+      prepareTick: () => ({ play, cancel: () => {} }),
+      onCue,
+    }).unmount;
+    try {
+      await advance(0);
+      changeTo('background');
+      await advance(7000);
+      expect(play).not.toHaveBeenCalled();
+      expect(onCue).not.toHaveBeenCalled();
+      changeTo('active');
+      await advance(0);
+      expect(onCue.mock.calls).toEqual([['next']]);
+      expect(play).not.toHaveBeenCalled();
+    } finally {
+      unmount();
+      Object.defineProperty(AppState, 'addEventListener', original);
+    }
   });
 
   describe('when "next" and zero come together', () => {
@@ -232,6 +305,6 @@ describe('RunScreen countdowns', () => {
     expect(screen.getByTestId('run-pause')).toBeEnabled();
     fireEvent.press(screen.getByTestId('manual-next'));
     await advance(0);
-    expect(screen.getByTestId('run-pause')).toBeDisabled();
+    expect(screen.queryByTestId('run-pause')).toBeNull();
   });
 });

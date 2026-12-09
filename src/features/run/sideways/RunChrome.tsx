@@ -1,6 +1,6 @@
 import { memo, useEffect } from 'react';
 import { Pressable, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { LISTENING_ISSUE_TEXT, type ListeningIssue } from '@/src/services/speech/listening';
@@ -10,7 +10,6 @@ import { EASE_IN_OUT } from './bezier';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
-import { alarmOpacity, ALARM_RED } from './runningOut';
 import { pingPong, type RunClock } from './useRunClock';
 
 export type MicState = 'speaking' | 'listening' | 'off';
@@ -223,32 +222,3 @@ export const RunBackground = memo(function RunBackground({
     </View>
   );
 });
-
-/** The red that creeps in from the edges in the last ten seconds, on the running-out beat. */
-export function AlarmGlow({
-  width,
-  height,
-  clock,
-  alarm,
-}: {
-  width: number;
-  height: number;
-  clock: RunClock;
-  /** The running-out colour step (0..1); 0 when calm. */
-  alarm: SharedValue<number>;
-}) {
-  const alarmStyle = useAnimatedStyle(() => ({ opacity: alarm.value > 0 ? alarmOpacity(clock.beat.value, alarm.value) : 0 }));
-  return (
-    <Animated.View pointerEvents="none" style={[{ position: 'absolute', left: 0, top: 0, width, height }, alarmStyle]}>
-      <Svg width={width} height={height}>
-        <Defs>
-          <RadialGradient id="runAlarm" cx={width / 2} cy={height * 0.55} rx={width / 2} ry={height * 0.45} fx={width / 2} fy={height * 0.55} gradientUnits="userSpaceOnUse">
-            <Stop offset="0.4" stopColor={ALARM_RED} stopOpacity={0} />
-            <Stop offset="1" stopColor={ALARM_RED} stopOpacity={0.38} />
-          </RadialGradient>
-        </Defs>
-        <Rect x={0} y={0} width={width} height={height} fill="url(#runAlarm)" />
-      </Svg>
-    </Animated.View>
-  );
-}

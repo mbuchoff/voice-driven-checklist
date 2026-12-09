@@ -116,6 +116,36 @@ describe('CueSoundPlayer', () => {
     expect(second.release).not.toHaveBeenCalled();
   });
 
+  it('plays a countdown tick and a step sound without interrupting either', async () => {
+    const cues = newCues();
+    cues.setFamily('chime');
+    await cues.play('repeat');
+    const tick = cues.prepareTick();
+    const [repeat, countdown] = createdPlayers();
+    expect(countdown.play).not.toHaveBeenCalled();
+
+    tick?.play();
+    expect(countdown.play).toHaveBeenCalledTimes(1);
+    expect(repeat.release).not.toHaveBeenCalled();
+
+    await cues.play('next');
+    expect(countdown.release).not.toHaveBeenCalled();
+    expect(repeat.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('switching to Quiet stops the sounding tick and leaves the following seconds silent', () => {
+    const cues = newCues();
+    cues.setFamily('wood');
+    const tick = cues.prepareTick();
+    tick?.play();
+    const [player] = createdPlayers();
+
+    cues.setFamily('quiet');
+
+    expect(player.release).toHaveBeenCalledTimes(1);
+    expect(cues.prepareTick()).toBeNull();
+  });
+
   it('keeps Quiet silent and stops a cue that is sounding', async () => {
     const cues = newCues();
     cues.setFamily('ping');

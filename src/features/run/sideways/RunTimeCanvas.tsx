@@ -9,7 +9,6 @@ import {
   processTransform3d,
   Skia,
   StrokeCap,
-  TileMode,
   toMatrix3,
   useFonts,
   type DataModule,
@@ -19,12 +18,13 @@ import {
   type SkRect,
   type SkTypefaceFontProvider,
 } from '@shopify/react-native-skia';
-import { useDerivedValue, useSharedValue } from 'react-native-reanimated';
+import { PixelRatio } from 'react-native';
+import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
 
 import { clamp01 } from './motionMath';
 import { cubicBezier, GLIDE } from './bezier';
 import { TIME_WEIGHT, TIME_WIDTH } from './runningOut';
-import type { FlipState, RippleState, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
+import type { DigitFlip, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
 import { TIME_BASELINE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
 
 const FAMILY = 'RobotoFlexTime';
@@ -35,11 +35,6 @@ const TRACK_OPACITY = 0.22;
 /** CSS perspective(400px) on each flipping digit. */
 const PERSPECTIVE = 400;
 const FLIP_OUT = cubicBezier(0.5, 0, 0.75, 0);
-/**
- * The digits are laid out at this size and scaled to the time's, so a time
- * that grows or shrinks (a step change) reuses its layouts instead of
- * shaping every digit again each frame.
- */
 const GLYPH_SIZE = TIME_GLYPH_SIZE;
 /** The room kept around a digit's line box in its image (its ink stays inside the box). */
 const SPRITE_PAD = 0.06 * GLYPH_SIZE;
@@ -53,20 +48,13 @@ type Layer = {
   frame: TimeFrame;
   lift: number;
   text: string;
-  flip: FlipState | null;
-  flipT: number;
+  flip: DigitFlip | null;
   closing: number;
-  closingWidth: number;
-  fraction: number;
   look: TimeLook;
-  /** The whole box: opacity, a drop (px), a scale and a blur (arriving or receding). */
+  /** Geometry and opacity for an arriving or receding time. */
   opacity: number;
   dy: number;
   scale: number;
-  blur: number;
-  ripples: RippleState[];
-  now: number;
-  rippleColor: string;
 };
 
 type Cache = Record<string, { paragraph: SkParagraph; advance: number; baseline: number }>;
@@ -127,264 +115,224 @@ function sprite(sprites: Sprites, cache: Cache, fonts: SkTypefaceFontProvider, c
   return made;
 }
 
-/**
- * The arc behind the time, open at the bottom, `radius` from its centre and
- * filled to the step's time left. (The ring's 90% opacity is folded into its
- * track and fill.) Drawn as arcs, which the GPU draws itself; a path would be
- * rasterized on the CPU.
- */
-function drawArc(canvas: SkCanvas, look: TimeLook, fraction: number, radius: number) {
+/** The ring follows the timer independently of the digits' growth and position. */
+function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: number, color: string, glow: number, visible: number, scale: number) {
   'worklet';
+  if (frame.fontSize <= 0 || visible <= 0) return;
+  canvas.save();
+  canvas.translate(frame.x, frame.y + lift);
+  canvas.scale(frame.scale * scale, frame.scale * scale);
+  const radius = TIME_LINE_HEIGHT * frame.fontSize;
   const oval = Skia.XYWHRect(-radius, -radius, radius * 2, radius * 2);
-  const track = Skia.Paint();
-  track.setStyle(PaintStyle.Stroke);
-  track.setStrokeWidth(ARC_STROKE);
-  track.setStrokeCap(StrokeCap.Round);
-  track.setColor(Skia.Color(look.trackColor));
-  track.setAlphaf(TRACK_OPACITY * RING_OPACITY);
-  canvas.drawArc(oval, 135, 270, false, track);
-  const fill = Skia.Paint();
-  fill.setStyle(PaintStyle.Stroke);
-  fill.setStrokeWidth(ARC_STROKE);
-  fill.setStrokeCap(StrokeCap.Round);
-  fill.setColor(Skia.Color(look.arcColor));
-  fill.setAlphaf(RING_OPACITY * clamp01(look.arcOpacity));
-  if (look.glow > 0.05) {
-    fill.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, 0, look.glow / 2, look.glow / 2, Skia.Color(look.glowColor), null));
+  const paint = Skia.Paint();
+  paint.setAntiAlias(true);
+  paint.setStyle(PaintStyle.Stroke);
+  paint.setStrokeWidth(ARC_STROKE);
+  paint.setStrokeCap(StrokeCap.Round);
+  paint.setColor(Skia.Color(color));
+  paint.setAlphaf(TRACK_OPACITY * RING_OPACITY * visible);
+  canvas.drawArc(oval, 135, 270, false, paint);
+  paint.setAlphaf(RING_OPACITY * visible);
+  if (glow > 0.05) {
+    paint.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, 0, glow / 2, glow / 2, Skia.Color(color), null));
   }
-  const filled = Number.isFinite(fraction) ? Math.max(0.0001, Math.min(1, fraction)) : 1;
-  canvas.drawArc(oval, 135, 270 * filled, false, fill);
+  canvas.drawArc(oval, 135, 270 * Math.max(0.0001, clamp01(fraction)), false, paint);
+  canvas.restore();
 }
 
 /**
- * The digits, each in its own room, flipping where they change (drawn in
- * glyph units, scaled to the time's `size`), in one layer for their colour,
- * blur and opacity.
+ * Digits use high-resolution sprites at rest. The weight ramp draws directly
+ * from cached text layouts, with no bitmap generation inside the last 10 s.
  */
-function drawDigits(canvas: SkCanvas, layer: Layer, size: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, pixels: number) {
+function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, pixels: number) {
   'worklet';
-  const { look } = layer;
-  const variationWidth = Math.round(look.width * 2) / 2;
-  const variationWeight = Math.round(look.weight);
+  const { frame, look } = layer;
+  if (frame.fontSize <= 0 || layer.opacity <= 0) return;
+  const size = frame.fontSize;
+  const weight = Math.round(look.weight / 10) * 10;
   const k = size / GLYPH_SIZE;
   const gSize = GLYPH_SIZE;
   const gLine = TIME_LINE_HEIGHT * gSize;
-  const slots = layer.flip
-    ? layer.flip.slots
-    : [...layer.text].map((char) => ({ from: char, to: char, changed: false, outDelay: 0, outMs: 0, inDelay: 0, inMs: 0, widthWindow: null }));
+  const liveFlip = layer.flip;
+  const flipT = liveFlip?.elapsed ?? 0;
+  const slots = liveFlip?.slots
+    ?? [...layer.text].map((char) => ({ from: char, to: char, changed: false, outDelay: 0, outMs: 0, inDelay: 0, inMs: 0, widthWindow: null }));
   const spacing = TIME_LETTER_SPACING * gSize;
-  const advanceOf = (char: string) => (char ? glyph(cache, fonts, char, gSize, variationWidth, variationWeight).advance + spacing : 0);
+  const advanceOf = (char: string) => (char ? glyph(cache, fonts, char, gSize, TIME_WIDTH, weight).advance + spacing : 0);
   const rooms = slots.map((slot) => {
     const from = advanceOf(slot.from);
     const to = advanceOf(slot.to);
-    let room = to;
-    if (slot.changed && slot.widthWindow) {
-      const t = clamp01((layer.flipT - slot.widthWindow.delay) / Math.max(1, slot.widthWindow.ms));
+    let room = slot.to ? to : from;
+    if (slot.widthWindow) {
+      const t = clamp01((flipT - slot.widthWindow.delay) / Math.max(1, slot.widthWindow.ms));
       room = from + (to - from) * ROOM(t);
     }
     return { from, to, room };
   });
-  const closingRoom = layer.closingWidth * gSize * (1 - ROOM(clamp01(layer.closing)));
-  const total = rooms.reduce((sum, r) => sum + r.room, 0) + closingRoom;
+  const prefixRoom = slots.length === 1 ? advanceOf('0') + advanceOf(':') + advanceOf('1') : 0;
+  const closingRoom = advanceOf('0') * (1 - ROOM(clamp01(layer.closing)));
+  const total = rooms.reduce((sum, room) => sum + room.room, 0) + prefixRoom + closingRoom;
+  const onesAt = (total - (rooms[rooms.length - 1]?.room ?? 0)) / 2;
+  const steer = onesAt * look.center;
   const top = -gLine / 2;
   const originY = top + TIME_ORIGIN_Y * gLine;
+  const figureMiddle = top + TIME_BASELINE * gSize - (728 / 2048) * gSize;
+  const figureCentering = clamp01(look.approach * 3);
+  const center = clamp01(look.approach * 1.5);
+  const y = frame.y + layer.lift;
+  const overallScale = frame.scale * layer.scale;
+  const opacity = clamp01(look.opacity * layer.opacity);
 
   canvas.save();
-  canvas.scale(k, k);
-  canvas.translate(0, originY);
-  const grow = look.swell * look.pop;
-  canvas.scale(grow, grow);
-  canvas.translate(0, -originY);
-  const ink = Skia.Paint();
-  ink.setAlphaf(clamp01(look.opacity));
-  ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
-  // (Blur and perspective are in px at the time's size: divided by k here.)
-  if (look.blur > 0.01) ink.setImageFilter(Skia.ImageFilter.MakeBlur(look.blur / k, look.blur / k, TileMode.Decal, null));
+  canvas.translate(frame.x, y + (screenY - y) * center * center * (3 - 2 * center));
+  canvas.scale(overallScale * k * look.scale, overallScale * k * look.scale);
+  canvas.translate(0, -figureMiddle * figureCentering + layer.dy / k);
   const inkWidth = total + gSize;
-  canvas.saveLayer(ink, Skia.XYWHRect(-inkWidth / 2, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8));
-  // The digits' images hold only the time's resting width and weight. While
-  // those change (the last ten seconds, and easing back from them), a new
-  // pair comes every few frames, too often to draw images for: the digits
-  // are drawn as text then.
-  const resting = variationWidth === Math.round(TIME_WIDTH * 2) / 2 && variationWeight === TIME_WEIGHT;
-  let x = -total / 2 + closingRoom;
-  slots.forEach((slot, i) => {
-    const room = rooms[i];
-    const draw = (char: string, advance: number, angle: number, alpha: number) => {
-      if (!char || alpha <= 0.001 || Math.abs(angle) >= 89.9) return;
-      const image = resting ? sprite(sprites, cache, fonts, char, variationWidth, variationWeight, pixels) : null;
-      const left = x + (room.room - advance) / 2;
-      canvas.save();
-      if (angle !== 0) {
-        const ox = left + (advance - spacing) / 2;
-        canvas.concat(
-          toMatrix3(
-            processTransform3d([
-              { translateX: ox },
-              { translateY: originY },
-              { perspective: PERSPECTIVE / k },
-              { rotateX: (angle * Math.PI) / 180 },
-              { translateX: -ox },
-              { translateY: -originY },
-            ]),
-          ),
-        );
-      }
-      let fade = null;
-      if (alpha < 0.999) {
-        fade = Skia.Paint();
-        fade.setAlphaf(alpha);
-      }
-      if (image) {
-        const at = Skia.XYWHRect(left + image.left, top + image.top, image.width, image.height);
-        canvas.drawImageRectOptions(image.image, image.src, at, FilterMode.Linear, MipmapMode.Linear, fade);
+  const inkRect = Skia.XYWHRect(-inkWidth / 2 - steer, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
+  const ink = Skia.Paint();
+  ink.setAlphaf(opacity);
+  ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
+
+  const paintDigits = () => {
+    let x = -total / 2 + prefixRoom + closingRoom - steer;
+    slots.forEach((slot, i) => {
+      const room = rooms[i];
+      const draw = (char: string, advance: number, angle: number, alpha: number) => {
+        if (!char || alpha <= 0.001 || Math.abs(angle) >= 89.9) return;
+        const image = weight === TIME_WEIGHT ? sprite(sprites, cache, fonts, char, TIME_WIDTH, weight, pixels) : null;
+        const left = x + (room.room - advance) / 2;
+        canvas.save();
+        if (angle !== 0) {
+          const ox = left + (advance - spacing) / 2;
+          canvas.concat(
+            toMatrix3(
+              processTransform3d([
+                { translateX: ox },
+                { translateY: originY },
+                { perspective: PERSPECTIVE / k },
+                { rotateX: (angle * Math.PI) / 180 },
+                { translateX: -ox },
+                { translateY: -originY },
+              ]),
+            ),
+          );
+        }
+        let fade = null;
+        if (alpha < 0.999) {
+          fade = Skia.Paint();
+          fade.setAlphaf(alpha);
+        }
+        if (image) {
+          const at = Skia.XYWHRect(left + image.left, top + image.top, image.width, image.height);
+          canvas.drawImageRectOptions(image.image, image.src, at, FilterMode.Linear, MipmapMode.Linear, fade);
+        } else {
+          const g = glyph(cache, fonts, char, gSize, TIME_WIDTH, weight);
+          if (fade) canvas.saveLayer(fade, Skia.XYWHRect(left - gSize * 0.2, top - gSize * 0.4, advance + gSize * 0.4, gLine + gSize * 0.8));
+          g.paragraph.paint(canvas, left, top + TIME_BASELINE * gSize - g.baseline);
+          if (fade) canvas.restore();
+        }
+        canvas.restore();
+      };
+      if (!slot.changed) {
+        draw(slot.to, room.to, 0, 1);
       } else {
-        const g = glyph(cache, fonts, char, gSize, variationWidth, variationWeight);
-        if (fade) canvas.saveLayer(fade, Skia.XYWHRect(left - gSize * 0.2, top - gSize * 0.4, advance + gSize * 0.4, gLine + gSize * 0.8));
-        g.paragraph.paint(canvas, left, top + TIME_BASELINE * gSize - g.baseline);
-        if (fade) canvas.restore();
+        const out = clamp01((flipT - slot.outDelay) / Math.max(1, slot.outMs));
+        const eOut = FLIP_OUT(out);
+        draw(slot.from, room.from, 90 * eOut, 1 - 0.6 * eOut);
+        const into = clamp01((flipT - slot.inDelay) / Math.max(1, slot.inMs));
+        const eIn = GLIDE(into);
+        draw(slot.to, room.to, -90 * (1 - eIn), 0.4 + 0.6 * eIn);
       }
-      canvas.restore();
-    };
-    if (!slot.changed) {
-      draw(slot.to, room.to, 0, 1);
-    } else {
-      const out = clamp01((layer.flipT - slot.outDelay) / Math.max(1, slot.outMs));
-      const eOut = FLIP_OUT(out);
-      draw(slot.from, room.from, 90 * eOut, 1 - 0.6 * eOut);
-      const into = clamp01((layer.flipT - slot.inDelay) / Math.max(1, slot.inMs));
-      const eIn = GLIDE(into);
-      draw(slot.to, room.to, -90 * (1 - eIn), 0.4 + 0.6 * eIn);
-    }
-    x += room.room;
-  });
+      x += room.room;
+    });
+  };
+
+  // Skia's dilation grows in whole device pixels. Blend the outermost pixel
+  // to animate a fractional outline, respecting both density and digit scale.
+  const toScreen = density * overallScale * k * look.scale;
+  const outline = density * overallScale * look.scale * look.outline;
+  const whole = Math.floor(outline);
+  const drawEdge = (pixels: number, alpha: number) => {
+    if (alpha <= 0 || pixels <= 0) return;
+    const edge = Skia.Paint();
+    edge.setAlphaf(opacity * alpha);
+    edge.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color('black'), BlendMode.SrcIn));
+    const radius = (pixels + 0.001) / toScreen;
+    edge.setImageFilter(Skia.ImageFilter.MakeDilate(radius, radius, null));
+    canvas.saveLayer(edge, inkRect);
+    paintDigits();
+    canvas.restore();
+  };
+  drawEdge(whole + 1, outline - whole);
+  drawEdge(whole, 1);
+  canvas.saveLayer(ink, inkRect);
+  paintDigits();
   canvas.restore();
   canvas.restore();
 }
 
-/** Ripples spreading from the box's centre (800 ms each). */
-function drawRipples(canvas: SkCanvas, layer: Layer) {
-  'worklet';
-  layer.ripples.forEach((ripple) => {
-    const t = (layer.now - ripple.start) / 800;
-    if (t < 0 || t >= 1) return;
-    const k = 1 - Math.pow(1 - t, 2);
-    const scale = 0.8 + (ripple.to - 0.8) * k;
-    const paint = Skia.Paint();
-    paint.setStyle(PaintStyle.Stroke);
-    paint.setStrokeWidth(3 * scale);
-    paint.setColor(Skia.Color(layer.rippleColor));
-    paint.setAlphaf(0.9 * (1 - k));
-    canvas.drawCircle(0, 0, 58.5 * scale, paint);
-  });
-}
-
-function drawLayer(canvas: SkCanvas, layer: Layer, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, pixels: number) {
-  'worklet';
-  const { frame } = layer;
-  const size = frame.fontSize;
-  if (!(size > 0)) return;
-  const radius = TIME_LINE_HEIGHT * size;
-  canvas.save();
-  canvas.translate(frame.x, frame.y + layer.lift);
-  canvas.scale(frame.scale, frame.scale);
-  canvas.translate(0, layer.dy);
-  canvas.scale(layer.scale, layer.scale);
-  // Offscreen layers cost a lot on the phone's GPU, so each is only as big
-  // as what it holds, and the box's own layer is used only while it fades.
-  const reach = Math.max(radius, size * 1.8) + 40;
-  const fading = layer.opacity < 0.999 || layer.blur > 0.01;
-  if (fading) {
-    const box = Skia.Paint();
-    box.setAlphaf(clamp01(layer.opacity));
-    if (layer.blur > 0.01) box.setImageFilter(Skia.ImageFilter.MakeBlur(layer.blur, layer.blur, TileMode.Decal, null));
-    canvas.saveLayer(box, Skia.XYWHRect(-reach, -reach, reach * 2, reach * 2));
-  }
-  drawArc(canvas, layer.look, layer.fraction, radius);
-  drawDigits(canvas, layer, size, fonts, cache, sprites, pixels);
-  drawRipples(canvas, layer);
-  if (fading) canvas.restore();
-  canvas.restore();
-}
-
-/**
- * The time and its arc, drawn with Skia so the time can narrow and thin
- * (Roboto Flex's width and weight) as it runs out, blur softly and flip
- * digit by digit. Draws the current step's time and, while one recedes, the
- * last step's.
- */
+/** Two canvases keep the digits' stacking independent of the ring's. */
 export default function RunTimeCanvas({
-  drawing,
+  drawing: d,
+  front,
   width,
   height,
   glyphPixels,
   fontSource,
 }: {
   drawing: TimeDrawing;
+  front: Readonly<SharedValue<boolean>>;
   width: number;
   height: number;
-  /** Pixels per glyph unit the digits' images are drawn at. */
   glyphPixels: number;
   fontSource: DataModule;
 }) {
   const fonts = useFonts({ [FAMILY]: [fontSource] });
   const cache = useSharedValue<Cache>({});
   const spriteCache = useSharedValue<Sprites>({ items: {}, order: [] });
-  const picture = useDerivedValue(() => {
-    const d = drawing;
-    return createPicture((canvas) => {
-      if (!fonts) return;
-      const store = cache.value;
-      const sprites = spriteCache.value;
-      const ghost = d.ghost.value;
-      if (ghost) {
-        const t = d.ghostT.value;
-        const k = RECEDE(t);
-        drawLayer(canvas, {
-          frame: ghost.frame,
-          lift: d.lift.value,
-          text: ghost.text,
-          flip: null,
-          flipT: 0,
-          closing: 1,
-          closingWidth: 0,
-          fraction: ghost.fraction,
-          look: ghost.look,
-          opacity: 1 - k,
-          dy: 0,
-          scale: 1 - 0.3 * k,
-          blur: 10 * k,
-          ripples: [],
-          now: 0,
-          rippleColor: 'transparent',
-        }, fonts, store, sprites, glyphPixels);
-      }
-      if (d.shown.value) {
-        const a = GLIDE(d.appear.value);
-        drawLayer(canvas, {
-          frame: d.frame.value,
-          lift: d.lift.value,
-          text: d.text.value,
-          flip: d.flip.value,
-          flipT: d.flipT.value,
-          closing: d.closing.value,
-          closingWidth: d.closingWidth.value,
-          fraction: d.fraction.value,
-          look: d.look.value,
-          opacity: a,
-          dy: 14 * (1 - a),
-          scale: 0.94 + 0.06 * a,
-          blur: 0,
-          ripples: d.ripples.value,
-          now: d.now.value,
-          rippleColor: d.rippleColor,
-        }, fonts, store, sprites, glyphPixels);
-      }
-    }, { width, height });
-  });
+  const density = PixelRatio.get();
+  const box = { position: 'absolute', left: 0, top: 0, width, height } as const;
+  const digitLayer = useAnimatedStyle(() => ({ zIndex: front.value ? 6 : 3 }));
+  const ring = useDerivedValue(() => createPicture((canvas) => {
+    const ghost = d.ghost.value;
+    if (ghost) {
+      const t = RECEDE(d.ghostT.value);
+      drawArc(canvas, ghost.frame, ghost.lift, ghost.fraction, d.ring, 0, 1 - t, 1 - 0.3 * t);
+    }
+    if (d.shown.value) {
+      const a = GLIDE(d.appear.value);
+      drawArc(canvas, d.frame.value, d.lift.value, d.fraction.value, d.ring, d.glow.value, a, 1);
+    }
+  }, { width, height }));
+  const digits = useDerivedValue(() => createPicture((canvas) => {
+    if (!fonts) return;
+    const ghost = d.ghost.value;
+    if (ghost) {
+      const t = RECEDE(d.ghostT.value);
+      drawDigits(canvas, {
+        frame: ghost.frame, lift: ghost.lift, text: ghost.text, flip: null, closing: 1, look: ghost.look,
+        opacity: 1 - t, dy: 0, scale: 1 - 0.3 * t,
+      }, height / 2, density, fonts, cache.value, spriteCache.value, glyphPixels);
+    }
+    if (d.shown.value) {
+      const a = GLIDE(d.appear.value);
+      drawDigits(canvas, {
+        frame: d.frame.value, lift: d.lift.value, text: d.text.value, flip: d.flip.value, closing: d.closing.value,
+        look: d.look.value, opacity: a, dy: 14 * (1 - a), scale: 0.94 + 0.06 * a,
+      }, height / 2, density, fonts, cache.value, spriteCache.value, glyphPixels);
+    }
+  }, { width, height }));
+
   return (
-    <Canvas style={{ position: 'absolute', left: 0, top: 0, width, height }} pointerEvents="none">
-      <Picture picture={picture} />
-    </Canvas>
+    <>
+      <Canvas style={[box, { zIndex: 2 }]} pointerEvents="none">
+        <Picture picture={ring} />
+      </Canvas>
+      <Animated.View style={[box, digitLayer]} pointerEvents="none">
+        <Canvas style={box} pointerEvents="none">
+          <Picture picture={digits} />
+        </Canvas>
+      </Animated.View>
+    </>
   );
 }

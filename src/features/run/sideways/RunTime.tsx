@@ -1,8 +1,11 @@
+import type { SharedValue } from 'react-native-reanimated';
+
 import RunTimeCanvas from './RunTimeCanvas';
 import type { TimeDrawing } from './timeDrawing';
 
 export type RunTimeProps = {
   drawing: TimeDrawing;
+  front: Readonly<SharedValue<boolean>>;
   width: number;
   height: number;
   /** Pixels per glyph unit the digits' images are drawn at (enough for the biggest time). */

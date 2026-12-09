@@ -1,5 +1,5 @@
 import { clamp01 } from './motionMath';
-import { EASE_OUT } from './bezier';
+import { cubicBezier } from './bezier';
 
 /**
  * The time's look: the clock text, the last ten seconds ("running out") and
@@ -8,49 +8,46 @@ import { EASE_OUT } from './bezier';
 
 /** The time left as minutes and seconds, rounded up. */
 export function formatClock(seconds: number): string {
+  'worklet';
   const whole = Math.max(0, Math.ceil(seconds - 1e-6));
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-/** The running-out window, in seconds. */
 export const RUNNING_OUT_SECONDS = 10;
-/** The time's resting look: weight, width (Roboto Flex wdth) and blur. */
+export const RUNNING_OUT_MS = RUNNING_OUT_SECONDS * 1000;
 export const TIME_WEIGHT = 420;
 export const TIME_WIDTH = 151;
-export const TIME_BLUR = 0.6;
-/** How far the time narrows and thins by zero, as parts of the way to the font's narrowest and thinnest. */
-const NARROW = 0.4;
-const THIN = 0.3;
-export const ALARM_RED = '#e3262b';
+export const MAX_TIME_SCALE = 2.2;
+export const RUNNING_OUT_RED = '#e3262b';
+export const RUNNING_OUT_EASE_MS = 500;
 
-/**
- * The last ten seconds: the time grows sharper, narrower and thinner smoothly
- * (`progress`), while its colour and beat change in tenths (`stepped`).
- */
-export function runningOut(remainingMs: number) {
+const CENTRE_EASING = cubicBezier(0.45, 0, 0.25, 1);
+
+/** The last ten seconds bring the time forward while the view behind it falls away. */
+export function runningOut(remainingMs: number, totalMs = RUNNING_OUT_MS) {
   'worklet';
-  const progress = clamp01(1 - remainingMs / 1000 / RUNNING_OUT_SECONDS);
-  const stepped = Math.round(progress * 10) / 10;
+  const progress = clamp01(1 - remainingMs / RUNNING_OUT_MS);
+  const approach = Math.pow(progress, 1.5);
   return {
-    inWindow: remainingMs <= RUNNING_OUT_SECONDS * 1000,
-    progress,
-    stepped,
-    blur: TIME_BLUR * (1 - progress),
-    width: TIME_WIDTH - (TIME_WIDTH - 25) * progress * NARROW,
-    weight: Math.round(TIME_WEIGHT - (TIME_WEIGHT - 100) * progress * THIN),
-    /** One beat of the arc's flicker and the red alarm. */
-    beatMs: 1000 * (1 - 0.55 * stepped),
+    approach,
+    scale: 1 + (MAX_TIME_SCALE - 1) * approach,
+    weight: 420 - 200 * approach,
+    outline: 0.05 + 0.2 * approach,
+    red: Math.pow(approach, 0.25),
+    darkness: 0.9 * approach,
+    blur: 10 * approach,
+    center: CENTRE_EASING(clamp01((Math.min(9500, totalMs) - remainingMs) / 2000)),
   };
 }
 
-/** Each second of the last ten pops the time, more as it runs out; the last three send out a ripple. */
-export function secondPop(second: number, stepped: number) {
-  if (second > RUNNING_OUT_SECONDS || second < 1) return null;
-  return {
-    scale: 1 + (0.04 + 0.1 * stepped),
-    durationMs: 300 + 200 * (1 - stepped),
-    ripple: second <= 3 ? 1.8 : null,
-  };
+export function countdownText(seconds: number): string {
+  'worklet';
+  return seconds < RUNNING_OUT_SECONDS ? String(seconds) : formatClock(seconds);
+}
+
+export function countdownFlipMs(seconds: number): number {
+  'worklet';
+  return 50 + 200 * clamp01((seconds - 1) / 9);
 }
 
 /** A colour's red, green and blue, from #rrggbb or rgb(r, g, b). */
@@ -73,25 +70,6 @@ export function mixColor(a: string, b: string, share: number): string {
   return `rgb(${mix(ar, br)}, ${mix(ag, bg)}, ${mix(ab, bb)})`;
 }
 
-/** The arc flickers in quarter steps of each beat (`steps(2)` between 1 and its low). */
-export function arcFlickerOpacity(phase: number): number {
-  'worklet';
-  const low = 1 - 0.6 * 0.8;
-  const quarter = Math.floor((((phase % 1) + 1) % 1) * 4);
-  return [1, (1 + low) / 2, low, (1 + low) / 2][quarter];
-}
-
-/** The red alarm flushes up in the first 12% of each beat and fades back. */
-export function alarmOpacity(phase: number, stepped: number): number {
-  'worklet';
-  const strength = stepped * 0.3;
-  const low = Math.min(1, strength * 0.35);
-  const high = Math.min(1, strength * 0.9);
-  const at = (((phase % 1) + 1) % 1);
-  if (at <= 0.12) return low + (high - low) * EASE_OUT(at / 0.12);
-  return high + (low - high) * EASE_OUT((at - 0.12) / 0.88);
-}
-
 export type DigitSlot = {
   from: string;
   to: string;
@@ -110,6 +88,7 @@ export type DigitSlot = {
  * that appears opens its room first; one that goes closes its room after.
  */
 export function digitFlipPlan(from: string, to: string, durationMs: number): DigitSlot[] {
+  'worklet';
   const length = Math.max(from.length, to.length);
   const a = from.padStart(length, ' ');
   const b = to.padStart(length, ' ');
@@ -133,4 +112,13 @@ export function digitFlipPlan(from: string, to: string, durationMs: number): Dig
       widthWindow: appears ? { delay, ms: per * 0.5 } : goes ? { delay: delay + per * 0.5, ms: per * 0.5 } : null,
     };
   });
+}
+
+
+/** At nine seconds the prefix turns away while the ones digit keeps its room. */
+export function countdownFlipPlan(from: string, to: string, durationMs: number): DigitSlot[] {
+  'worklet';
+  return digitFlipPlan(from, to, durationMs).map((slot) => slot.changed
+    ? { ...slot, outDelay: 0, outMs: durationMs / 2, inDelay: durationMs / 2, inMs: durationMs / 2, widthWindow: null }
+    : slot);
 }
