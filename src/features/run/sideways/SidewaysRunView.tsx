@@ -111,9 +111,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const android = Platform.OS === 'android';
   // Allocate the Android filter layers while the timer is still at rest.
   const keepFilterLayers = android && RUN_BLUR_SUPPORTED && time.glyphPixels > 0;
-  // Draw the gradient and faint neighbouring lines into a smaller hardware
-  // layer. The inverse transforms keep their layout in screen coordinates.
-  const backdropScale = keepFilterLayers ? 0.5 : 1;
   const blurSubpixels = Math.round(PixelRatio.get() * 4);
   // Fabric applies a new render effect when a filter changes. Publish changes
   // at subpixel and colour-channel precision so the same effect can be reused.
@@ -132,7 +129,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // Reanimated processes every filter update, including the reset to rest.
   const noFilter: ViewStyle['filter'] = web ? 'none' : [];
   const backgroundBlur = useAnimatedStyle<ViewStyle>(() => {
-    const blur = backgroundRadius.value * backdropScale;
+    const blur = backgroundRadius.value;
     return { filter: RUN_BLUR_SUPPORTED && blur > 0 ? (web ? `blur(${blur}px)` : [{ blur }]) : noFilter };
   });
   const backgroundShade = useAnimatedStyle(() => ({ opacity: focus.value.darkness }));
@@ -223,29 +220,13 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden
           renderToHardwareTextureAndroid={keepFilterLayers}
-          style={[
-            {
-              position: 'absolute',
-              left: 0,
-              top: 0,
-              width: width * backdropScale,
-              height: height * backdropScale,
-              transformOrigin: [0, 0, 0],
-              transform: [{ scale: 1 / backdropScale }],
-            },
-            backgroundBlur,
-          ]}
+          style={[StyleSheet.absoluteFill, backgroundBlur]}
         >
-          <View style={{
-            position: 'absolute', left: 0, top: 0, width, height,
-            transformOrigin: [0, 0, 0], transform: [{ scale: backdropScale }],
-          }}>
-            <RunBackground width={width} height={height} colors={colors} />
-            <View style={stageBox}>
-              {steps.map((s, k) => (
-                <StepLine key={k} step={k} text={wordSets[k].join(' ')} blur={lineIn(scene, k)?.blur ?? 0} state={stepMotion.state} color={colors.text} />
-              ))}
-            </View>
+          <RunBackground width={window.width} height={height} colors={colors} />
+          <View style={stageBox}>
+            {steps.map((s, k) => (
+              <StepLine key={k} step={k} text={wordSets[k].join(' ')} blur={lineIn(scene, k)?.blur ?? 0} state={stepMotion.state} color={colors.text} />
+            ))}
           </View>
         </Animated.View>
         <Animated.View
