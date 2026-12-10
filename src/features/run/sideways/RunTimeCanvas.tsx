@@ -106,8 +106,8 @@ type Layer = {
 
 type Cache = Record<string, { paragraph: SkParagraph; advance: number; baseline: number }>;
 
-/** A digit drawn once into an image; it covers left..left+width, top..top+height from the digit's origin (glyph units). */
-type Sprite = { image: SkImage; src: SkRect; left: number; top: number; width: number; height: number };
+/** A digit's image and visible bounds, in glyph units relative to its origin. */
+type Sprite = { image: SkImage; src: SkRect; box: SkRect; ink: SkRect };
 type Sprites = { items: Record<string, Sprite>; order: string[] };
 type PreparedSprites = Record<string, Sprite>;
 let spriteRuntime: WorkletRuntime | undefined;
@@ -161,20 +161,45 @@ function makeSprite(cache: Cache, fonts: SkTypefaceFontProvider, char: string, w
   g.paragraph.paint(c, SPRITE_PAD, SPRITE_PAD + TIME_BASELINE * GLYPH_SIZE - g.baseline);
   let image = surface.makeImageSnapshot();
   surface.dispose();
+  const box = Skia.XYWHRect(-SPRITE_PAD, -SPRITE_PAD, w / pixels, h / pixels);
+  let ink = box;
   if (alphaOnly) {
     const info = { width: w, height: h, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Premul };
     const rgba = image.readPixels(0, 0, info);
     image.dispose();
     if (!(rgba instanceof Uint8Array)) return null;
     const alpha = new Uint8Array(w * h);
-    for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[4 * i + 3];
+    let left = w;
+    let top = h;
+    let right = 0;
+    let bottom = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        const a = rgba[4 * i + 3];
+        alpha[i] = a;
+        if (!a) continue;
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x + 1);
+        bottom = Math.max(bottom, y + 1);
+      }
+    }
+    if (left >= right || top >= bottom) return null;
+    // Allow a source pixel around the ink for bilinear sampling.
+    ink = Skia.XYWHRect(
+      box.x + (left - 1) / pixels,
+      box.y + (top - 1) / pixels,
+      (right - left + 2) / pixels,
+      (bottom - top + 2) / pixels,
+    );
     const data = Skia.Data.fromBytes(alpha);
     const mask = Skia.Image.MakeImage({ ...info, colorType: ColorType.Alpha_8 }, data, w);
     data.dispose();
     if (!mask) return null;
     image = mask;
   }
-  return { image, src: Skia.XYWHRect(0, 0, w, h), left: -SPRITE_PAD, top: -SPRITE_PAD, width: w / pixels, height: h / pixels };
+  return { image, src: Skia.XYWHRect(0, 0, w, h), box, ink };
 }
 
 function restingSprite(sprites: Sprites, cache: Cache, fonts: SkTypefaceFontProvider, char: string, pixels: number) {
@@ -246,18 +271,21 @@ function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: num
   canvas.restore();
 }
 
-function paintSingleDigit(canvas: SkCanvas, sprite: Sprite, effect: SkRuntimeEffect, left: number, top: number, color: string, pixel: number, outline: number) {
+function paintDigitInk(canvas: SkCanvas, sprite: Sprite, effect: SkRuntimeEffect, left: number, top: number, color: string, pixel: number, outline: number) {
   'worklet';
-  const x = left + sprite.left;
-  const y = top + sprite.top;
   const matrix = Skia.Matrix();
-  matrix.translate(x, y);
-  matrix.scale(sprite.width / sprite.src.width, sprite.height / sprite.src.height);
+  matrix.translate(left + sprite.box.x, top + sprite.box.y);
+  matrix.scale(sprite.box.width / sprite.src.width, sprite.box.height / sprite.src.height);
   const mask = sprite.image.makeShaderOptions(TileMode.Decal, TileMode.Decal, FilterMode.Linear, MipmapMode.None, matrix);
   const paint = Skia.Paint();
   paint.setShader(effect.makeShaderWithChildren([...Skia.Color(color), pixel, outline], [mask]));
   const margin = Math.ceil(outline) * pixel;
-  canvas.drawRect(Skia.XYWHRect(x - margin, y - margin, sprite.width + 2 * margin, sprite.height + 2 * margin), paint);
+  canvas.drawRect(Skia.XYWHRect(
+    left + sprite.ink.x - margin,
+    top + sprite.ink.y - margin,
+    sprite.ink.width + 2 * margin,
+    sprite.ink.height + 2 * margin,
+  ), paint);
 }
 
 /** Android's growing digits use the alpha images prepared at run entry. */
@@ -310,14 +338,27 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   const singleDigit = slots.length === 1 && !slots[0].changed;
   const toScreen = density * overallScale * k * look.scale;
   const outline = density * overallScale * look.scale * look.outline;
-  const sprite = singleDigit && prepared[`${slots[0].to}|${weight}`];
-  // Flips can overlap and fading applies to the whole group. Keep their shared
-  // layer so the compositing order stays the same.
-  if (sprite && digitInk && opacity === 1 && outline <= 2) {
-    paintSingleDigit(canvas, sprite, digitInk, slotStart, top, look.color, 1 / toScreen, outline);
-    canvas.restore();
-    return;
+  // Disjoint, opaque glyphs can be drawn directly. This also uses the same
+  // GPU program on the resting timer before its first countdown digit.
+  if (!liveFlip && digitInk && opacity === 1 && outline <= 2) {
+    const glyphs: { sprite: Sprite; x: number }[] = [];
+    const margin = Math.ceil(outline) / toScreen;
+    let x = slotStart;
+    let previousRight = -Infinity;
+    for (let i = 0; i < slots.length; i++) {
+      const sprite = prepared[`${slots[i].to}|${weight}`];
+      if (!sprite || x + sprite.ink.x - margin < previousRight) break;
+      glyphs.push({ sprite, x });
+      previousRight = x + sprite.ink.x + sprite.ink.width + margin;
+      x += rooms[i].room;
+    }
+    if (glyphs.length === slots.length) {
+      for (const glyph of glyphs) paintDigitInk(canvas, glyph.sprite, digitInk, glyph.x, top, look.color, 1 / toScreen, outline);
+      canvas.restore();
+      return;
+    }
   }
+  // Keep shared layers when glyphs overlap or their combined opacity changes.
   const inkWidth = singleDigit ? rooms[0].room + gSize * 0.4 : total + gSize;
   const inkLeft = singleDigit ? slotStart - gSize * 0.2 : -inkWidth / 2 - steer;
   const inkRect = Skia.XYWHRect(inkLeft, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
@@ -356,7 +397,7 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
           fade.setAlphaf(alpha);
         }
         if (image) {
-          const at = Skia.XYWHRect(left + image.left, top + image.top, image.width, image.height);
+          const at = Skia.XYWHRect(left + image.box.x, top + image.box.y, image.box.width, image.box.height);
           canvas.drawImageRectOptions(image.image, image.src, at, FilterMode.Linear, MipmapMode.Linear, fade);
         } else {
           const g = glyph(cache, fonts, char, gSize, TIME_WIDTH, weight);
