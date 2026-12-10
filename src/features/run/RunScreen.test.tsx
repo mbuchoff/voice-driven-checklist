@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { BackHandler, Platform } from 'react-native';
+import { BackHandler, Platform, StyleSheet } from 'react-native';
 
 import {
   flushRunEffects as flush,
@@ -62,7 +62,7 @@ describe('RunScreen', () => {
     const positions = () => {
       const time = screen.getByTestId('run-countdown').props.style;
       const step = screen.getByTestId('run-step-0').props.style;
-      const header = screen.getByTestId('run-header').props.style;
+      const header = StyleSheet.flatten(screen.getByTestId('run-header').props.style);
       return {
         timeCentre: time.left + time.width / 2,
         stepCentre: step.left + step.width / 2,

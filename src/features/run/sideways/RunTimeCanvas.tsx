@@ -24,8 +24,8 @@ import {
   type SkTypefaceFontProvider,
 } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useState } from 'react';
-import { PixelRatio, Platform } from 'react-native';
-import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { PixelRatio, Platform, View } from 'react-native';
+import { useAnimatedReaction, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime, type WorkletRuntime } from 'react-native-worklets';
 
 import { clamp01 } from './motionMath';
@@ -486,13 +486,11 @@ export default function RunTimeCanvas({
   const ringRight = IS_ANDROID ? Math.min(width, Math.ceil((centerX + RING_RADIUS) * density) / density) : width;
   const ringWidth = ringRight - ringLeft;
   const [digitsInFront, setDigitsInFront] = useState(false);
-  // Android can raise the digits in the native drawing order without mounting
-  // a new Fabric tree when the countdown starts. The reps stay above this view.
-  const digitLayer = useAnimatedStyle(() => IS_ANDROID ? { elevation: front.value ? 1 : 0 } : {});
+  // Commit through Fabric so Android reorders the digit view and the words.
   useAnimatedReaction(
     () => front.value,
     (next, previous) => {
-      if (!IS_ANDROID && next !== previous) scheduleOnRN(setDigitsInFront, next);
+      if (next !== previous) scheduleOnRN(setDigitsInFront, next);
     },
   );
   const ringGlow = useDerivedValue(() => {
@@ -535,11 +533,11 @@ export default function RunTimeCanvas({
       <Canvas style={{ ...box, left: ringLeft, width: ringWidth, zIndex: 2 }} pointerEvents="none">
         <Picture picture={ring} />
       </Canvas>
-      <Animated.View style={[{ ...box, zIndex: digitsInFront ? 6 : 3 }, digitLayer]} pointerEvents="none">
+      <View style={{ ...box, zIndex: digitsInFront ? 6 : 3 }} pointerEvents="none">
         <Canvas style={box} pointerEvents="none">
           <Picture picture={digits} />
         </Canvas>
-      </Animated.View>
+      </View>
     </>
   );
 }

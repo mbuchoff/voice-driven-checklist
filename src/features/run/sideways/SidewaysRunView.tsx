@@ -109,6 +109,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const { focus, controlsDarkening } = time;
   const web = Platform.OS === 'web';
   const android = Platform.OS === 'android';
+  // Allocate the Android filter layers while the timer is still at rest.
+  const keepFilterLayers = android && RUN_BLUR_SUPPORTED && time.glyphPixels > 0;
   const blurSubpixels = Math.round(PixelRatio.get() * 4);
   // Fabric applies a new render effect when a filter changes. Publish changes
   // at subpixel and colour-channel precision so the same effect can be reused.
@@ -204,6 +206,9 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   if (!fontsReady) return <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways" />;
 
   const stageBox = { position: 'absolute', ...stage } as const;
+  const headerWidth = frame.top.width - (props.listening ? 0 : frame.buttons.width + 14);
+  // The mic halo extends a little past the header's layout box.
+  const headerPad = props.listening ? 16 : 0;
   const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
 
   return (
@@ -214,6 +219,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           pointerEvents="none"
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden
+          renderToHardwareTextureAndroid={keepFilterLayers}
           style={[StyleSheet.absoluteFill, backgroundBlur]}
         >
           <RunBackground width={window.width} height={height} colors={colors} />
@@ -241,6 +247,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           pointerEvents="none"
           importantForAccessibility="no-hide-descendants"
           accessibilityElementsHidden
+          renderToHardwareTextureAndroid={keepFilterLayers}
           style={[StyleSheet.absoluteFill, { zIndex: 4 }, wordsFilter]}
         >
           <View style={stageBox}>
@@ -292,7 +299,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         ) : null}
 
         {/* Every step's reps and corner card stay mounted, so a step change creates no view (it would hold up React's update, and with it the motion). */}
-        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 7, elevation: android ? 2 : undefined }]}>
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 7 }]}>
           <View pointerEvents="box-none" style={stageBox}>
             {props.reps.map((reps, k) =>
               reps ? (
@@ -338,9 +345,11 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           )}
         </View>
 
-        <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 5 }, chromeFilter]}>
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 5 }]}>
           <SideButtons
             rect={frame.buttons}
+            style={chromeFilter}
+            renderToHardwareTextureAndroid={keepFilterLayers}
             colors={colors}
             motion={buttons.motion}
             timed={timed}
@@ -351,18 +360,24 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             onPrevious={props.onPrevious}
           />
 
-          <View
+          <Animated.View
             testID="run-header"
-            style={{
-              position: 'absolute',
-              left: frame.top.left,
-              top: frame.top.top,
-              width: frame.top.width - (props.listening ? 0 : frame.buttons.width + 14),
-              height: frame.top.height,
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 14,
-            }}
+            pointerEvents="box-none"
+            renderToHardwareTextureAndroid={keepFilterLayers}
+            style={[
+              {
+                position: 'absolute',
+                left: frame.top.left - headerPad,
+                top: frame.top.top - headerPad,
+                width: headerWidth + 2 * headerPad,
+                height: frame.top.height + 2 * headerPad,
+                padding: headerPad,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 14,
+              },
+              chromeFilter,
+            ]}
           >
             {props.stopControl}
             {props.holdingStop ? (
@@ -385,18 +400,22 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
               clock={clock}
               onPress={() => setVoiceOpen((open) => !open)}
             /> : null}
-          </View>
-          {props.listening ? <VoiceCard
-            open={voiceOpen}
-            state={micState}
-            previous={props.previous}
-            voiceAvailable={props.voiceAvailable}
-            issue={props.voiceIssue}
-            playbackAvailable={props.playbackAvailable}
-            colors={colors}
-            insetRight={right}
-          /> : null}
-        </Animated.View>
+          </Animated.View>
+          {props.listening ? (
+            <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, chromeFilter]}>
+              <VoiceCard
+                open={voiceOpen}
+                state={micState}
+                previous={props.previous}
+                voiceAvailable={props.voiceAvailable}
+                issue={props.voiceIssue}
+                playbackAvailable={props.playbackAvailable}
+                colors={colors}
+                insetRight={right}
+              />
+            </Animated.View>
+          ) : null}
+        </View>
       </View>
     </View>
   );
