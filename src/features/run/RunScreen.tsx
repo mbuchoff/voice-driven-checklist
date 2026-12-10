@@ -418,6 +418,7 @@ export function RunScreen({
     active: isRunActive(state.status),
     keepsRunningInBackground: voiceRunActive,
     paused: state.paused,
+    publishTimeLeft: talkBackEnabled,
     onExpire: (arrival, whileAway) => runActionRef.current('next', arrival, whileAway ? 'while-away' : 'on-time'),
     prepareTick: prepareTick ? prepareArrivalTick : undefined,
   });

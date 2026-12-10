@@ -204,9 +204,16 @@ describe('useStepCountdown', () => {
     });
 
     it('reports the time left in milliseconds for smooth drawing', () => {
-      const { result } = setup({ timerSeconds: 30 });
+      const { result } = setup({ timerSeconds: 30, publishTimeLeft: false });
+      const samples: number[] = [];
+      const stop = result.current?.subscribe((ms) => samples.push(ms));
+      const initial = result.current;
       act(() => jest.advanceTimersByTime(10_250));
-      expect(result.current?.remainingMs).toBe(19_750);
+      expect(samples.at(-1)).toBe(19_750);
+      expect(result.current).toBe(initial);
+      stop?.();
+      act(() => jest.advanceTimersByTime(250));
+      expect(samples.at(-1)).toBe(19_750);
     });
   });
 });

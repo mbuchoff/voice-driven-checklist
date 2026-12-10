@@ -141,7 +141,7 @@ export function useTimeMotion({
     const rest = resting.value;
     return rest === 0 ? 6 : lerp(6, pingPong(clock.glow.value, 0, 12, EASE_IN_OUT), rest);
   });
-  const glowColor = useDerivedValue(() => mixColor(colors.ring, colors.accent, 1 - resting.value));
+  const glowColor = useDerivedValue(() => mixColor(colors.ring, colors.accent, resting.value));
   const flip = useDerivedValue(() => {
     const move = handoff.value;
     if (move) return { slots: move, elapsed: handoffT.value * FLIP_MS };
@@ -283,51 +283,48 @@ export function useTimeMotion({
   ]);
 
   const arrival = countdown?.arrival;
-  const remainingMs = countdown?.remainingMs;
   const remainingNow = countdown?.remainingNow;
-  const foregroundRevision = countdown?.foregroundRevision ?? 0;
-  const syncedForeground = useSharedValue(0);
-  useLayoutEffect(() => {
-    const ms = remainingNow?.() ?? remainingMs;
-    scheduleOnUI(() => {
-      'worklet';
-      const alreadyPaused = clock.paused.value;
-      clock.paused.value = paused;
-      if (alreadyPaused !== paused) {
-        controlsDarkening.value = withTiming(paused ? 0 : 1, { duration: 250, ...LINEAR });
-        if (paused) {
-          cancelAnimation(focusT);
-          cancelAnimation(handoffT);
-        } else {
-          if (focusT.value < 1) {
-            focusT.value = withTiming(1, { ...EASE_IN, duration: (1 - focusT.value) * RUNNING_OUT_EASE_MS });
-          }
-          if (handoff.value) {
-            handoffT.value = withTiming(1, { duration: (1 - handoffT.value) * FLIP_MS, ...LINEAR }, (finished) => {
-              if (finished) handoff.value = null;
-            });
-          }
+  const subscribe = countdown?.subscribe;
+  const syncClock = useMemo(() => (ms: number | undefined, paused: boolean, enteringForeground = false) => {
+    'worklet';
+    const alreadyPaused = clock.paused.value;
+    clock.paused.value = paused;
+    if (alreadyPaused !== paused) {
+      controlsDarkening.value = withTiming(paused ? 0 : 1, { duration: 250, ...LINEAR });
+      if (paused) {
+        cancelAnimation(focusT);
+        cancelAnimation(handoffT);
+      } else {
+        if (focusT.value < 1) {
+          focusT.value = withTiming(1, { ...EASE_IN, duration: (1 - focusT.value) * RUNNING_OUT_EASE_MS });
+        }
+        if (handoff.value) {
+          handoffT.value = withTiming(1, { duration: (1 - handoffT.value) * FLIP_MS, ...LINEAR }, (finished) => {
+            if (finished) handoff.value = null;
+          });
         }
       }
-      if (ms == null) return;
-      if (paused) {
-        remaining.value = ms;
-        return;
-      }
-      const enteringForeground = foregroundRevision !== syncedForeground.value;
-      syncedForeground.value = foregroundRevision;
-      if (enteringForeground && ms > 0 && ms < RUNNING_OUT_MS) {
-        focusFrom.value = runningOut(RUNNING_OUT_MS);
-        focusT.value = 0;
-        focusT.value = withTiming(1, EASE_IN);
-      }
-      if (ms <= 0) return;
-      if (alreadyPaused || enteringForeground || Math.abs(remaining.value - ms) > 32) {
-        remaining.value = ms;
-      }
-      remaining.value = withTiming(0, { duration: ms, ...LINEAR });
-    });
-  }, [arrival, clock.paused, controlsDarkening, focusFrom, focusT, foregroundRevision, handoff, handoffT, paused, remaining, remainingMs, remainingNow, syncedForeground]);
+    }
+    if (ms == null) return;
+    if (paused) {
+      remaining.value = ms;
+      return;
+    }
+    if (enteringForeground && ms > 0 && ms < RUNNING_OUT_MS) {
+      focusFrom.value = runningOut(RUNNING_OUT_MS);
+      focusT.value = 0;
+      focusT.value = withTiming(1, EASE_IN);
+    }
+    if (ms <= 0) return;
+    if (alreadyPaused || enteringForeground || Math.abs(remaining.value - ms) > 32) {
+      remaining.value = ms;
+    }
+    remaining.value = withTiming(0, { duration: ms, ...LINEAR });
+  }, [clock.paused, controlsDarkening, focusFrom, focusT, handoff, handoffT, remaining]);
+  useLayoutEffect(() => {
+    scheduleOnUI(syncClock, remainingNow?.(), paused);
+    return subscribe?.((ms, returning) => scheduleOnUI(syncClock, ms, paused, returning));
+  }, [arrival, paused, remainingNow, subscribe, syncClock]);
 
   useLayoutEffect(() => {
     if (initialMs <= 0 || initialMs > RUNNING_OUT_MS) return;

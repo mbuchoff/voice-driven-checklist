@@ -14,6 +14,8 @@ const TICK_MS = 250;
 /** The wake lock outlasts the countdown a little, as a safety net. */
 const WAKE_LOCK_MARGIN_MS = 60_000;
 
+type TimeListener = (remainingMs: number, returning?: true) => void;
+
 type Options = {
   /** The current step's timer, or null for an untimed step. */
   timerSeconds: number | null;
@@ -29,6 +31,8 @@ type Options = {
   keepsRunningInBackground: boolean;
   /** The countdown holds its time left, however long, until resumed. */
   paused?: boolean;
+  /** Publish a React snapshot for readers such as TalkBack. */
+  publishTimeLeft?: boolean;
   /** Called once when the countdown for `arrival` reaches zero. */
   onExpire: (arrival: number, whileAway?: true) => void;
   prepareTick?: (arrival: number) => PreparedTick | null;
@@ -37,13 +41,12 @@ type Options = {
 export type StepCountdown = {
   /** Whole seconds left, rounded up: what the time shows. */
   remainingSeconds: number;
-  /** Milliseconds left at the last check, for drawing between checks. */
-  remainingMs: number;
   totalSeconds: number;
   arrival: number;
-  foregroundRevision: number;
   /** Milliseconds left right now (between checks), for rules decided at a press. */
   remainingNow: () => number;
+  /** Clock samples for the animated timer, independent of React renders. */
+  subscribe: (listener: TimeListener) => () => void;
 };
 
 /**
@@ -59,13 +62,19 @@ export function useStepCountdown({
   active,
   keepsRunningInBackground,
   paused = false,
+  publishTimeLeft = true,
   onExpire,
   prepareTick,
 }: Options): StepCountdown | null {
-  // The time left belongs to the arrival it was counted for, so a new
-  // arrival shows its own full time from its first render.
-  const [foregroundRevision, setForegroundRevision] = useState(0);
-  const [left, setLeft] = useState<{ arrival: number; ms: number } | null>(null);
+  // A change to the spoken second marks its label for a render.
+  const [, setPublishedSecond] = useState<{ arrival: number; seconds: number } | null>(null);
+  const listeners = useRef(new Set<TimeListener>());
+  const subscribe = useCallback((listener: TimeListener) => {
+    listeners.current.add(listener);
+    return () => { listeners.current.delete(listener); };
+  }, []);
+  const publishRef = useRef(publishTimeLeft);
+  publishRef.current = publishTimeLeft;
   const onExpireRef = useRef(onExpire);
   onExpireRef.current = onExpire;
   const backgroundRef = useRef(keepsRunningInBackground);
@@ -96,10 +105,7 @@ export function useStepCountdown({
       const returned = inFront && !inFrontRef.current;
       if (inFront === inFrontRef.current) return;
       inFrontRef.current = inFront;
-      if (returned) {
-        setForegroundRevision((revision) => revision + 1);
-        tickRef.current?.(true);
-      }
+      if (returned) tickRef.current?.(true);
       // Voice runs keep their existing schedule through a screen lock.
       if (!backgroundRef.current) armSoundsRef.current?.();
     });
@@ -116,11 +122,17 @@ export function useStepCountdown({
     let timer: ReturnType<typeof setTimeout>;
     const tick = (returning?: true) => {
       clearTimeout(timer);
-      if (fired) return;
+      if (fired || shownRef.current.arrival !== arrival || shownRef.current.seconds !== seconds) return;
       const held = heldRef.current;
       const remaining = held ?? deadlineRef.current - elapsedRealtimeMs();
       const ms = Math.max(0, remaining);
-      setLeft((current) => (current?.arrival === arrival && current.ms === ms ? current : { arrival, ms }));
+      if (publishRef.current) {
+        const secondsLeft = Math.ceil(ms / 1000);
+        setPublishedSecond((current) => (
+          current?.arrival === arrival && current.seconds === secondsLeft ? current : { arrival, seconds: secondsLeft }
+        ));
+      }
+      for (const listener of listeners.current) listener(ms, returning);
       if (held != null) return;
       if (remaining > 0) {
         timer = setTimeout(tick, Math.min(TICK_MS, Math.ceil(remaining)));
@@ -193,13 +205,11 @@ export function useStepCountdown({
   }, []);
 
   if (!seconds) return null;
-  const ms = left?.arrival === arrival ? left.ms : seconds * 1000;
   return {
-    remainingSeconds: Math.ceil(ms / 1000),
-    remainingMs: ms,
+    remainingSeconds: Math.ceil(remainingNow() / 1000),
     totalSeconds: seconds,
     arrival,
-    foregroundRevision,
     remainingNow,
+    subscribe,
   };
 }

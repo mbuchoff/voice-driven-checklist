@@ -292,7 +292,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         ) : null}
 
         {/* Every step's reps and corner card stay mounted, so a step change creates no view (it would hold up React's update, and with it the motion). */}
-        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 7 }]}>
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 7, elevation: android ? 2 : undefined }]}>
           <View pointerEvents="box-none" style={stageBox}>
             {props.reps.map((reps, k) =>
               reps ? (

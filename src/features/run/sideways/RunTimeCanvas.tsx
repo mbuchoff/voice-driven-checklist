@@ -24,8 +24,8 @@ import {
   type SkTypefaceFontProvider,
 } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useState } from 'react';
-import { PixelRatio, Platform, View } from 'react-native';
-import { useAnimatedReaction, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { PixelRatio, Platform } from 'react-native';
+import Animated, { useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime, type WorkletRuntime } from 'react-native-worklets';
 
 import { clamp01 } from './motionMath';
@@ -486,12 +486,13 @@ export default function RunTimeCanvas({
   const ringRight = IS_ANDROID ? Math.min(width, Math.ceil((centerX + RING_RADIUS) * density) / density) : width;
   const ringWidth = ringRight - ringLeft;
   const [digitsInFront, setDigitsInFront] = useState(false);
-  // Fabric sorts siblings in the shadow tree. Reanimated's Android fast
-  // path updates the native view's zIndex without reordering that tree.
+  // Android can raise the digits in the native drawing order without mounting
+  // a new Fabric tree when the countdown starts. The reps stay above this view.
+  const digitLayer = useAnimatedStyle(() => IS_ANDROID ? { elevation: front.value ? 1 : 0 } : {});
   useAnimatedReaction(
     () => front.value,
     (next, previous) => {
-      if (next !== previous) scheduleOnRN(setDigitsInFront, next);
+      if (!IS_ANDROID && next !== previous) scheduleOnRN(setDigitsInFront, next);
     },
   );
   const ringGlow = useDerivedValue(() => {
@@ -534,11 +535,11 @@ export default function RunTimeCanvas({
       <Canvas style={{ ...box, left: ringLeft, width: ringWidth, zIndex: 2 }} pointerEvents="none">
         <Picture picture={ring} />
       </Canvas>
-      <View style={{ ...box, zIndex: digitsInFront ? 6 : 3 }} pointerEvents="none">
+      <Animated.View style={[{ ...box, zIndex: digitsInFront ? 6 : 3 }, digitLayer]} pointerEvents="none">
         <Canvas style={box} pointerEvents="none">
           <Picture picture={digits} />
         </Canvas>
-      </View>
+      </Animated.View>
     </>
   );
 }
