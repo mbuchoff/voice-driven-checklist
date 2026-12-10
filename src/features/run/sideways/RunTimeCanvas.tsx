@@ -2,6 +2,7 @@ import {
   AlphaType,
   BlendMode,
   Canvas,
+  ClipOp,
   ColorType,
   createPicture,
   FilterMode,
@@ -110,6 +111,14 @@ type Cache = Record<string, { paragraph: SkParagraph; advance: number; baseline:
 type Sprite = { image: SkImage; src: SkRect; box: SkRect; ink: SkRect };
 type Sprites = { items: Record<string, Sprite>; order: string[] };
 type PreparedSprites = Record<string, Sprite>;
+type DrawnGlyph = {
+  char: string;
+  left: number;
+  advance: number;
+  alpha: number;
+  image: Sprite | null;
+  transform: ReturnType<typeof toMatrix3> | null;
+};
 let spriteRuntime: WorkletRuntime | undefined;
 
 function spriteWeight(weight: number) {
@@ -288,6 +297,35 @@ function paintDigitInk(canvas: SkCanvas, sprite: Sprite, effect: SkRuntimeEffect
   ), paint);
 }
 
+/** The alpha layer only needs the visible glyphs and their outline, including while they turn. */
+function glyphInkBounds(glyphs: DrawnGlyph[], top: number, margin: number): SkRect | null {
+  'worklet';
+  let left = Infinity;
+  let right = -Infinity;
+  let upper = Infinity;
+  let lower = -Infinity;
+  for (const glyph of glyphs) {
+    if (!glyph.image) return null;
+    const box = glyph.image.ink;
+    const x = glyph.left + box.x;
+    const y = top + box.y;
+    const m = glyph.transform;
+    for (const cornerX of [x, x + box.width]) {
+      for (const cornerY of [y, y + box.height]) {
+        const w = m ? m[6] * cornerX + m[7] * cornerY + m[8] : 1;
+        if (w <= 0) return null;
+        const px = m ? (m[0] * cornerX + m[1] * cornerY + m[2]) / w : cornerX;
+        const py = m ? (m[3] * cornerX + m[4] * cornerY + m[5]) / w : cornerY;
+        left = Math.min(left, px);
+        right = Math.max(right, px);
+        upper = Math.min(upper, py);
+        lower = Math.max(lower, py);
+      }
+    }
+  }
+  return Skia.XYWHRect(left - margin, upper - margin, right - left + 2 * margin, lower - upper + 2 * margin);
+}
+
 /** Android's growing digits use the alpha images prepared at run entry. */
 function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, prepared: PreparedSprites, pixels: number, digitInk: SkRuntimeEffect | null) {
   'worklet';
@@ -362,59 +400,62 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   const inkWidth = singleDigit ? rooms[0].room + gSize * 0.4 : total + gSize;
   const inkLeft = singleDigit ? slotStart - gSize * 0.2 : -inkWidth / 2 - steer;
   const inkRect = Skia.XYWHRect(inkLeft, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
+  const glyphs: DrawnGlyph[] = [];
+  let x = slotStart;
+  slots.forEach((slot, i) => {
+    const room = rooms[i];
+    const add = (char: string, advance: number, angle: number, alpha: number) => {
+      if (!char || alpha <= 0.001 || Math.abs(angle) >= 89.9) return;
+      const image = IS_ANDROID ? prepared[`${char}|${weight}`] ?? null
+        : weight === TIME_WEIGHT ? restingSprite(sprites, cache, fonts, char, pixels) : null;
+      const left = x + (room.room - advance) / 2;
+      const ox = left + (advance - spacing) / 2;
+      const transform = angle === 0 ? null : toMatrix3(processTransform3d([
+        { translateX: ox },
+        { translateY: originY },
+        { perspective: PERSPECTIVE / k },
+        { rotateX: (angle * Math.PI) / 180 },
+        { translateX: -ox },
+        { translateY: -originY },
+      ]));
+      glyphs.push({ char, left, advance, alpha, image, transform });
+    };
+    if (!slot.changed) {
+      add(slot.to, room.to, 0, 1);
+    } else {
+      const out = clamp01((flipT - slot.outDelay) / Math.max(1, slot.outMs));
+      const eOut = FLIP_OUT(out);
+      add(slot.from, room.from, 90 * eOut, 1 - 0.6 * eOut);
+      const into = clamp01((flipT - slot.inDelay) / Math.max(1, slot.inMs));
+      const eIn = GLIDE(into);
+      add(slot.to, room.to, -90 * (1 - eIn), 0.4 + 0.6 * eIn);
+    }
+    x += room.room;
+  });
+  if (glyphs.length === 0) {
+    canvas.restore();
+    return;
+  }
   const paintDigits = () => {
-    let x = slotStart;
-    slots.forEach((slot, i) => {
-      const room = rooms[i];
-      const draw = (char: string, advance: number, angle: number, alpha: number) => {
-        if (!char || alpha <= 0.001 || Math.abs(angle) >= 89.9) return;
-        const image = IS_ANDROID ? prepared[`${char}|${weight}`]
-          : weight === TIME_WEIGHT ? restingSprite(sprites, cache, fonts, char, pixels) : null;
-        const left = x + (room.room - advance) / 2;
-        canvas.save();
-        if (angle !== 0) {
-          const ox = left + (advance - spacing) / 2;
-          canvas.concat(
-            toMatrix3(
-              processTransform3d([
-                { translateX: ox },
-                { translateY: originY },
-                { perspective: PERSPECTIVE / k },
-                { rotateX: (angle * Math.PI) / 180 },
-                { translateX: -ox },
-                { translateY: -originY },
-              ]),
-            ),
-          );
-        }
-        let fade = null;
-        if (alpha < 0.999) {
-          fade = Skia.Paint();
-          fade.setAlphaf(alpha);
-        }
-        if (image) {
-          const at = Skia.XYWHRect(left + image.box.x, top + image.box.y, image.box.width, image.box.height);
-          canvas.drawImageRectOptions(image.image, image.src, at, FilterMode.Linear, MipmapMode.Linear, fade);
-        } else {
-          const g = glyph(cache, fonts, char, gSize, TIME_WIDTH, weight);
-          if (fade) canvas.saveLayer(fade, Skia.XYWHRect(left - gSize * 0.2, top - gSize * 0.4, advance + gSize * 0.4, gLine + gSize * 0.8));
-          g.paragraph.paint(canvas, left, top + TIME_BASELINE * gSize - g.baseline);
-          if (fade) canvas.restore();
-        }
-        canvas.restore();
-      };
-      if (!slot.changed) {
-        draw(slot.to, room.to, 0, 1);
-      } else {
-        const out = clamp01((flipT - slot.outDelay) / Math.max(1, slot.outMs));
-        const eOut = FLIP_OUT(out);
-        draw(slot.from, room.from, 90 * eOut, 1 - 0.6 * eOut);
-        const into = clamp01((flipT - slot.inDelay) / Math.max(1, slot.inMs));
-        const eIn = GLIDE(into);
-        draw(slot.to, room.to, -90 * (1 - eIn), 0.4 + 0.6 * eIn);
+    for (const { char, left, advance, alpha, image, transform } of glyphs) {
+      canvas.save();
+      if (transform) canvas.concat(transform);
+      let fade = null;
+      if (alpha < 0.999) {
+        fade = Skia.Paint();
+        fade.setAlphaf(alpha);
       }
-      x += room.room;
-    });
+      if (image) {
+        const at = Skia.XYWHRect(left + image.box.x, top + image.box.y, image.box.width, image.box.height);
+        canvas.drawImageRectOptions(image.image, image.src, at, FilterMode.Linear, MipmapMode.Linear, fade);
+      } else {
+        const g = glyph(cache, fonts, char, gSize, TIME_WIDTH, weight);
+        if (fade) canvas.saveLayer(fade, Skia.XYWHRect(left - gSize * 0.2, top - gSize * 0.4, advance + gSize * 0.4, gLine + gSize * 0.8));
+        g.paragraph.paint(canvas, left, top + TIME_BASELINE * gSize - g.baseline);
+        if (fade) canvas.restore();
+      }
+      canvas.restore();
+    }
   };
 
   const ink = Skia.Paint();
@@ -424,8 +465,11 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
     builder.setUniform('ink', [...Skia.Color(look.color)]);
     builder.setUniform('pixel', [pixel]);
     builder.setUniform('outline', [outline]);
-    ink.setImageFilter(Skia.ImageFilter.MakeRuntimeShaderWithChildren(builder, Math.ceil(outline) * pixel, ['mask'], [null]));
-    canvas.saveLayer(ink, inkRect);
+    const radius = Math.ceil(outline) * pixel;
+    const tightBounds = glyphInkBounds(glyphs, top, radius + pixel);
+    if (tightBounds) canvas.clipRect(tightBounds, ClipOp.Intersect, false);
+    ink.setImageFilter(Skia.ImageFilter.MakeRuntimeShaderWithChildren(builder, radius, ['mask'], [null]));
+    canvas.saveLayer(ink, tightBounds ?? inkRect);
     paintDigits();
     canvas.restore();
     canvas.restore();
