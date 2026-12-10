@@ -38,8 +38,11 @@ import { TIME_BASELINE, TIME_FONT_SIZE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TI
 const FAMILY = 'RobotoFlexTime';
 /** The arc: stroke, opacity of the whole ring, and of its track. */
 const ARC_STROKE = 5;
+const ARC_START = 135;
+const ARC_SWEEP = 270;
 const RING_OPACITY = 0.9;
 const TRACK_OPACITY = 0.22;
+const COUNTDOWN_GLOW_SIGMA = 3;
 /** Maximum radius, including the stroke and the glow's 6 dp sigma. */
 const RING_RADIUS = TIME_LINE_HEIGHT * TIME_FONT_SIZE + ARC_STROKE / 2 + 4 * 6;
 /** CSS perspective(400px) on each flipping digit. */
@@ -57,6 +60,41 @@ const MAX_SPRITE_PIXELS = 1024 / GLYPH_SIZE;
 const ROOM = cubicBezier(0.45, 0, 0.25, 1);
 /** The old time recedes from its first frame (cubic-bezier(.2,.6,.35,1)). */
 const RECEDE = cubicBezier(0.2, 0.6, 0.35, 1);
+
+/** A Gaussian profile around the steady countdown arc, with a falloff at each cap. */
+const ARC_HALO = `
+  layout(color) uniform half4 ink;
+  uniform float radius;
+  uniform float halfStroke;
+  uniform float sigma;
+  uniform float2 start;
+  uniform float2 end;
+
+  float gaussianCdf(float value) {
+    float x = abs(value) * 0.70710678;
+    float t = 1 / (1 + 0.3275911 * x);
+    float tail = (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t
+      - 0.284496736) * t + 0.254829592) * t) * exp(-x * x);
+    return value < 0 ? 0.5 * tail : 1 - 0.5 * tail;
+  }
+
+  half4 main(float2 p) {
+    float d = abs(length(p) - radius);
+    float radial = gaussianCdf((halfStroke - d) / sigma) - gaussianCdf((-halfStroke - d) / sigma);
+    // Include the stroke geometry's antialiased edge when applying cap fade.
+    float fadeDistance = halfStroke + 5 * sigma;
+    float2 ds = p - start;
+    float2 de = p - end;
+    // Extend the line by the area of each round cap at the stroke's width.
+    float cap = halfStroke * 0.78539816;
+    float startFade = dot(ds, ds) < fadeDistance * fadeDistance
+      ? gaussianCdf((dot(ds, float2(-start.y, start.x)) / radius + cap) / sigma) : 1;
+    float endFade = dot(de, de) < fadeDistance * fadeDistance
+      ? gaussianCdf((dot(de, float2(end.y, -end.x)) / radius + cap) / sigma) : 1;
+    half a = ink.a * radial * max(0, startFade + endFade - 1);
+    return half4(ink.rgb * a, a);
+  }
+`;
 
 /** Dilate the glyph by one or two screen pixels and composite its ink in one pass. */
 const DIGIT_INK = `
@@ -258,7 +296,9 @@ function prepareSprites(fonts: SkTypefaceFontProvider, maxPixels: number): Prepa
 }
 
 /** The ring follows the timer independently of the digits' growth and position. */
-function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: number, color: string, glow: SkImageFilter | null, visible: number, scale: number) {
+type ArcHalo = { effect: SkRuntimeEffect; color: string; warmOnly?: boolean };
+
+function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: number, color: string, glow: SkImageFilter | null, halo: ArcHalo | null, visible: number, scale: number) {
   'worklet';
   if (frame.fontSize <= 0 || visible <= 0) return;
   canvas.save();
@@ -273,10 +313,28 @@ function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: num
   paint.setStrokeCap(StrokeCap.Round);
   paint.setColor(Skia.Color(color));
   paint.setAlphaf(TRACK_OPACITY * RING_OPACITY * visible);
-  canvas.drawArc(oval, 135, 270, false, paint);
+  canvas.drawArc(oval, ARC_START, ARC_SWEEP, false, paint);
+  const sweep = ARC_SWEEP * Math.max(0.0001, clamp01(fraction));
+  if (halo) {
+    const start = (ARC_START * Math.PI) / 180;
+    const end = ((ARC_START + sweep) * Math.PI) / 180;
+    const rgb = Skia.Color(halo.color);
+    const haloPaint = Skia.Paint();
+    haloPaint.setAntiAlias(true);
+    haloPaint.setStyle(PaintStyle.Stroke);
+    haloPaint.setStrokeCap(StrokeCap.Round);
+    haloPaint.setStrokeWidth(ARC_STROKE + 8 * COUNTDOWN_GLOW_SIGMA);
+    haloPaint.setShader(halo.effect.makeShader([
+      rgb[0], rgb[1], rgb[2], halo.warmOnly ? 0 : RING_OPACITY * visible,
+      radius, ARC_STROKE / 2, COUNTDOWN_GLOW_SIGMA,
+      radius * Math.cos(start), radius * Math.sin(start),
+      radius * Math.cos(end), radius * Math.sin(end),
+    ]));
+    canvas.drawArc(oval, ARC_START, sweep, false, haloPaint);
+  }
   paint.setAlphaf(RING_OPACITY * visible);
   if (glow) paint.setImageFilter(glow);
-  canvas.drawArc(oval, 135, 270 * Math.max(0.0001, clamp01(fraction)), false, paint);
+  canvas.drawArc(oval, ARC_START, sweep, false, paint);
   canvas.restore();
 }
 
@@ -520,6 +578,8 @@ export default function RunTimeCanvas({
 }) {
   const fonts = useFonts({ [FAMILY]: [fontSource] });
   const digitInk = useMemo(() => IS_ANDROID ? Skia.RuntimeEffect.Make(DIGIT_INK) : null, []);
+  const ringHalo = useMemo(() => IS_ANDROID ? Skia.RuntimeEffect.Make(ARC_HALO) : null, []);
+  const ringCache = useSharedValue({ haloDrawn: false });
   const cache = useSharedValue<Cache>({});
   const spriteCache = useSharedValue<Sprites>({ items: {}, order: [] });
   const prepared = useSharedValue<PreparedSprites>({});
@@ -551,6 +611,7 @@ export default function RunTimeCanvas({
     },
   );
   const ringGlow = useDerivedValue(() => {
+    if (ringHalo && d.steadyGlow.value) return null;
     const sigma = d.glow.value / 2;
     return sigma > 0.025 ? Skia.ImageFilter.MakeDropShadow(0, 0, sigma, sigma, Skia.Color(d.glowColor.value), null) : null;
   });
@@ -559,11 +620,16 @@ export default function RunTimeCanvas({
     const ghost = d.ghost.value;
     if (ghost) {
       const t = RECEDE(d.ghostT.value);
-      drawArc(canvas, ghost.frame, ghost.lift, ghost.fraction, d.ring, null, 1 - t, 1 - 0.3 * t);
+      drawArc(canvas, ghost.frame, ghost.lift, ghost.fraction, d.ring, null, null, 1 - t, 1 - 0.3 * t);
     }
     if (d.shown.value) {
       const a = GLIDE(d.appear.value);
-      drawArc(canvas, d.frame.value, d.lift.value, d.fraction.value, d.ring, ringGlow.value, a, 1);
+      const steady = d.steadyGlow.value;
+      // The first visible ring can initialize the GPU program transparently.
+      const halo = ringHalo && (steady || !ringCache.value.haloDrawn)
+        ? { effect: ringHalo, color: d.glowColor.value, warmOnly: !steady } : null;
+      if (halo && a > 0) ringCache.value.haloDrawn = true;
+      drawArc(canvas, d.frame.value, d.lift.value, d.fraction.value, d.ring, ringGlow.value, halo, a, 1);
     }
   }, { width: ringWidth, height }));
   const digits = useDerivedValue(() => createPicture((canvas) => {

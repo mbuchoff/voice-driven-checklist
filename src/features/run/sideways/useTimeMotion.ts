@@ -144,6 +144,7 @@ export function useTimeMotion({
     return rest === 0 ? 6 : lerp(6, pingPong(elapsed.value / GLOW_MS, 0, 12, EASE_IN_OUT), rest);
   });
   const glowColor = useDerivedValue(() => mixColor(colors.ring, colors.accent, resting.value));
+  const steadyGlow = useDerivedValue(() => resting.value === 0);
   const flip = useDerivedValue(() => {
     const move = handoff.value;
     if (move) return { slots: move, elapsed: handoffT.value * FLIP_MS };
@@ -181,8 +182,8 @@ export function useTimeMotion({
   }, [scenes]);
 
   const drawing = useMemo<TimeDrawing>(
-    () => ({ shown, frame, lift, text, flip, closing, fraction, look, ring: colors.ring, glow, glowColor, appear, ghost, ghostT }),
-    [appear, closing, colors.ring, flip, fraction, frame, ghost, ghostT, glow, glowColor, lift, look, shown, text],
+    () => ({ shown, frame, lift, text, flip, closing, fraction, look, ring: colors.ring, glow, glowColor, steadyGlow, appear, ghost, ghostT }),
+    [appear, closing, colors.ring, flip, fraction, frame, ghost, ghostT, glow, glowColor, lift, look, shown, steadyGlow, text],
   );
 
   useLayoutEffect(() => {
