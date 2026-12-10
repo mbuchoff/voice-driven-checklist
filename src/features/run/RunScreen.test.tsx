@@ -53,6 +53,40 @@ describe('RunScreen', () => {
     expect(screen.getByTestId('run-countdown')).toHaveProp('accessibilityLabel', '30 seconds left');
   });
 
+  it.each(['left', 'right'] as const)('with a camera cutout on the %s, the step and countdown keep their horizontal positions and the header clears the cutout', async (side) => {
+    const options = {
+      listening: false,
+      initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: false },
+      snapshot: { ...runSnapshot, steps: [{ ...runSnapshot.steps[0], timerSeconds: 14 }] },
+    };
+    const positions = () => {
+      const time = screen.getByTestId('run-countdown').props.style;
+      const step = screen.getByTestId('run-step-0').props.style;
+      const header = screen.getByTestId('run-header').props.style;
+      return {
+        timeCentre: time.left + time.width / 2,
+        stepCentre: step.left + step.width / 2,
+        headerLeft: header.left,
+        headerRight: header.left + header.width,
+      };
+    };
+    const plain = setup(options);
+    await flush();
+    const baseline = positions();
+    plain.unmount();
+
+    const left = side === 'left' ? 52 : 0;
+    const right = side === 'right' ? 52 : 0;
+    setup({ ...options, insets: { top: 0, bottom: 0, left, right } });
+    await flush();
+
+    expect(positions()).toEqual({
+      ...baseline,
+      headerLeft: baseline.headerLeft + left,
+      headerRight: baseline.headerRight - right,
+    });
+  });
+
   describe('initial render', () => {
 
     it('skips initial playback when spoken playback is unavailable and goes straight to listening', async () => {

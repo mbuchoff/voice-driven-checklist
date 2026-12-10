@@ -11,16 +11,22 @@ const BUTTON_WIDTH = 40;
 const BUTTON_ROOM = 38;
 const EDGE = 20;
 
-/** The top bar, the step-and-time unit, the button column, and the lower-left corner card's place (inside the insets). */
-export function screenFrame(width: number, height: number, listening = true) {
+export function screenFrame(
+  width: number,
+  height: number,
+  listening = true,
+  { left = 0, right = 0 }: { left?: number; right?: number } = {},
+) {
   const headerTop = listening ? 12 : 15;
   const buttonTop = listening ? 66 : headerTop;
+  // Give the step and its time the same centre in either landscape direction.
+  // The larger cutout clearance fits on both sides of that shared unit.
+  const clearance = Math.max(left, right);
   return {
-    top: { left: EDGE, top: headerTop, width: width - EDGE * 2, height: 46 },
-    // Full height: the top bar and the neighbouring steps float over its edges.
-    unit: { left: EDGE, top: 0, width: width - EDGE - BUTTON_WIDTH - BUTTON_ROOM, height },
-    buttons: { left: width - EDGE - BUTTON_WIDTH, top: buttonTop, width: BUTTON_WIDTH, height: height - buttonTop },
-    corner: { left: 18, bottom: 12 },
+    top: { left: EDGE + left, top: headerTop, width: width - left - right - EDGE * 2, height: 46 },
+    unit: { left: EDGE + clearance, top: 0, width: width - 2 * clearance - EDGE - BUTTON_WIDTH - BUTTON_ROOM, height },
+    buttons: { left: width - right - EDGE - BUTTON_WIDTH, top: buttonTop, width: BUTTON_WIDTH, height: height - buttonTop },
+    corner: { left: 18 + left, bottom: 12 },
   };
 }
 

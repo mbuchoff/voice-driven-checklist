@@ -78,14 +78,13 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const fontsReady = useRunFonts();
   const window = useWindowDimensions();
   // Away from a camera cutout on either side (none outside a safe-area provider).
-  const insets = useContext(SafeAreaInsetsContext) ?? { left: 0, right: 0, top: 0, bottom: 0 };
-  const width = window.width - insets.left - insets.right;
-  const height = window.height;
-  // The screen's areas (inside the insets), and the stage's top left on
-  // screen: every step's layout and motion is in the stage's coordinates.
-  const frame = useMemo(() => screenFrame(width, height, props.listening), [height, props.listening, width]);
-  const stage = useMemo(() => ({ left: insets.left + frame.unit.left, top: frame.unit.top }), [frame, insets.left]);
-  const cardAt = useMemo(() => ({ left: insets.left + frame.corner.left, bottom: frame.corner.bottom }), [frame, insets.left]);
+  const { left = 0, right = 0 } = useContext(SafeAreaInsetsContext) ?? {};
+  const { height, width } = window;
+  const frame = useMemo(
+    () => screenFrame(width, height, props.listening, { left, right }),
+    [height, left, props.listening, right, width],
+  );
+  const stage = frame.unit;
   const clock = useRunClock();
   const [widths, setWidths] = useState<Record<string, number> | null>(null);
   const [repsEm, setRepsEm] = useState<number | null>(null);
@@ -97,8 +96,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const measured = !!widths && fontsReady;
   const guessed = useMemo(() => guessWidths(steps), [steps]);
   const scenes = useMemo(
-    () => steps.map((_, stepIndex) => computeScene({ width, height, steps, stepIndex, widths: widths ?? guessed, repsEmHeight: repsEm })),
-    [guessed, height, repsEm, steps, width, widths],
+    () => steps.map((_, stepIndex) => computeScene({ unit: stage, steps, stepIndex, widths: widths ?? guessed, repsEmHeight: repsEm })),
+    [guessed, repsEm, stage, steps, widths],
   );
   const scene = scenes[index];
 
@@ -132,7 +131,6 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     return { filter: web ? `brightness(${brightness})` : [{ brightness }] };
   });
   const buttons = useButtonMotion(timed);
-  const buttonsRect = useMemo(() => ({ ...frame.buttons, left: insets.left + frame.buttons.left }), [frame.buttons, insets.left]);
 
   // ---- Where each corner card's label sits (measured by the card), for the
   // step name and "reps" that fly into it.
@@ -190,7 +188,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // first measurement, and one taken in the fallback font cuts it off later.
   if (!fontsReady) return <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways" />;
 
-  const stageBox = { position: 'absolute', left: stage.left, top: stage.top, width: frame.unit.width, height: frame.unit.height } as const;
+  const stageBox = { position: 'absolute', ...stage } as const;
   const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
 
   return (
@@ -283,7 +281,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
                   value={reps.value}
                   target={reps.target}
                   confirmed={reps.confirmed}
-                  unitWidth={frame.unit.width}
+                  unitWidth={stage.width}
                   colors={colors}
                   state={stepMotion.state}
                   onChange={onSetReps}
@@ -306,7 +304,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
                 target={reps.target}
                 confirmed={reps.confirmed}
                 stage={stage}
-                cardAt={cardAt}
+                cardAt={frame.corner}
                 colors={colors}
                 state={stepMotion.state}
                 onChange={onSetReps}
@@ -320,7 +318,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
 
         <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 5 }, chromeFilter]}>
           <SideButtons
-            rect={buttonsRect}
+            rect={frame.buttons}
             colors={colors}
             motion={buttons.motion}
             timed={timed}
@@ -335,7 +333,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             testID="run-header"
             style={{
               position: 'absolute',
-              left: insets.left + frame.top.left,
+              left: frame.top.left,
               top: frame.top.top,
               width: frame.top.width - (props.listening ? 0 : frame.buttons.width + 14),
               height: frame.top.height,
@@ -374,7 +372,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             issue={props.voiceIssue}
             playbackAvailable={props.playbackAvailable}
             colors={colors}
-            insetRight={insets.right}
+            insetRight={right}
           /> : null}
         </Animated.View>
       </View>

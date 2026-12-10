@@ -1,7 +1,9 @@
 import { computeScene, ghostWordStyle, stepWordStyle, type Scene } from './runScene';
+import { screenFrame } from './runLayout';
 import { cornerPose, CARD_LABEL_OPACITY, linePose, planMove, repsToCorner, repsPose, restingMove, wordPose, wordsShown } from './stepMoves';
 import { measureKey } from './TextMeasurer';
 
+const { unit } = screenFrame(915, 412);
 const steps = [
   { text: 'Fill the kettle', timerSeconds: null, targetReps: null },
   { text: 'Squats', timerSeconds: 45, targetReps: 15 },
@@ -17,7 +19,7 @@ for (const step of steps) {
   }
 }
 const scenes: Scene[] = steps.map((_, stepIndex) =>
-  computeScene({ width: 915, height: 412, steps, stepIndex, widths, repsEmHeight: null }),
+  computeScene({ unit, steps, stepIndex, widths, repsEmHeight: null }),
 );
 
 describe('wordPose', () => {
