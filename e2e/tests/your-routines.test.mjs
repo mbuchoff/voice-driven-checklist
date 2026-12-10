@@ -103,22 +103,32 @@ async function returnFromSettings() {
   await waitForDisplayed(byId(driver, 'library-safe-area'));
 }
 
-async function selectDocument(fileName) {
+async function selectBackupFromDownloads(fileName) {
   const downloads = driver.$(
     'android=new UiSelector().resourceId("android:id/title").text("Downloads")',
   );
   const filesInDownloads = byText(driver, 'Files in Downloads');
-  // The system picker may restore Downloads directly or show its drawer.
-  // Let its opening transition settle before deciding which state it is in.
+  const roots = byLabel(driver, 'Show roots');
+  const downloadsVisible = async () => await isDisplayed(filesInDownloads) || await isDisplayed(downloads);
+
   await driver.updateSettings({ waitForIdleTimeout: 500 });
   try {
-    await waitForDisplayed(byLabel(driver, 'Show roots'));
-    if (!(await isDisplayed(downloads)) && !(await isDisplayed(filesInDownloads))) {
-      await tapLabel(driver, 'Show roots');
+    const importButton = await scrollToLabel(driver, 'Import backup');
+    await waitForSettled(driver, importButton);
+    await tapElementAt(driver, importButton);
+
+    // Android can restore the Downloads list directly or open its root picker.
+    await driver.waitUntil(
+      async () => await downloadsVisible() || await isDisplayed(roots),
+      { timeout: 15_000, timeoutMsg: 'Android file picker did not open after tapping Import backup.' },
+    );
+    if (!await downloadsVisible()) {
+      await roots.click();
+      await driver.waitUntil(downloadsVisible, { timeout: 15_000, timeoutMsg: 'Android file picker did not show Downloads.' });
     }
     if (await isDisplayed(downloads)) {
       await downloads.click();
-      // The file list is already exposed while the drawer is still closing.
+      // Wait for the drawer to close before tapping a file.
       await downloads.waitForDisplayed({ reverse: true });
     }
     await waitForDisplayed(filesInDownloads);
@@ -364,9 +374,7 @@ async function importFreshLibrary({ path = fixturePath, titles = expectedTitles 
   await tapText(driver, 'Use on this device');
   await waitForDisplayed(byId(driver, 'library-empty-state'));
   await openSettings();
-  const importButton = await scrollToLabel(driver, 'Import backup');
-  await importButton.click();
-  await selectDocument(backupName);
+  await selectBackupFromDownloads(backupName);
   await waitForDisplayed(byText(driver, 'Import complete'), 30_000);
   await tapOkUntilClosed(driver, 'Import complete');
   await returnFromSettings();
