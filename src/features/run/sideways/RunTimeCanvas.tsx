@@ -358,14 +358,10 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
       return;
     }
   }
-  // Keep shared layers when glyphs overlap or their combined opacity changes.
+  // Flipping glyphs can overlap, so outline their combined alpha mask.
   const inkWidth = singleDigit ? rooms[0].room + gSize * 0.4 : total + gSize;
   const inkLeft = singleDigit ? slotStart - gSize * 0.2 : -inkWidth / 2 - steer;
   const inkRect = Skia.XYWHRect(inkLeft, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
-  const ink = Skia.Paint();
-  ink.setAlphaf(opacity);
-  ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
-
   const paintDigits = () => {
     let x = slotStart;
     slots.forEach((slot, i) => {
@@ -421,6 +417,23 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
     });
   };
 
+  const ink = Skia.Paint();
+  if (digitInk && opacity === 1 && outline <= 2) {
+    const pixel = 1 / toScreen;
+    const builder = Skia.RuntimeShaderBuilder(digitInk);
+    builder.setUniform('ink', [...Skia.Color(look.color)]);
+    builder.setUniform('pixel', [pixel]);
+    builder.setUniform('outline', [outline]);
+    ink.setImageFilter(Skia.ImageFilter.MakeRuntimeShaderWithChildren(builder, Math.ceil(outline) * pixel, ['mask'], [null]));
+    canvas.saveLayer(ink, inkRect);
+    paintDigits();
+    canvas.restore();
+    canvas.restore();
+    return;
+  }
+
+  ink.setAlphaf(opacity);
+  ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
   // Skia's dilation grows in whole device pixels. Blend the outermost pixel
   // to animate a fractional outline, respecting both density and digit scale.
   const whole = Math.floor(outline);
