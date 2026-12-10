@@ -32,6 +32,7 @@ function Word({
   color: string;
 }) {
   const { fontSize } = rest;
+  const { elapsed } = clock;
   const lineHeight = STEP_LINE_HEIGHT * fontSize;
   const outer = useAnimatedStyle(() => {
     const pose = wordPose(state.scenes.value, state.move.value, state.t.value, step, index);
@@ -51,7 +52,7 @@ function Word({
   // (only while the word is drawn; otherwise the view is left alone).
   const inner = useAnimatedStyle(() => {
     if (!wordsShown(state.move.value, state.t.value, step)) return { opacity: 1 };
-    const phase = clock.wave.value - (index * 150) / WAVE_MS;
+    const phase = (elapsed.value - index * 150) / WAVE_MS;
     const y = pingPong(phase, 2 * wave * 0.3, -6 * wave * 0.3, EASE_IN_OUT);
     const o = pingPong(phase, 1 - wave * 0.2, 1, EASE_IN_OUT);
     return { opacity: o, transform: [{ translateY: y }] };

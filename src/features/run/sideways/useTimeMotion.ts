@@ -36,7 +36,7 @@ import type { Scene } from './runScene';
 import { STEP_MOVE_MS } from './stepMoves';
 import type { TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
 import { TIME_GLYPH_SIZE } from './timeMetrics';
-import { pingPong, type RunClock } from './useRunClock';
+import { BLINK_MS, GLOW_MS, pingPong, SWELL_MS, type RunClock } from './useRunClock';
 
 const FLIP_MS = 900;
 const RECEDE_MS = 400;
@@ -75,6 +75,7 @@ export function useTimeMotion({
   lift: SharedValue<number>;
 }) {
   const initialMs = (countdown?.totalSeconds ?? 0) * 1000;
+  const { elapsed, pauseElapsed, paused: clockPaused } = clock;
   const total = useSharedValue(initialMs);
   const remaining = useSharedValue(initialMs);
   const frameX = useSharedValue(0);
@@ -121,13 +122,14 @@ export function useTimeMotion({
   const resting = useDerivedValue(() => clamp01((remaining.value - RUNNING_OUT_MS) / 350));
   const look = useDerivedValue<TimeLook>(() => {
     const current = focus.value;
-    const swell = pingPong(clock.swell.value, 0.985, 1.04, EASE_IN_OUT);
+    const rest = resting.value;
+    const swell = rest === 0 ? 1 : lerp(1, pingPong(elapsed.value / SWELL_MS, 0.985, 1.04, EASE_IN_OUT), rest);
     return {
       color: current.red > 0 ? mixColor(RUNNING_OUT_RED, colors.accent, current.red) : colors.accent,
-      opacity: clock.paused.value ? pingPong(clock.blink.value, 1, 0.35, EASE_IN_OUT) : 1,
+      opacity: clockPaused.value ? pingPong(pauseElapsed.value / BLINK_MS, 1, 0.35, EASE_IN_OUT) : 1,
       weight: current.weight,
       outline: current.outline,
-      scale: current.scale * lerp(1, swell, resting.value),
+      scale: current.scale * swell,
       approach: current.approach,
       center: current.center,
     };
@@ -139,7 +141,7 @@ export function useTimeMotion({
   });
   const glow = useDerivedValue(() => {
     const rest = resting.value;
-    return rest === 0 ? 6 : lerp(6, pingPong(clock.glow.value, 0, 12, EASE_IN_OUT), rest);
+    return rest === 0 ? 6 : lerp(6, pingPong(elapsed.value / GLOW_MS, 0, 12, EASE_IN_OUT), rest);
   });
   const glowColor = useDerivedValue(() => mixColor(colors.ring, colors.accent, resting.value));
   const flip = useDerivedValue(() => {
@@ -285,10 +287,10 @@ export function useTimeMotion({
   const arrival = countdown?.arrival;
   const remainingNow = countdown?.remainingNow;
   const subscribe = countdown?.subscribe;
-  const syncClock = useMemo(() => (ms: number | undefined, paused: boolean, enteringForeground = false) => {
+  const syncClock = useMemo(() => (ms: number | undefined, paused: boolean, enteringForeground = false, restart = false) => {
     'worklet';
-    const alreadyPaused = clock.paused.value;
-    clock.paused.value = paused;
+    const alreadyPaused = clockPaused.value;
+    if (alreadyPaused !== paused) clockPaused.value = paused;
     if (alreadyPaused !== paused) {
       controlsDarkening.value = withTiming(paused ? 0 : 1, { duration: 250, ...LINEAR });
       if (paused) {
@@ -316,13 +318,14 @@ export function useTimeMotion({
       focusT.value = withTiming(1, EASE_IN);
     }
     if (ms <= 0) return;
-    if (alreadyPaused || enteringForeground || Math.abs(remaining.value - ms) > 32) {
-      remaining.value = ms;
-    }
+    // Reanimated can reuse the previous start time when the target stays zero.
+    // Leave an aligned animation alone. A correction cancels it before restarting.
+    if (!restart && !alreadyPaused && !enteringForeground && Math.abs(remaining.value - ms) <= 32) return;
+    remaining.value = ms;
     remaining.value = withTiming(0, { duration: ms, ...LINEAR });
-  }, [clock.paused, controlsDarkening, focusFrom, focusT, handoff, handoffT, remaining]);
+  }, [clockPaused, controlsDarkening, focusFrom, focusT, handoff, handoffT, remaining]);
   useLayoutEffect(() => {
-    scheduleOnUI(syncClock, remainingNow?.(), paused);
+    scheduleOnUI(syncClock, remainingNow?.(), paused, false, true);
     return subscribe?.((ms, returning) => scheduleOnUI(syncClock, ms, paused, returning));
   }, [arrival, paused, remainingNow, subscribe, syncClock]);
 

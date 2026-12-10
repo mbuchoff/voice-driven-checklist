@@ -10,7 +10,7 @@ import { EASE_IN_OUT } from './bezier';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
-import { pingPong, type RunClock } from './useRunClock';
+import { LISTEN_MS, pingPong, type RunClock } from './useRunClock';
 
 export type MicState = 'speaking' | 'listening' | 'off';
 
@@ -43,7 +43,7 @@ export function MicButton({
 }) {
   const ring = useAnimatedStyle(() => {
     if (state !== 'listening') return { opacity: 0 };
-    const p = ((clock.listen.value % 1) + 1) % 1;
+    const p = (clock.now.value / LISTEN_MS) % 1;
     const e = 1 - Math.pow(1 - p, 2);
     return { opacity: 0.7 * (1 - e), transform: [{ scale: 1 + 0.7 * e }] };
   });
