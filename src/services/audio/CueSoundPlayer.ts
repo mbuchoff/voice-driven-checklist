@@ -33,6 +33,7 @@ const SOURCES: Record<Exclude<SoundPreference, 'quiet'>, Record<CueAction, numbe
 const CUE_MAX_MS = 3000;
 
 export class CueSoundPlayer {
+  private static playbackEngineReady = false;
   private family: SoundPreference | null = null;
   // Each sounding cue's player, with the watchdog that frees it if it never
   // reports its end.
@@ -43,6 +44,24 @@ export class CueSoundPlayer {
     if (this.family === family) return;
     this.stopSounding();
     this.family = family;
+  }
+
+  /** Load Android's playback engine before the run draws its first timer. */
+  warmPlaybackEngine(): void {
+    if (!this.family || this.family === 'quiet' || CueSoundPlayer.playbackEngineReady) return;
+    try {
+      // A player without a source initializes Media3 without opening an audio
+      // track. Each scheduled tick still prepares its own source and player.
+      const player = createAudioPlayer();
+      try {
+        player.remove();
+      } finally {
+        player.release();
+      }
+      CueSoundPlayer.playbackEngineReady = true;
+    } catch {
+      // An unavailable audio engine must not prevent the run from opening.
+    }
   }
 
   // Every cue gets a new player. A player prepared earlier keeps the audio

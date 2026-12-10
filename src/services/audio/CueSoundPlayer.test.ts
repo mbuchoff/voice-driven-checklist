@@ -20,6 +20,7 @@ function audioPlayer() {
   return {
     play: jest.fn(),
     release: jest.fn(),
+    remove: jest.fn(),
     addListener: jest.fn((_event: string, listener: StatusListener) => {
       listeners.push(listener);
       return { remove: jest.fn() };
@@ -67,12 +68,19 @@ describe('CueSoundPlayer', () => {
   it('plays every cue on a new player, so none is left over from before the phone locked', async () => {
     const cues = newCues();
     cues.setFamily('chime');
+    cues.warmPlaybackEngine();
+
+    const [warmup] = createdPlayers();
+    expect(mockedCreateAudioPlayer).toHaveBeenNthCalledWith(1);
+    expect(warmup.play).not.toHaveBeenCalled();
+    expect(warmup.remove).toHaveBeenCalledTimes(1);
+    expect(warmup.release).toHaveBeenCalledTimes(1);
 
     await cues.play('next');
     await cues.play('next');
 
-    const [first, second] = createdPlayers();
-    expect(createdPlayers()).toHaveLength(2);
+    const [, first, second] = createdPlayers();
+    expect(createdPlayers()).toHaveLength(3);
     expect(second).not.toBe(first);
     expect(second.play).toHaveBeenCalledTimes(1);
   });

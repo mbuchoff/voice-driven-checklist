@@ -51,6 +51,7 @@ export default function RunRoute() {
 
   useEffect(() => {
     cueSound.setFamily(preferences.sound);
+    if (Platform.OS === 'android') cueSound.warmPlaybackEngine();
   }, [cueSound, preferences.sound]);
 
   useEffect(() => () => cueSound.release(), [cueSound]);
