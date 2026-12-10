@@ -11,16 +11,19 @@ import {
   processTransform3d,
   Skia,
   StrokeCap,
+  TileMode,
   toMatrix3,
   useFonts,
   type DataModule,
   type SkCanvas,
   type SkImage,
+  type SkImageFilter,
   type SkParagraph,
   type SkRect,
+  type SkRuntimeEffect,
   type SkTypefaceFontProvider,
 } from '@shopify/react-native-skia';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { PixelRatio, Platform, View } from 'react-native';
 import { useAnimatedReaction, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime, type WorkletRuntime } from 'react-native-worklets';
@@ -53,6 +56,40 @@ const MAX_SPRITE_PIXELS = 1024 / GLYPH_SIZE;
 const ROOM = cubicBezier(0.45, 0, 0.25, 1);
 /** The old time recedes from its first frame (cubic-bezier(.2,.6,.35,1)). */
 const RECEDE = cubicBezier(0.2, 0.6, 0.35, 1);
+
+/** Dilate the glyph by one or two screen pixels and composite its ink in one pass. */
+const DIGIT_INK = `
+  uniform shader mask;
+  layout(color) uniform half4 ink;
+  uniform float pixel;
+  uniform float outline;
+
+  half4 main(float2 p) {
+    half fill = mask.eval(p).a;
+    if (fill == 1) return ink;
+
+    half inner = fill;
+    for (int y = -1; y <= 1; ++y) {
+      for (int x = -1; x <= 1; ++x) {
+        inner = max(inner, mask.eval(p + float2(x, y) * pixel).a);
+      }
+    }
+    half edge = inner * min(outline, 1);
+    if (outline > 1) {
+      half outer = inner;
+      for (int i = -2; i <= 2; ++i) {
+        outer = max(outer, mask.eval(p + float2(i, -2) * pixel).a);
+        outer = max(outer, mask.eval(p + float2(i,  2) * pixel).a);
+      }
+      for (int j = -1; j <= 1; ++j) {
+        outer = max(outer, mask.eval(p + float2(-2, j) * pixel).a);
+        outer = max(outer, mask.eval(p + float2( 2, j) * pixel).a);
+      }
+      edge += (1 - edge) * outer * (outline - 1);
+    }
+    return half4(ink.rgb * fill, fill + (1 - fill) * edge);
+  }
+`;
 
 type Layer = {
   frame: TimeFrame;
@@ -187,7 +224,7 @@ function prepareSprites(fonts: SkTypefaceFontProvider, maxPixels: number): Prepa
 }
 
 /** The ring follows the timer independently of the digits' growth and position. */
-function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: number, color: string, glow: number, visible: number, scale: number) {
+function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: number, color: string, glow: SkImageFilter | null, visible: number, scale: number) {
   'worklet';
   if (frame.fontSize <= 0 || visible <= 0) return;
   canvas.save();
@@ -204,15 +241,27 @@ function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: num
   paint.setAlphaf(TRACK_OPACITY * RING_OPACITY * visible);
   canvas.drawArc(oval, 135, 270, false, paint);
   paint.setAlphaf(RING_OPACITY * visible);
-  if (glow > 0.05) {
-    paint.setImageFilter(Skia.ImageFilter.MakeDropShadow(0, 0, glow / 2, glow / 2, Skia.Color(color), null));
-  }
+  if (glow) paint.setImageFilter(glow);
   canvas.drawArc(oval, 135, 270 * Math.max(0.0001, clamp01(fraction)), false, paint);
   canvas.restore();
 }
 
+function paintSingleDigit(canvas: SkCanvas, sprite: Sprite, effect: SkRuntimeEffect, left: number, top: number, color: string, pixel: number, outline: number) {
+  'worklet';
+  const x = left + sprite.left;
+  const y = top + sprite.top;
+  const matrix = Skia.Matrix();
+  matrix.translate(x, y);
+  matrix.scale(sprite.width / sprite.src.width, sprite.height / sprite.src.height);
+  const mask = sprite.image.makeShaderOptions(TileMode.Decal, TileMode.Decal, FilterMode.Linear, MipmapMode.None, matrix);
+  const paint = Skia.Paint();
+  paint.setShader(effect.makeShaderWithChildren([...Skia.Color(color), pixel, outline], [mask]));
+  const margin = Math.ceil(outline) * pixel;
+  canvas.drawRect(Skia.XYWHRect(x - margin, y - margin, sprite.width + 2 * margin, sprite.height + 2 * margin), paint);
+}
+
 /** Android's growing digits use the alpha images prepared at run entry. */
-function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, prepared: PreparedSprites, pixels: number) {
+function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, prepared: PreparedSprites, pixels: number, digitInk: SkRuntimeEffect | null) {
   'worklet';
   const { frame, look } = layer;
   if (frame.fontSize <= 0 || layer.opacity <= 0) return;
@@ -259,6 +308,16 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   // The departed prefix still reserves room for centring. At rest, that empty
   // space does not need to be part of every outline and ink pass.
   const singleDigit = slots.length === 1 && !slots[0].changed;
+  const toScreen = density * overallScale * k * look.scale;
+  const outline = density * overallScale * look.scale * look.outline;
+  const sprite = singleDigit && prepared[`${slots[0].to}|${weight}`];
+  // Flips can overlap and fading applies to the whole group. Keep their shared
+  // layer so the compositing order stays the same.
+  if (sprite && digitInk && opacity === 1 && outline <= 2) {
+    paintSingleDigit(canvas, sprite, digitInk, slotStart, top, look.color, 1 / toScreen, outline);
+    canvas.restore();
+    return;
+  }
   const inkWidth = singleDigit ? rooms[0].room + gSize * 0.4 : total + gSize;
   const inkLeft = singleDigit ? slotStart - gSize * 0.2 : -inkWidth / 2 - steer;
   const inkRect = Skia.XYWHRect(inkLeft, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
@@ -323,8 +382,6 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
 
   // Skia's dilation grows in whole device pixels. Blend the outermost pixel
   // to animate a fractional outline, respecting both density and digit scale.
-  const toScreen = density * overallScale * k * look.scale;
-  const outline = density * overallScale * look.scale * look.outline;
   const whole = Math.floor(outline);
   const drawEdge = (pixels: number, alpha: number) => {
     if (alpha <= 0 || pixels <= 0) return;
@@ -364,6 +421,7 @@ export default function RunTimeCanvas({
   fontSource: DataModule;
 }) {
   const fonts = useFonts({ [FAMILY]: [fontSource] });
+  const digitInk = useMemo(() => IS_ANDROID ? Skia.RuntimeEffect.Make(DIGIT_INK) : null, []);
   const cache = useSharedValue<Cache>({});
   const spriteCache = useSharedValue<Sprites>({ items: {}, order: [] });
   const prepared = useSharedValue<PreparedSprites>({});
@@ -395,16 +453,20 @@ export default function RunTimeCanvas({
       if (next !== previous) scheduleOnRN(setDigitsInFront, next);
     },
   );
+  const ringGlow = useDerivedValue(() => {
+    const sigma = d.glow.value / 2;
+    return sigma > 0.025 ? Skia.ImageFilter.MakeDropShadow(0, 0, sigma, sigma, Skia.Color(d.glowColor.value), null) : null;
+  });
   const ring = useDerivedValue(() => createPicture((canvas) => {
     canvas.translate(-ringLeft, 0);
     const ghost = d.ghost.value;
     if (ghost) {
       const t = RECEDE(d.ghostT.value);
-      drawArc(canvas, ghost.frame, ghost.lift, ghost.fraction, d.ring, 0, 1 - t, 1 - 0.3 * t);
+      drawArc(canvas, ghost.frame, ghost.lift, ghost.fraction, d.ring, null, 1 - t, 1 - 0.3 * t);
     }
     if (d.shown.value) {
       const a = GLIDE(d.appear.value);
-      drawArc(canvas, d.frame.value, d.lift.value, d.fraction.value, d.ring, d.glow.value, a, 1);
+      drawArc(canvas, d.frame.value, d.lift.value, d.fraction.value, d.ring, ringGlow.value, a, 1);
     }
   }, { width: ringWidth, height }));
   const digits = useDerivedValue(() => createPicture((canvas) => {
@@ -415,14 +477,14 @@ export default function RunTimeCanvas({
       drawDigits(canvas, {
         frame: ghost.frame, lift: ghost.lift, text: ghost.text, flip: null, closing: 1, look: ghost.look,
         opacity: 1 - t, dy: 0, scale: 1 - 0.3 * t,
-      }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels);
+      }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels, digitInk);
     }
     if (d.shown.value) {
       const a = GLIDE(d.appear.value);
       drawDigits(canvas, {
         frame: d.frame.value, lift: d.lift.value, text: d.text.value, flip: d.flip.value, closing: d.closing.value,
         look: d.look.value, opacity: a, dy: 14 * (1 - a), scale: 0.94 + 0.06 * a,
-      }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels);
+      }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels, digitInk);
     }
   }, { width, height }));
 

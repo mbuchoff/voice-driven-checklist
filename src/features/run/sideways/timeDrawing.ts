@@ -47,6 +47,7 @@ export type TimeDrawing = {
   look: Readable<TimeLook>;
   ring: string;
   glow: Readable<number>;
+  glowColor: Readable<string>;
   /** The time arriving from an untimed step. */
   appear: Readable<number>;
   /** The previous time receding as the next step appears. */

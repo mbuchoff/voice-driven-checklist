@@ -117,17 +117,17 @@ export function useTimeMotion({
     };
   });
 
+  // Settle the resting swell and glow on the way into the last ten seconds.
+  const resting = useDerivedValue(() => clamp01((remaining.value - RUNNING_OUT_MS) / 350));
   const look = useDerivedValue<TimeLook>(() => {
     const current = focus.value;
     const swell = pingPong(clock.swell.value, 0.985, 1.04, EASE_IN_OUT);
-    // Ease the resting swell away as the digits start coming forward.
-    const swellRoom = clamp01((remaining.value - RUNNING_OUT_MS) / 350);
     return {
       color: current.red > 0 ? mixColor(RUNNING_OUT_RED, colors.accent, current.red) : colors.accent,
       opacity: clock.paused.value ? pingPong(clock.blink.value, 1, 0.35, EASE_IN_OUT) : 1,
       weight: current.weight,
       outline: current.outline,
-      scale: current.scale * lerp(1, swell, swellRoom),
+      scale: current.scale * lerp(1, swell, resting.value),
       approach: current.approach,
       center: current.center,
     };
@@ -137,7 +137,11 @@ export function useTimeMotion({
     const target = remaining.value / total.value;
     return handoff.value ? lerp(ringFrom.value, target, GLIDE(handoffT.value)) : target;
   });
-  const glow = useDerivedValue(() => pingPong(clock.glow.value, 0, 12, EASE_IN_OUT));
+  const glow = useDerivedValue(() => {
+    const rest = resting.value;
+    return rest === 0 ? 6 : lerp(6, pingPong(clock.glow.value, 0, 12, EASE_IN_OUT), rest);
+  });
+  const glowColor = useDerivedValue(() => mixColor(colors.ring, colors.accent, 1 - resting.value));
   const flip = useDerivedValue(() => {
     const move = handoff.value;
     if (move) return { slots: move, elapsed: handoffT.value * FLIP_MS };
@@ -175,8 +179,8 @@ export function useTimeMotion({
   }, [scenes]);
 
   const drawing = useMemo<TimeDrawing>(
-    () => ({ shown, frame, lift, text, flip, closing, fraction, look, ring: colors.ring, glow, appear, ghost, ghostT }),
-    [appear, closing, colors.ring, flip, fraction, frame, ghost, ghostT, glow, lift, look, shown, text],
+    () => ({ shown, frame, lift, text, flip, closing, fraction, look, ring: colors.ring, glow, glowColor, appear, ghost, ghostT }),
+    [appear, closing, colors.ring, flip, fraction, frame, ghost, ghostT, glow, glowColor, lift, look, shown, text],
   );
 
   useLayoutEffect(() => {

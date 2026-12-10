@@ -1,6 +1,6 @@
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { Platform, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { PixelRatio, Platform, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { scheduleOnUI } from 'react-native-worklets';
 
@@ -108,26 +108,41 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const time = useTimeMotion({ colors, clock, countdown, paused, scenes, stage, shownIndex, lift: stepMotion.lift });
   const { focus, controlsDarkening } = time;
   const web = Platform.OS === 'web';
+  const android = Platform.OS === 'android';
+  const blurSubpixels = Math.round(PixelRatio.get() * 4);
+  // Fabric applies a new render effect when a filter changes. Publish changes
+  // at subpixel and colour-channel precision so the same effect can be reused.
+  const backgroundRadius = useDerivedValue(() => {
+    const { blur } = focus.value;
+    return android ? Math.round(blur * blurSubpixels) / blurSubpixels : blur;
+  });
+  const wordBrightness = useDerivedValue(() => {
+    const brightness = 1 - focus.value.darkness;
+    return android ? Math.round(brightness * 255) / 255 : brightness;
+  });
+  const chromeBrightness = useDerivedValue(() => {
+    const brightness = 1 - focus.value.darkness * controlsDarkening.value;
+    return android ? Math.round(brightness * 255) / 255 : brightness;
+  });
   // Reanimated processes every filter update, including the reset to rest.
   const noFilter: ViewStyle['filter'] = web ? 'none' : [];
   const backgroundBlur = useAnimatedStyle<ViewStyle>(() => {
-    const { blur } = focus.value;
+    const blur = backgroundRadius.value;
     return { filter: RUN_BLUR_SUPPORTED && blur > 0 ? (web ? `blur(${blur}px)` : [{ blur }]) : noFilter };
   });
   const backgroundShade = useAnimatedStyle(() => ({ opacity: focus.value.darkness }));
   const wordsFilter = useAnimatedStyle<ViewStyle>(() => {
-    const { darkness, blur } = focus.value;
-    if (darkness <= 0 && blur <= 0) return { filter: noFilter };
-    const brightness = 1 - darkness;
+    const blur = backgroundRadius.value;
+    const brightness = wordBrightness.value;
+    if (brightness === 1 && blur <= 0) return { filter: noFilter };
     const filter = RUN_BLUR_SUPPORTED && blur > 0
       ? (web ? `blur(${blur}px) brightness(${brightness})` : [{ blur }, { brightness }])
       : (web ? `brightness(${brightness})` : [{ brightness }]);
     return { filter };
   });
   const chromeFilter = useAnimatedStyle<ViewStyle>(() => {
-    const darkness = focus.value.darkness * controlsDarkening.value;
-    if (darkness <= 0) return { filter: noFilter };
-    const brightness = 1 - darkness;
+    const brightness = chromeBrightness.value;
+    if (brightness === 1) return { filter: noFilter };
     return { filter: web ? `brightness(${brightness})` : [{ brightness }] };
   });
   const buttons = useButtonMotion(timed);
