@@ -8,6 +8,8 @@ export type RunTimeProps = {
   front: Readonly<SharedValue<boolean>>;
   width: number;
   height: number;
+  /** The horizontal anchor shared by every step's timer and ring. */
+  centerX: number;
   /** Pixels per glyph unit the digits' images are drawn at (enough for the biggest time). */
   glyphPixels: number;
 };

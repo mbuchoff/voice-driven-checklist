@@ -1,6 +1,8 @@
 import {
+  AlphaType,
   BlendMode,
   Canvas,
+  ColorType,
   createPicture,
   FilterMode,
   MipmapMode,
@@ -18,22 +20,24 @@ import {
   type SkRect,
   type SkTypefaceFontProvider,
 } from '@shopify/react-native-skia';
-import { useState } from 'react';
-import { PixelRatio, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { PixelRatio, Platform, View } from 'react-native';
 import { useAnimatedReaction, useDerivedValue, useSharedValue, type SharedValue } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime, type WorkletRuntime } from 'react-native-worklets';
 
 import { clamp01 } from './motionMath';
 import { cubicBezier, GLIDE } from './bezier';
-import { TIME_WEIGHT, TIME_WIDTH } from './runningOut';
+import { countdownFlipMs, countdownText, MAX_TIME_SCALE, RUNNING_OUT_SECONDS, runningOut, TIME_WEIGHT, TIME_WIDTH } from './runningOut';
 import type { DigitFlip, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
-import { TIME_BASELINE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
+import { TIME_BASELINE, TIME_FONT_SIZE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
 
 const FAMILY = 'RobotoFlexTime';
 /** The arc: stroke, opacity of the whole ring, and of its track. */
 const ARC_STROKE = 5;
 const RING_OPACITY = 0.9;
 const TRACK_OPACITY = 0.22;
+/** Maximum radius, including the stroke and the glow's 6 dp sigma. */
+const RING_RADIUS = TIME_LINE_HEIGHT * TIME_FONT_SIZE + ARC_STROKE / 2 + 4 * 6;
 /** CSS perspective(400px) on each flipping digit. */
 const PERSPECTIVE = 400;
 const FLIP_OUT = cubicBezier(0.5, 0, 0.75, 0);
@@ -42,6 +46,10 @@ const GLYPH_SIZE = TIME_GLYPH_SIZE;
 const SPRITE_PAD = 0.06 * GLYPH_SIZE;
 /** How many digit images are kept (each about a megabyte). */
 const SPRITES_KEPT = 24;
+const IS_ANDROID = Platform.OS === 'android';
+const WEIGHT_STEP = 10;
+/** Cap retained bitmap sizes on large screens. Android holds only the alpha channel. */
+const MAX_SPRITE_PIXELS = 1024 / GLYPH_SIZE;
 const ROOM = cubicBezier(0.45, 0, 0.25, 1);
 /** The old time recedes from its first frame (cubic-bezier(.2,.6,.35,1)). */
 const RECEDE = cubicBezier(0.2, 0.6, 0.35, 1);
@@ -64,6 +72,13 @@ type Cache = Record<string, { paragraph: SkParagraph; advance: number; baseline:
 /** A digit drawn once into an image; it covers left..left+width, top..top+height from the digit's origin (glyph units). */
 type Sprite = { image: SkImage; src: SkRect; left: number; top: number; width: number; height: number };
 type Sprites = { items: Record<string, Sprite>; order: string[] };
+type PreparedSprites = Record<string, Sprite>;
+let spriteRuntime: WorkletRuntime | undefined;
+
+function spriteWeight(weight: number) {
+  'worklet';
+  return Math.round(weight / WEIGHT_STEP) * WEIGHT_STEP;
+}
 
 function glyph(cache: Cache, fonts: SkTypefaceFontProvider, char: string, size: number, width: number, weight: number) {
   'worklet';
@@ -97,12 +112,9 @@ function glyph(cache: Cache, fonts: SkTypefaceFontProvider, char: string, size: 
  * CPU every frame the time's scale changes (its swell never stops). Images
  * are drawn by the GPU at any scale or perspective.
  */
-function sprite(sprites: Sprites, cache: Cache, fonts: SkTypefaceFontProvider, char: string, width: number, weight: number, pixels: number) {
+function makeSprite(cache: Cache, fonts: SkTypefaceFontProvider, char: string, weight: number, pixels: number, alphaOnly: boolean) {
   'worklet';
-  const key = `${char}|${width}|${weight}|${pixels}`;
-  const hit = sprites.items[key];
-  if (hit) return hit;
-  const g = glyph(cache, fonts, char, GLYPH_SIZE, width, weight);
+  const g = glyph(cache, fonts, char, GLYPH_SIZE, TIME_WIDTH, weight);
   const w = Math.ceil((g.advance + 2 * SPRITE_PAD) * pixels);
   const h = Math.ceil((TIME_LINE_HEIGHT * GLYPH_SIZE + 2 * SPRITE_PAD) * pixels);
   const surface = Skia.Surface.Make(w, h);
@@ -110,11 +122,68 @@ function sprite(sprites: Sprites, cache: Cache, fonts: SkTypefaceFontProvider, c
   const c = surface.getCanvas();
   c.scale(pixels, pixels);
   g.paragraph.paint(c, SPRITE_PAD, SPRITE_PAD + TIME_BASELINE * GLYPH_SIZE - g.baseline);
-  const made: Sprite = { image: surface.makeImageSnapshot(), src: Skia.XYWHRect(0, 0, w, h), left: -SPRITE_PAD, top: -SPRITE_PAD, width: w / pixels, height: h / pixels };
+  let image = surface.makeImageSnapshot();
+  surface.dispose();
+  if (alphaOnly) {
+    const info = { width: w, height: h, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Premul };
+    const rgba = image.readPixels(0, 0, info);
+    image.dispose();
+    if (!(rgba instanceof Uint8Array)) return null;
+    const alpha = new Uint8Array(w * h);
+    for (let i = 0; i < alpha.length; i++) alpha[i] = rgba[4 * i + 3];
+    const data = Skia.Data.fromBytes(alpha);
+    const mask = Skia.Image.MakeImage({ ...info, colorType: ColorType.Alpha_8 }, data, w);
+    data.dispose();
+    if (!mask) return null;
+    image = mask;
+  }
+  return { image, src: Skia.XYWHRect(0, 0, w, h), left: -SPRITE_PAD, top: -SPRITE_PAD, width: w / pixels, height: h / pixels };
+}
+
+function restingSprite(sprites: Sprites, cache: Cache, fonts: SkTypefaceFontProvider, char: string, pixels: number) {
+  'worklet';
+  const key = `${char}|${pixels}`;
+  const hit = sprites.items[key];
+  if (hit) return hit;
+  const made = makeSprite(cache, fonts, char, TIME_WEIGHT, pixels, false);
+  if (!made) return null;
   sprites.items[key] = made;
   sprites.order.push(key);
   while (sprites.order.length > SPRITES_KEPT) delete sprites.items[sprites.order.shift()!];
   return made;
+}
+
+/** Prepare only the weights and characters visible during each second and its flip. */
+function prepareSprites(fonts: SkTypefaceFontProvider, maxPixels: number): PreparedSprites {
+  'worklet';
+  const layouts: Cache = {};
+  const sprites: PreparedSprites = {};
+  const expiryWeight = runningOut(0).weight;
+  const add = (text: string, firstWeight: number, lastWeight: number) => {
+    for (let weight = firstWeight; weight >= lastWeight; weight -= WEIGHT_STEP) {
+      // A weight step is rounded. Size for the largest scale that can use it.
+      const approach = clamp01((TIME_WEIGHT - weight + WEIGHT_STEP / 2) / (TIME_WEIGHT - expiryWeight));
+      const scale = 1 + (MAX_TIME_SCALE - 1) * approach;
+      const pixels = Math.min(MAX_SPRITE_PIXELS, Math.ceil(maxPixels * scale / MAX_TIME_SCALE * 8) / 8);
+      for (const char of text) {
+        const key = `${char}|${weight}`;
+        if (sprites[key]) continue;
+        const image = makeSprite(layouts, fonts, char, weight, pixels, true);
+        if (image) sprites[key] = image;
+      }
+    }
+  };
+  add('0123456789:', TIME_WEIGHT, TIME_WEIGHT);
+  for (let second = RUNNING_OUT_SECONDS; second > 0; second--) {
+    const start = second * 1000;
+    const first = spriteWeight(runningOut(start).weight);
+    const last = spriteWeight(runningOut(start - 1000).weight);
+    const flipEnd = spriteWeight(runningOut(start - countdownFlipMs(second)).weight);
+    add(countdownText(second), first, last);
+    add(countdownText(second + 1), first, flipEnd);
+  }
+  add('0', expiryWeight, expiryWeight);
+  return sprites;
 }
 
 /** The ring follows the timer independently of the digits' growth and position. */
@@ -142,16 +211,13 @@ function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: num
   canvas.restore();
 }
 
-/**
- * Digits use high-resolution sprites at rest. The weight ramp draws directly
- * from cached text layouts, with no bitmap generation inside the last 10 s.
- */
-function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, pixels: number) {
+/** Android's growing digits use the alpha images prepared at run entry. */
+function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, prepared: PreparedSprites, pixels: number) {
   'worklet';
   const { frame, look } = layer;
   if (frame.fontSize <= 0 || layer.opacity <= 0) return;
   const size = frame.fontSize;
-  const weight = Math.round(look.weight / 10) * 10;
+  const weight = spriteWeight(look.weight);
   const k = size / GLYPH_SIZE;
   const gSize = GLYPH_SIZE;
   const gLine = TIME_LINE_HEIGHT * gSize;
@@ -189,19 +255,25 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   canvas.translate(frame.x, y + (screenY - y) * center * center * (3 - 2 * center));
   canvas.scale(overallScale * k * look.scale, overallScale * k * look.scale);
   canvas.translate(0, -figureMiddle * figureCentering + layer.dy / k);
-  const inkWidth = total + gSize;
-  const inkRect = Skia.XYWHRect(-inkWidth / 2 - steer, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
+  const slotStart = -total / 2 + prefixRoom + closingRoom - steer;
+  // The departed prefix still reserves room for centring. At rest, that empty
+  // space does not need to be part of every outline and ink pass.
+  const singleDigit = slots.length === 1 && !slots[0].changed;
+  const inkWidth = singleDigit ? rooms[0].room + gSize * 0.4 : total + gSize;
+  const inkLeft = singleDigit ? slotStart - gSize * 0.2 : -inkWidth / 2 - steer;
+  const inkRect = Skia.XYWHRect(inkLeft, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
   const ink = Skia.Paint();
   ink.setAlphaf(opacity);
   ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
 
   const paintDigits = () => {
-    let x = -total / 2 + prefixRoom + closingRoom - steer;
+    let x = slotStart;
     slots.forEach((slot, i) => {
       const room = rooms[i];
       const draw = (char: string, advance: number, angle: number, alpha: number) => {
         if (!char || alpha <= 0.001 || Math.abs(angle) >= 89.9) return;
-        const image = weight === TIME_WEIGHT ? sprite(sprites, cache, fonts, char, TIME_WIDTH, weight, pixels) : null;
+        const image = IS_ANDROID ? prepared[`${char}|${weight}`]
+          : weight === TIME_WEIGHT ? restingSprite(sprites, cache, fonts, char, pixels) : null;
         const left = x + (room.room - advance) / 2;
         canvas.save();
         if (angle !== 0) {
@@ -279,6 +351,7 @@ export default function RunTimeCanvas({
   front,
   width,
   height,
+  centerX,
   glyphPixels,
   fontSource,
 }: {
@@ -286,14 +359,33 @@ export default function RunTimeCanvas({
   front: Readonly<SharedValue<boolean>>;
   width: number;
   height: number;
+  centerX: number;
   glyphPixels: number;
   fontSource: DataModule;
 }) {
   const fonts = useFonts({ [FAMILY]: [fontSource] });
   const cache = useSharedValue<Cache>({});
   const spriteCache = useSharedValue<Sprites>({ items: {}, order: [] });
+  const prepared = useSharedValue<PreparedSprites>({});
+  useEffect(() => {
+    if (!IS_ANDROID || !fonts || glyphPixels <= 0) return;
+    let active = true;
+    const install = (sprites: PreparedSprites) => {
+      if (active) prepared.value = sprites;
+    };
+    spriteRuntime ??= createWorkletRuntime({ name: 'countdown-sprites' });
+    scheduleOnRuntime(spriteRuntime, () => {
+      'worklet';
+      scheduleOnRN(install, prepareSprites(fonts, glyphPixels));
+    });
+    return () => { active = false; };
+  }, [fonts, glyphPixels, prepared]);
   const density = PixelRatio.get();
   const box = { position: 'absolute', left: 0, top: 0, width, height } as const;
+  // Android composites each transparent Skia canvas through its own buffer queue.
+  const ringLeft = IS_ANDROID ? Math.max(0, Math.floor((centerX - RING_RADIUS) * density) / density) : 0;
+  const ringRight = IS_ANDROID ? Math.min(width, Math.ceil((centerX + RING_RADIUS) * density) / density) : width;
+  const ringWidth = ringRight - ringLeft;
   const [digitsInFront, setDigitsInFront] = useState(false);
   // Fabric sorts siblings in the shadow tree. Reanimated's Android fast
   // path updates the native view's zIndex without reordering that tree.
@@ -304,6 +396,7 @@ export default function RunTimeCanvas({
     },
   );
   const ring = useDerivedValue(() => createPicture((canvas) => {
+    canvas.translate(-ringLeft, 0);
     const ghost = d.ghost.value;
     if (ghost) {
       const t = RECEDE(d.ghostT.value);
@@ -313,7 +406,7 @@ export default function RunTimeCanvas({
       const a = GLIDE(d.appear.value);
       drawArc(canvas, d.frame.value, d.lift.value, d.fraction.value, d.ring, d.glow.value, a, 1);
     }
-  }, { width, height }));
+  }, { width: ringWidth, height }));
   const digits = useDerivedValue(() => createPicture((canvas) => {
     if (!fonts) return;
     const ghost = d.ghost.value;
@@ -322,20 +415,20 @@ export default function RunTimeCanvas({
       drawDigits(canvas, {
         frame: ghost.frame, lift: ghost.lift, text: ghost.text, flip: null, closing: 1, look: ghost.look,
         opacity: 1 - t, dy: 0, scale: 1 - 0.3 * t,
-      }, height / 2, density, fonts, cache.value, spriteCache.value, glyphPixels);
+      }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels);
     }
     if (d.shown.value) {
       const a = GLIDE(d.appear.value);
       drawDigits(canvas, {
         frame: d.frame.value, lift: d.lift.value, text: d.text.value, flip: d.flip.value, closing: d.closing.value,
         look: d.look.value, opacity: a, dy: 14 * (1 - a), scale: 0.94 + 0.06 * a,
-      }, height / 2, density, fonts, cache.value, spriteCache.value, glyphPixels);
+      }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels);
     }
   }, { width, height }));
 
   return (
     <>
-      <Canvas style={{ ...box, zIndex: 2 }} pointerEvents="none">
+      <Canvas style={{ ...box, left: ringLeft, width: ringWidth, zIndex: 2 }} pointerEvents="none">
         <Picture picture={ring} />
       </Canvas>
       <View style={{ ...box, zIndex: digitsInFront ? 6 : 3 }} pointerEvents="none">

@@ -170,7 +170,7 @@ export function useTimeMotion({
   );
 
   const glyphPixels = useMemo(() => {
-    const biggest = Math.max(1, ...scenes.map((scene) => scene.time ? scene.time.fontSize * scene.time.scale : 0));
+    const biggest = Math.max(0, ...scenes.map((scene) => scene.time ? scene.time.fontSize * scene.time.scale : 0));
     return Math.ceil((PixelRatio.get() * biggest * MAX_TIME_SCALE / TIME_GLYPH_SIZE) * 8) / 8;
   }, [scenes]);
 

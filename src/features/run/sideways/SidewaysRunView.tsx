@@ -213,7 +213,14 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           style={[StyleSheet.absoluteFill, { backgroundColor: '#000', zIndex: 1 }, backgroundShade]}
         />
 
-        <RunTime drawing={time.drawing} front={time.front} width={window.width} height={height} glyphPixels={time.glyphPixels} />
+        <RunTime
+          drawing={time.drawing}
+          front={time.front}
+          width={width}
+          height={height}
+          centerX={stage.left + stage.width / 2}
+          glyphPixels={time.glyphPixels}
+        />
 
         <Animated.View
           pointerEvents="none"
