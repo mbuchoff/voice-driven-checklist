@@ -116,7 +116,11 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // at subpixel and colour-channel precision so the same effect can be reused.
   const backgroundRadius = useDerivedValue(() => {
     const { blur } = focus.value;
-    return android ? Math.round(blur * blurSubpixels) / blurSubpixels : blur;
+    if (!android) return blur;
+    const steppedBlur = Math.round(blur * blurSubpixels) / blurSubpixels;
+    // Android's React Native filter ignores blur at or below 0.5 dp. Omit it
+    // there so the word layer keeps its brightness-only paint.
+    return steppedBlur > 0.5 ? steppedBlur : 0;
   });
   const wordBrightness = useDerivedValue(() => {
     const brightness = 1 - focus.value.darkness;
