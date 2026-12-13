@@ -402,18 +402,17 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             /> : null}
           </Animated.View>
           {props.listening ? (
-            <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, chromeFilter]}>
-              <VoiceCard
-                open={voiceOpen}
-                state={micState}
-                previous={props.previous}
-                voiceAvailable={props.voiceAvailable}
-                issue={props.voiceIssue}
-                playbackAvailable={props.playbackAvailable}
-                colors={colors}
-                insetRight={right}
-              />
-            </Animated.View>
+            <VoiceCard
+              open={voiceOpen}
+              state={micState}
+              previous={props.previous}
+              voiceAvailable={props.voiceAvailable}
+              issue={props.voiceIssue}
+              playbackAvailable={props.playbackAvailable}
+              colors={colors}
+              insetRight={right}
+              brightness={chromeBrightness}
+            />
           ) : null}
         </View>
       </View>

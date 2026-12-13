@@ -1,6 +1,6 @@
 import { memo, useEffect } from 'react';
-import { Pressable, Text, View } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { LISTENING_ISSUE_TEXT, type ListeningIssue } from '@/src/services/speech/listening';
@@ -101,6 +101,7 @@ export function VoiceCard({
   playbackAvailable,
   colors,
   insetRight,
+  brightness,
 }: {
   open: boolean;
   state: MicState;
@@ -111,11 +112,21 @@ export function VoiceCard({
   colors: RunColors;
   /** The screen's inset on the right (a cutout or navigation bar): the card keeps clear of it. */
   insetRight: number;
+  brightness: Readonly<SharedValue<number>>;
 }) {
   const shown = useSharedValue(open ? 1 : 0);
   useEffect(() => {
     shown.value = withTiming(open ? 1 : 0, { duration: 200 });
   }, [open, shown]);
+  const web = Platform.OS === 'web';
+  const noFilter: ViewStyle['filter'] = web ? 'none' : [];
+  const layer = useAnimatedStyle<ViewStyle>(() => {
+    // The card stays mounted for its fade, but an invisible card needs no
+    // full-screen render effect while the countdown changes brightness.
+    const value = shown.value > 0 ? brightness.value : 1;
+    if (value === 1) return { filter: noFilter };
+    return { filter: web ? `brightness(${value})` : [{ brightness: value }] };
+  });
   const style = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: -6 * (1 - shown.value) }] }));
   const rows: [string, string][] = [
     ['Next', 'go to the next step'],
@@ -124,64 +135,66 @@ export function VoiceCard({
   ];
   const heading = !voiceAvailable ? 'Listening is unavailable' : state === 'speaking' ? 'Speaking · then say' : 'Listening · say';
   return (
-    <Animated.View
-      testID="voice-card"
-      pointerEvents={open ? 'auto' : 'none'}
-      accessibilityElementsHidden={!open}
-      importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
-      style={[
-        {
-          position: 'absolute',
-          top: 62,
-          right: 14 + insetRight,
-          width: 270,
-          zIndex: 7,
-          paddingVertical: 14,
-          paddingHorizontal: 16,
-          borderRadius: 18,
-          backgroundColor: colors.ringCenter,
-          borderWidth: 1,
-          borderColor: colors.border,
-          boxShadow: '0 14px 34px rgba(10,30,24,0.22)',
-        },
-        style,
-      ]}
-    >
-      <View
-        style={{
-          position: 'absolute',
-          top: -7,
-          right: 14,
-          width: 12,
-          height: 12,
-          backgroundColor: colors.ringCenter,
-          borderLeftWidth: 1,
-          borderTopWidth: 1,
-          borderColor: colors.border,
-          transform: [{ rotate: '45deg' }],
-        }}
-      />
-      <Text style={{ marginBottom: 8, fontFamily: RUN_FONT.text700, fontSize: 12, letterSpacing: 0.96, textTransform: 'uppercase', color: colors.muted }}>
-        {heading}
-      </Text>
-      {voiceAvailable ? (
-        rows.map(([word, what]) => (
-          <View key={word} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingVertical: 6 }}>
-            <Text style={{ minWidth: 86, fontFamily: RUN_FONT.text700, fontSize: 19, color: colors.text }}>“{word}”</Text>
-            <Text style={{ flex: 1, fontFamily: RUN_FONT.text400, fontSize: 14, color: colors.muted }}>{what}</Text>
-          </View>
-        ))
-      ) : (
-        <Text testID="voice-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
-          {LISTENING_ISSUE_TEXT[issue ?? 'recognizer']} The buttons still work.
-          {issue && issue !== 'recognizer' ? ' Open Settings → Listening to fix it.' : ''}
+    <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, layer]}>
+      <Animated.View
+        testID="voice-card"
+        pointerEvents={open ? 'auto' : 'none'}
+        accessibilityElementsHidden={!open}
+        importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
+        style={[
+          {
+            position: 'absolute',
+            top: 62,
+            right: 14 + insetRight,
+            width: 270,
+            zIndex: 7,
+            paddingVertical: 14,
+            paddingHorizontal: 16,
+            borderRadius: 18,
+            backgroundColor: colors.ringCenter,
+            borderWidth: 1,
+            borderColor: colors.border,
+            boxShadow: '0 14px 34px rgba(10,30,24,0.22)',
+          },
+          style,
+        ]}
+      >
+        <View
+          style={{
+            position: 'absolute',
+            top: -7,
+            right: 14,
+            width: 12,
+            height: 12,
+            backgroundColor: colors.ringCenter,
+            borderLeftWidth: 1,
+            borderTopWidth: 1,
+            borderColor: colors.border,
+            transform: [{ rotate: '45deg' }],
+          }}
+        />
+        <Text style={{ marginBottom: 8, fontFamily: RUN_FONT.text700, fontSize: 12, letterSpacing: 0.96, textTransform: 'uppercase', color: colors.muted }}>
+          {heading}
         </Text>
-      )}
-      {!playbackAvailable ? (
-        <Text testID="playback-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
-          Steps aren’t read aloud. Each step stays on screen.
-        </Text>
-      ) : null}
+        {voiceAvailable ? (
+          rows.map(([word, what]) => (
+            <View key={word} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingVertical: 6 }}>
+              <Text style={{ minWidth: 86, fontFamily: RUN_FONT.text700, fontSize: 19, color: colors.text }}>“{word}”</Text>
+              <Text style={{ flex: 1, fontFamily: RUN_FONT.text400, fontSize: 14, color: colors.muted }}>{what}</Text>
+            </View>
+          ))
+        ) : (
+          <Text testID="voice-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
+            {LISTENING_ISSUE_TEXT[issue ?? 'recognizer']} The buttons still work.
+            {issue && issue !== 'recognizer' ? ' Open Settings → Listening to fix it.' : ''}
+          </Text>
+        )}
+        {!playbackAvailable ? (
+          <Text testID="playback-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
+            Steps aren’t read aloud. Each step stays on screen.
+          </Text>
+        ) : null}
+      </Animated.View>
     </Animated.View>
   );
 }
