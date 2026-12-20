@@ -38,8 +38,6 @@ import { repsWords } from '@/src/features/routines/reps';
 
 import { AllDone } from './sideways/AllDone';
 import { SidewaysRunView } from './sideways/SidewaysRunView';
-import { RUN_COLORS } from './sideways/runColors';
-import { StopRunControl } from './StopRunControl';
 import { useRunScreenAwake } from './useRunScreenAwake';
 import type { RoutineRunSnapshot, RunAction, RunAvailability, StepMove } from './types';
 import { useStepCountdown } from './useStepCountdown';
@@ -630,17 +628,12 @@ export function RunScreen({
       talkBack={talkBackEnabled}
       holdingStop={holdingStop}
       moveRef={moveRef}
-      stopControl={
-        <StopRunControl
-          colors={RUN_COLORS[scheme]}
-          talkBackEnabled={talkBackEnabled}
-          holdingStop={holdingStop}
-          stopHoldProgress={stopHoldProgress}
-          onBeginStopHold={beginStopHold}
-          onReleaseStopHold={releaseStopHold}
-          onRequestStop={onRequestStop}
-        />
-      }
+      stopControl={{
+        stopHoldProgress,
+        onBeginStopHold: beginStopHold,
+        onReleaseStopHold: releaseStopHold,
+        onRequestStop,
+      }}
       onNext={onNext}
       onPause={onPause}
       onPrevious={onPrevious}

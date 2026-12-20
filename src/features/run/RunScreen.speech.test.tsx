@@ -80,8 +80,9 @@ describe('StopRunControl hold sizing', () => {
     expect(getHeldStopControlSize(56, 48)).toBe(80);
     expect(getHeldStopControlSize(200, 200)).toBe(108);
 
-    expect(getStopControlPosition(76, 31, 27)).toEqual({ left: -7, top: -11 });
-    expect(getStopControlPosition(76, 60, 10)).toEqual({ left: 22, top: -28 });
+    const bounds = { left: -40, top: -35, width: 300, height: 230 };
+    expect(getStopControlPosition(76, 31, 27, bounds)).toEqual({ left: -7, top: -11 });
+    expect(getStopControlPosition(76, 60, 10, bounds)).toEqual({ left: 22, top: -28 });
   });
 
   it('ignores pointer contact sizing after the hold has ended', () => {

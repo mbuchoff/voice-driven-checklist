@@ -32,42 +32,45 @@ function bandRms({ sampleRate, samples }: ReturnType<typeof readTick>, lowHz: nu
   return Math.sqrt(2 * energy) / samples.length;
 }
 
-describe('countdown tick audio', () => {
-  it.each([
-    ['Soft Chime', 'chime', 0.08],
-    ['Wooden Tap', 'wood', 0.06],
-    ['Bright Ping', 'ping', 0.07],
-  ])('%s retains its tick length, fades in and out, and stays below clipping', (_label, family, seconds) => {
-    const { sampleRate, samples } = readTick(family);
-    const endOfNote = Math.floor(seconds * sampleRate);
+const families = [
+  ['Soft Chime', 'chime', 0.09],
+  ['Wooden Tap', 'wood', 0.145],
+  ['Bright Ping', 'ping', 0.085],
+] as const;
 
-    expect(samples.length / sampleRate).toBeCloseTo(seconds + 0.02, 4);
+describe('countdown tick audio', () => {
+  it.each(families)('%s fades in and out and is silent after its short note', (_label, family, duration) => {
+    const { sampleRate, samples } = readTick(family);
+    const endOfNote = Math.floor(duration * sampleRate);
+
     expect(samples[0]).toBe(0);
     expect(peak(samples.slice(0, Math.floor(sampleRate / 4000)))).toBeLessThan(0.01);
+    expect(peak(samples.slice(0, Math.floor(sampleRate / 100)))).toBeGreaterThan(0.75);
     expect(peak(samples.slice(endOfNote - Math.floor(sampleRate / 1000), endOfNote))).toBeLessThan(0.001);
     expect(peak(samples.slice(endOfNote))).toBe(0);
-    expect(peak(samples)).toBeLessThan(0.98);
   });
 
-  // Band RMS measured on the original shipped assets before raising the levels.
-  it.each([
-    ['Soft Chime', 'chime', 0.013142],
-    ['Bright Ping', 'ping', 0.009363],
-  ])('%s has four times its original RMS level in the 400 Hz to 4 kHz band', (_label, family, baseline) => {
-    expect(bandRms(readTick(family), 400, 4000) / baseline).toBeCloseTo(4, 1);
+  it.each(families)('%s supplies at least 250 ms of PCM and finishes within half a second', (_label, family) => {
+    const { sampleRate, samples } = readTick(family);
+    // The tested streaming AudioTrack started with capacity for 250 ms of PCM.
+    expect(samples.length / sampleRate).toBeGreaterThanOrEqual(0.25);
+    expect(samples.length / sampleRate).toBeLessThan(0.5);
   });
 
-  it('Wooden Tap has four times its original RMS level around its 165 Hz note', () => {
-    const originalLowNoteRms = 0.012465;
-    expect(bandRms(readTick('wood'), 130, 200) / originalLowNoteRms).toBeCloseTo(4, 1);
+  it.each(families)('%s peaks between 80 and 90 percent of full scale', (_label, family) => {
+    const level = peak(readTick(family).samples);
+    expect(level).toBeGreaterThanOrEqual(0.8);
+    expect(level).toBeLessThanOrEqual(0.9);
   });
 
-  it('Wooden Tap’s RMS level in the 400 Hz to 4 kHz band falls between Soft Chime and Bright Ping', () => {
-    const chimeBand = bandRms(readTick('chime'), 400, 4000);
-    const pingBand = bandRms(readTick('ping'), 400, 4000);
-    const woodBand = bandRms(readTick('wood'), 400, 4000);
-
-    expect(woodBand).toBeGreaterThan(Math.min(chimeBand, pingBand));
-    expect(woodBand).toBeLessThan(Math.max(chimeBand, pingBand));
+  it('matches the three tick RMS levels within 1 dB over their first 100 ms in the 400 Hz to 4 kHz band', () => {
+    const levels = families.map(([, family]) => {
+      const { sampleRate, samples } = readTick(family);
+      const frames = Math.round(sampleRate / 10);
+      const window = Array.from({ length: frames }, (_, i) => samples[i] ?? 0);
+      return bandRms({ sampleRate, samples: window }, 400, 4000);
+    });
+    expect(Math.min(...levels)).toBeGreaterThan(0.30);
+    expect(20 * Math.log10(Math.max(...levels) / Math.min(...levels))).toBeLessThan(1);
   });
 });

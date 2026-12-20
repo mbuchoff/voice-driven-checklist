@@ -3,11 +3,29 @@ import { AccessibilityInfo } from 'react-native';
 import { type GestureType } from 'react-native-gesture-handler';
 import * as Reanimated from 'react-native-reanimated';
 
+import { getStopControlPosition } from './StopRunControl';
 import {
   flushRunEffects as flush,
   runSnapshot as snapshot,
   setupRunScreen as setup,
 } from './RunScreen.testSupport';
+
+describe('Stop circle during a pointer hold', () => {
+  const screenBounds = { left: -20, top: -15, width: 290, height: 170 };
+
+  it.each([
+    ['left', -20, 70, -16, 16],
+    ['right', 270, 70, 158, 16],
+    ['top', 90, -15, 36, -11],
+    ['bottom', 90, 155, 36, 43],
+  ])('keeps the entire circle and ring on screen when the finger reaches the %s edge', (_edge, x, y, left, top) => {
+    expect(getStopControlPosition(108, x, y, screenBounds)).toEqual({ left, top });
+  });
+
+  it('centers the circle on the finger after dragging it below the header', () => {
+    expect(getStopControlPosition(66, 100, 100, screenBounds)).toEqual({ left: 67, top: 67 });
+  });
+});
 
 const { getByGestureTestId } = jest.requireActual(
   'react-native-gesture-handler/lib/commonjs/jestUtils',

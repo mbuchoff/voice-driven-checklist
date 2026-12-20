@@ -1,4 +1,4 @@
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { PixelRatio, Platform, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
@@ -9,6 +9,7 @@ import type { ListeningIssue } from '@/src/services/speech/listening';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import { waitsInCorner, type PreviousMove } from '../runReducer';
+import { STOP_CONTROL_REST_SIZE, StopRunControl, type StopHold } from '../StopRunControl';
 import type { RunStatus, StepMove, StepRunReps } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
 import { MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
@@ -47,7 +48,7 @@ export type SidewaysRunViewProps = {
   /** TalkBack is on: the time's label follows it to the second. */
   talkBack: boolean;
   /** Today's hold-to-stop control, at the top-left. */
-  stopControl: ReactNode;
+  stopControl: StopHold;
   /** While the ✕ is held, its "Keep holding" takes the title's place. */
   holdingStop: boolean;
   /**
@@ -84,6 +85,12 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     () => screenFrame(width, height, props.listening, { left, right }),
     [height, left, props.listening, right, width],
   );
+  const stopBounds = useMemo(() => ({
+    left: left - frame.top.left,
+    top: -frame.top.top,
+    width: width - left - right,
+    height,
+  }), [frame.top, height, left, right, width]);
   const stage = frame.unit;
   const clock = useRunClock();
   const [widths, setWidths] = useState<Record<string, number> | null>(null);
@@ -349,6 +356,17 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           )}
         </View>
 
+        {/* Stop travels above the countdown digits. Its filter is local to the moving circle. */}
+        <StopRunControl
+          {...props.stopControl}
+          anchor={frame.top}
+          bounds={stopBounds}
+          chromeFilter={chromeFilter}
+          colors={colors}
+          holdingStop={props.holdingStop}
+          talkBackEnabled={props.talkBack}
+          renderToHardwareTextureAndroid={keepFilterLayers}
+        />
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 5 }]}>
           <SideButtons
             rect={frame.buttons}
@@ -364,47 +382,61 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             onPrevious={props.onPrevious}
           />
 
-          <Animated.View
+          <View
             testID="run-header"
             pointerEvents="box-none"
-            renderToHardwareTextureAndroid={keepFilterLayers}
-            style={[
-              {
-                position: 'absolute',
-                left: frame.top.left - headerPad,
-                top: frame.top.top - headerPad,
-                width: headerWidth + 2 * headerPad,
-                height: frame.top.height + 2 * headerPad,
-                padding: headerPad,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 14,
-              },
-              chromeFilter,
-            ]}
+            style={{
+              position: 'absolute',
+              left: frame.top.left - headerPad,
+              top: frame.top.top - headerPad,
+              width: headerWidth + 2 * headerPad,
+              height: frame.top.height + 2 * headerPad,
+              padding: headerPad,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 14,
+            }}
           >
-            {props.stopControl}
-            {props.holdingStop ? (
-              <View style={{ flex: 1 }} />
-            ) : (
-              <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontFamily: RUN_FONT.text750, fontSize: 15, color: colors.text }}>
-                {props.title}
-              </Text>
-            )}
-            {/* Two texts side by side: Android mis-measures one text that mixes these fonts and cuts it off. */}
-            <View accessible accessibilityLabel={`Step ${index + 1} of ${steps.length}`} style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-              <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] }}>{index + 1}</Text>
-              <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}> of {steps.length}</Text>
-            </View>
-            {props.listening ? <MicButton
-              state={micState}
-              readsAloud={props.playbackAvailable}
-              open={voiceOpen}
-              colors={colors}
-              clock={clock}
-              onPress={() => setVoiceOpen((open) => !open)}
-            /> : null}
-          </Animated.View>
+            <View pointerEvents="none" style={{ width: STOP_CONTROL_REST_SIZE }} />
+            <Animated.View
+              pointerEvents="box-none"
+              renderToHardwareTextureAndroid={keepFilterLayers}
+              style={[
+                {
+                  flex: 1,
+                  minWidth: 0,
+                  alignSelf: 'stretch',
+                  margin: -headerPad,
+                  padding: headerPad,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 14,
+                },
+                chromeFilter,
+              ]}
+            >
+              {props.holdingStop ? (
+                <View style={{ flex: 1 }} />
+              ) : (
+                <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontFamily: RUN_FONT.text750, fontSize: 15, color: colors.text }}>
+                  {props.title}
+                </Text>
+              )}
+              {/* Two texts side by side: Android mis-measures one text that mixes these fonts and cuts it off. */}
+              <View accessible accessibilityLabel={`Step ${index + 1} of ${steps.length}`} style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] }}>{index + 1}</Text>
+                <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}> of {steps.length}</Text>
+              </View>
+              {props.listening ? <MicButton
+                state={micState}
+                readsAloud={props.playbackAvailable}
+                open={voiceOpen}
+                colors={colors}
+                clock={clock}
+                onPress={() => setVoiceOpen((open) => !open)}
+              /> : null}
+            </Animated.View>
+          </View>
           {props.listening ? (
             <VoiceCard
               open={voiceOpen}
