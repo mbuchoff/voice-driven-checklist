@@ -8,7 +8,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const outputDirectory = resolve(root, 'assets/audio/cues');
 const woodTickFrequency = 164.81;
 const woodTickDuration = 0.145;
-const tickPeak = 0.85 * 32767;
+const tickPeak = 0.85 * 10 ** (-4 / 20) * 32767;
 const tickSustainEnd = { chime: 0.010, wood: 0.058, ping: 0.010 };
 // Media3's 250 ms PCM buffer can outlast a short tick. Trailing silence fills
 // the buffer so Android can start mixing the note before the player ends.
