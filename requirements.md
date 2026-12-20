@@ -34,7 +34,7 @@ When a checklist is running, the app reads each item aloud and, when listening i
 - Editing or deleting a checklist while it is running does not change the active run in progress.
 - When a checklist starts, the app immediately reads the first item aloud.
 - After the current item is read, when listening is on, the app waits for a spoken command.
-- Countdown ticks for Soft Chime, Wooden Tap, and Bright Ping should sound about as loud as spoken playback, with similar loudness across the three families. Each family has its own brief tone with a smooth onset and fade, and every tick ends well before the next second.
+- Countdown ticks for Soft Chime, Wooden Tap, and Bright Ping should sound about as loud as spoken playback, with similar perceived loudness across the three families. Bright Ping's tick peaks 2 dB below the other two. Each family has its own brief tone with a smooth onset and fade, and every tick ends well before the next second.
 - Spoken commands are processed only while the app is waiting for a command.
 - Speech detected while the app is reading an item aloud does not trigger command handling in v1.
 - In v1, checklist progress is determined by the current item position within the active run snapshot; items before the current item are treated as completed, and the current item and later items are not.

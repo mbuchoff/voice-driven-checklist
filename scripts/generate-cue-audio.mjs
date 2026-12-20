@@ -9,7 +9,11 @@ const outputDirectory = resolve(root, 'assets/audio/cues');
 const woodTickFrequency = 164.81;
 const woodTickDuration = 0.145;
 const tickPeak = 0.85 * 10 ** (-4 / 20) * 32767;
-const tickSustainEnd = { chime: 0.010, wood: 0.058, ping: 0.010 };
+const tickSettings = {
+  chime: { sustainEnd: 0.010, peak: tickPeak },
+  wood: { sustainEnd: 0.058, peak: tickPeak },
+  ping: { sustainEnd: 0.010, peak: tickPeak * 10 ** (-2 / 20) },
+};
 // Media3's 250 ms PCM buffer can outlast a short tick. Trailing silence fills
 // the buffer so Android can start mixing the note before the player ends.
 const tickStreamDuration = 0.30;
@@ -61,20 +65,20 @@ function tickEnvelope(elapsed, duration, sustainEnd) {
   return (1 - Math.cos(Math.PI * (duration - elapsed) / (duration - sustainEnd))) / 2;
 }
 
-function render(notes, sustainEnd = null) {
+function render(notes, tick = null) {
   const endOfNotes = Math.max(...notes.map(([, delay, duration]) => delay + duration));
-  const seconds = Math.max(endOfNotes + 0.02, sustainEnd === null ? 0 : tickStreamDuration);
+  const seconds = Math.max(endOfNotes + 0.02, tick ? tickStreamDuration : 0);
   const sampleCount = Math.ceil(seconds * sampleRate);
   const samples = new Int16Array(sampleCount);
   // Normalize after mixing a tick's harmonics, before rounding to PCM.
-  const tickMix = sustainEnd === null ? null : new Float64Array(sampleCount);
+  const tickMix = tick ? new Float64Array(sampleCount) : null;
 
   for (const [frequency, delay, duration, type, gain] of notes) {
     const start = Math.floor(delay * sampleRate);
     const length = Math.floor(duration * sampleRate);
     for (let index = 0; index < length && start + index < sampleCount; index += 1) {
       const elapsed = index / sampleRate;
-      const envelope = sustainEnd === null ? cueEnvelope(elapsed, duration) : tickEnvelope(elapsed, duration, sustainEnd);
+      const envelope = tick ? tickEnvelope(elapsed, duration, tick.sustainEnd) : cueEnvelope(elapsed, duration);
       const value = oscillator(type, 2 * Math.PI * frequency * elapsed) * gain * envelope;
       if (tickMix) {
         tickMix[start + index] += value;
@@ -86,7 +90,7 @@ function render(notes, sustainEnd = null) {
   }
   if (tickMix) {
     const peak = tickMix.reduce((highest, sample) => Math.max(highest, Math.abs(sample)), 0);
-    const scale = tickPeak / peak;
+    const scale = tick.peak / peak;
     for (let i = 0; i < sampleCount; i += 1) samples[i] = Math.round(tickMix[i] * scale);
   }
 
@@ -114,7 +118,7 @@ function render(notes, sustainEnd = null) {
 mkdirSync(outputDirectory, { recursive: true });
 for (const [family, actions] of Object.entries(families)) {
   for (const [action, notes] of Object.entries(actions)) {
-    const sustainEnd = action === 'tick' ? tickSustainEnd[family] : null;
-    writeFileSync(resolve(outputDirectory, `${family}-${action}.wav`), render(notes, sustainEnd));
+    const tick = action === 'tick' ? tickSettings[family] : null;
+    writeFileSync(resolve(outputDirectory, `${family}-${action}.wav`), render(notes, tick));
   }
 }
