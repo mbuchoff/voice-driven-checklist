@@ -283,6 +283,91 @@ describe('RunScreen countdowns', () => {
     });
   });
 
+  describe('spoken Previous on a timed step', () => {
+    async function listenOnSecondStep() {
+      const snapshot = { ...timed, steps: [timed.steps[1], { ...timed.steps[0], timerSeconds: 30 }] };
+      const { playback, recognition } = setupRunScreen({ snapshot });
+      const say = async (transcript: string) => {
+        await act(async () => recognition.emitResult({ transcript, isFinal: true }));
+      };
+      await advance(0);
+      await act(async () => playback.completePlayback());
+      await say('next');
+      await advance(3000);
+      await act(async () => playback.completePlayback());
+      return { playback, say };
+    }
+
+    it('goes back when “Previous” is recognized exactly five seconds after listening begins', async () => {
+      const { playback, say } = await listenOnSecondStep();
+      await advance(5000);
+
+      await say('previous');
+
+      expect(playback.spoken.at(-1)).toBe('Rest');
+    });
+
+    it('restarts the timer when “Previous” is recognized more than five seconds after listening begins', async () => {
+      const { playback, say } = await listenOnSecondStep();
+      await advance(5001);
+
+      await say('previous');
+
+      expect(timeLeft()).toBe('30 seconds left');
+      expect(playback.spoken.at(-1)).toBe('Plank');
+    });
+
+    it('goes back when “Previous” is recognized as soon as listening begins on a restarted timer', async () => {
+      const { playback, say } = await listenOnSecondStep();
+      await advance(6000);
+      await say('previous');
+      await advance(3000);
+      await act(async () => playback.completePlayback());
+
+      await say('previous');
+
+      expect(playback.spoken.at(-1)).toBe('Rest');
+    });
+
+    it('goes back when “Previous” is recognized five unpaused seconds after listening begins', async () => {
+      const { playback, say } = await listenOnSecondStep();
+      await advance(1000);
+      fireEvent.press(screen.getByRole('button', { name: 'Pause' }));
+      await advance(20_000);
+      fireEvent.press(screen.getByRole('button', { name: 'Resume' }));
+      await advance(4000);
+
+      await say('previous');
+
+      expect(playback.spoken.at(-1)).toBe('Rest');
+    });
+
+    it('goes back when “Previous” is recognized after Repeat and within five seconds of first listening', async () => {
+      const { playback, say } = await listenOnSecondStep();
+      await advance(1000);
+      await say('repeat');
+      await advance(2000);
+      await act(async () => playback.completePlayback());
+      await advance(1000);
+
+      await say('previous');
+
+      expect(playback.spoken.at(-1)).toBe('Rest');
+    });
+
+    it('restarts the timer when “Previous” follows a Repeat that finishes more than five seconds after listening first begins', async () => {
+      const { playback, say } = await listenOnSecondStep();
+      await advance(4000);
+      await say('repeat');
+      await advance(2000);
+      await act(async () => playback.completePlayback());
+
+      await say('previous');
+
+      expect(timeLeft()).toBe('30 seconds left');
+    });
+  });
+
   it('holds a paused timer, however long, and carries on from where it was', async () => {
     setupRunScreen({ snapshot: timed });
     await advance(0);

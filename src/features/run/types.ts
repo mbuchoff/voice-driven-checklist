@@ -62,10 +62,9 @@ export type RunAction =
   // arrival already left is ignored, so a step is left only once.
   | { type: 'NEXT'; arrival: number }
   | { type: 'REPEAT' }
-  // Previous goes back a step, or restarts a timed step's timer more than
-  // 2 s in (decided from the time left on its countdown right then, null
-  // for an untimed step), or does nothing on the first step.
-  | { type: 'PREVIOUS'; arrival: number; remainingMs: number | null }
+  // Spoken Previous includes the unpaused time elapsed since first listening.
+  // The button uses the time left on the countdown, null for an untimed step.
+  | { type: 'PREVIOUS'; arrival: number; remainingMs: number | null; elapsedSinceListeningMs?: number }
   | { type: 'SET_REPS'; index: number; reps: number }
   | { type: 'CONFIRM_REPS'; index: number }
   | { type: 'REOPEN_REPS'; index: number }

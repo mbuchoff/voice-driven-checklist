@@ -178,23 +178,40 @@ export function RunScreen({
   // The time left on the step's countdown right now (Previous's rule needs it
   // at the press, not at the countdown's last check); null for an untimed step.
   const remainingNowRef = useRef<(() => number) | null>(null);
+  const firstListeningRef = useRef<{ arrival: number; remainingMs: number } | null>(null);
   // Starts the screen's move to a step at once (filled in by the sideways view).
   const moveRef = useRef<((move: StepMove) => void) | null>(null);
 
   // Returns whether it acted (a command that can't do anything, such as
   // Previous on the first step, leaves everything as it was).
   const runAction = useCallback(
-    (action: CommandCue, arrival = stateRef.current.arrival, expiry?: StepMove['expiry']): boolean => {
+    (
+      action: CommandCue,
+      { arrival = stateRef.current.arrival, expiry, spoken = false }: {
+        arrival?: number;
+        expiry?: StepMove['expiry'];
+        spoken?: boolean;
+      } = {},
+    ): boolean => {
       if (action !== 'repeat') {
         const { status, arrival: current } = stateRef.current;
         if (!isRunActive(status) || arrival !== current || leftArrivalRef.current === arrival) return false;
       }
-      const runStep: RunAction =
-        action === 'next'
-          ? { type: 'NEXT', arrival }
-          : action === 'previous'
-            ? { type: 'PREVIOUS', arrival, remainingMs: remainingNowRef.current?.() ?? null }
-            : { type: 'REPEAT' };
+      let runStep: RunAction;
+      if (action === 'previous') {
+        const remainingMs = remainingNowRef.current?.() ?? null;
+        const firstListening = firstListeningRef.current;
+        // The countdown's time left already freezes during pauses.
+        let elapsedSinceListeningMs: number | undefined;
+        if (spoken) {
+          elapsedSinceListeningMs = firstListening?.arrival === arrival && remainingMs !== null
+            ? firstListening.remainingMs - remainingMs
+            : 0;
+        }
+        runStep = { type: 'PREVIOUS', arrival, remainingMs, elapsedSinceListeningMs };
+      } else {
+        runStep = action === 'next' ? { type: 'NEXT', arrival } : { type: 'REPEAT' };
+      }
       // Where the run is about to be (the reducer is pure): the screen moves
       // there first, on the UI thread, before anything else here.
       const was = stateRef.current;
@@ -336,6 +353,11 @@ export function RunScreen({
 
     const startCycle = () => {
       if (cancelled) return;
+      // A recognition retry or Repeat starts listening again on the same arrival.
+      if (firstListeningRef.current?.arrival !== state.arrival) {
+        const remainingMs = remainingNowRef.current?.();
+        if (remainingMs !== undefined) firstListeningRef.current = { arrival: state.arrival, remainingMs };
+      }
       recognition
         .startListening({
           locale: LOCALE,
@@ -348,7 +370,7 @@ export function RunScreen({
               dispatch({ type: 'RECOGNIZED_PHRASE', phrase: result.transcript });
             }
             // A command that does nothing leaves the session listening.
-            if (!cmd || !runAction(cmd)) return;
+            if (!cmd || !runAction(cmd, { arrival: state.arrival, spoken: true })) return;
             cancelled = true;
             void recognition.stopListening();
           },
@@ -383,6 +405,7 @@ export function RunScreen({
     };
   }, [
     state.status,
+    state.arrival,
     state.playbackTick,
     recognition,
     voiceServiceReady,
@@ -419,7 +442,7 @@ export function RunScreen({
     keepsRunningInBackground: voiceRunActive,
     paused: state.paused,
     publishTimeLeft: talkBackEnabled,
-    onExpire: (arrival, whileAway) => runActionRef.current('next', arrival, whileAway ? 'while-away' : 'on-time'),
+    onExpire: (arrival, whileAway) => runActionRef.current('next', { arrival, expiry: whileAway ? 'while-away' : 'on-time' }),
     prepareTick: prepareTick ? prepareArrivalTick : undefined,
   });
   remainingNowRef.current = countdown?.remainingNow ?? null;

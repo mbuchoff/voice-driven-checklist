@@ -5,7 +5,7 @@ import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { LISTENING_ISSUE_TEXT, type ListeningIssue } from '@/src/services/speech/listening';
 
-import type { PreviousMove } from '../runReducer';
+import { SPOKEN_PREVIOUS_WINDOW_MS } from '../runReducer';
 import { EASE_IN_OUT } from './bezier';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
@@ -95,7 +95,7 @@ export function MicButton({
 export function VoiceCard({
   open,
   state,
-  previous,
+  timed,
   voiceAvailable,
   issue,
   playbackAvailable,
@@ -105,7 +105,7 @@ export function VoiceCard({
 }: {
   open: boolean;
   state: MicState;
-  previous: PreviousMove;
+  timed: boolean;
   voiceAvailable: boolean;
   issue: ListeningIssue | null;
   playbackAvailable: boolean;
@@ -130,7 +130,9 @@ export function VoiceCard({
   const style = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: -6 * (1 - shown.value) }] }));
   const rows: [string, string][] = [
     ['Next', 'go to the next step'],
-    ['Previous', previous === 'restart' ? 'start this timer over' : 'go back a step'],
+    ['Previous', timed
+      ? `go back in the first ${SPOKEN_PREVIOUS_WINDOW_MS / 1000} s of listening, then restart the timer`
+      : 'go back a step'],
     ['Repeat', 'hear this step again'],
   ];
   const heading = !voiceAvailable ? 'Listening is unavailable' : state === 'speaking' ? 'Speaking · then say' : 'Listening · say';

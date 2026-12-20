@@ -409,7 +409,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
             <VoiceCard
               open={voiceOpen}
               state={micState}
-              previous={props.previous}
+              timed={props.countdown !== null}
               voiceAvailable={props.voiceAvailable}
               issue={props.voiceIssue}
               playbackAvailable={props.playbackAvailable}

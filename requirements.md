@@ -45,9 +45,10 @@ When a checklist is running, the app reads each item aloud and, when listening i
 ### Command Behavior
 - Saying `next` marks the current item complete, advances to the next item, and reads that next item aloud.
 - Saying `repeat` reads the current item again and does not change progress.
-- Saying `previous` moves to the previous item, makes it the current unfinished item, and reads it aloud again.
+- Saying `previous` on an untimed item, or within 5 seconds of when the app first starts listening on the current timed item, moves to the previous item, makes it the current unfinished item, and reads it aloud again.
+- After that window on a timed item, saying `previous` restarts its timer and reads the item aloud again. Time spent paused does not count toward the window, and `repeat` keeps the same window.
 - When `previous` moves back, any later items in the current run are no longer treated as completed.
-- If the user is already on the first item and says `previous`, the app remains on the first item and reads it again.
+- On the first item, a spoken `previous` that would go back leaves the item as it is.
 
 ### Non-Command Speech
 - If recognized speech is not one of the supported commands, it is treated as non-command speech.
@@ -72,7 +73,7 @@ When a checklist is running, the app reads each item aloud and, when listening i
   - `Stop` or `Exit`
 - Manual controls are available throughout an active run, including while an item is being read aloud.
 - Using `Previous`, `Repeat`, `Next`, or `Stop` or `Exit` while an item is being read aloud immediately interrupts the current spoken playback and performs the requested action.
-- Manual controls must behave the same as their voice-driven equivalents where applicable.
+- The `Previous` button goes back during the first 2 seconds of a timed item's countdown and on untimed items. After the first 2 seconds of the countdown, it restarts the timer and reads the item again. The button is disabled when it would go back from the first item.
 - Manual controls exist as a fallback when speech recognition is unavailable, inaccurate, or inconvenient.
 - `Stop` or `Exit` is a manual-only control in v1 and does not have a voice command equivalent.
 - `Stop` or `Exit` ends the active run immediately, discards current run progress, and returns the user to the checklist library.
@@ -136,7 +137,7 @@ A checklist run state must include enough information to represent:
 9. Spoken commands are acted on only while the app is waiting for a command; speech heard while the app is reading an item does not trigger command handling.
 10. Saying `next` advances exactly one item and reads the new current item aloud, except on the final item where it completes the run without reading another item.
 11. Saying `repeat` replays the current item without changing progress.
-12. Saying `previous` moves back one item, makes that item the current unfinished item, and reads it aloud, or re-reads the first item if already at the beginning.
+12. Saying `previous` on an untimed item or within 5 unpaused seconds of first listening on a timed item goes back one item and reads it aloud, or leaves the first item as it is. Later on a timed item, it restarts the timer and reads the same item aloud. The Previous button uses the first 2 seconds of the countdown for its go-back window.
 13. Any recognized speech while the app is waiting for a command, including supported commands and unrelated words, updates the displayed latest recognized phrase, and that phrase is cleared when the app stops waiting for a command.
 14. If listening is on but microphone access or speech recognition is unavailable, the app clearly indicates that voice control is unavailable and the checklist remains usable through manual controls.
 15. If voice control becomes unavailable during a run, the current checklist item remains active and the run can continue through manual controls.
