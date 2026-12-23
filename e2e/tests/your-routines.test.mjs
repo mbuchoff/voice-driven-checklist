@@ -185,6 +185,22 @@ async function openEditor(title) {
   await waitForDisplayed(byId(driver, 'editor-safe-area'));
 }
 
+async function tapAfterRotation(orientation, locate) {
+  // The destination can appear in the accessibility tree before it accepts touches.
+  await driver.updateSettings({ waitForIdleTimeout: 500 });
+  try {
+    await driver.waitUntil(async () => {
+      if (await driver.getOrientation() !== orientation) return false;
+      const { width, height } = await driver.getWindowRect();
+      return orientation === 'PORTRAIT' ? height > width : width > height;
+    }, { timeout: 5_000, timeoutMsg: `Display did not settle in ${orientation}` });
+    const target = await locate();
+    await (await waitForSettled(driver, target)).click();
+  } finally {
+    await driver.updateSettings({ waitForIdleTimeout: 0 });
+  }
+}
+
 async function selectLabeledOption(label) {
   await tapLabel(driver, label);
   await driver.waitUntil(
@@ -663,7 +679,8 @@ scenario('stopped-run: a run stopped part way leaves the targets as they were', 
   await holdToStopRun();
   await waitForDisplayed(byId(driver, 'library-safe-area'), 30_000);
 
-  await openEditor(repsTitle);
+  await tapAfterRotation('PORTRAIT', () => scrollToLabel(driver, `Edit ${repsTitle}`));
+  await waitForDisplayed(byId(driver, 'editor-safe-area'));
   assert.equal(await badgeLabel(1), 'Reps for step 2: 15 reps');
   await driver.back();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
@@ -766,7 +783,7 @@ scenario('timers: a timed routine with Listening On advances while the app is in
   // the 5 s step run out while the app is away; nothing here presses Next.
   await driver.background(30);
   await waitForDisplayed(byId(driver, 'completion-screen'), 20_000);
-  await byId(driver, 'completion-return').click();
+  await tapAfterRotation('LANDSCAPE', () => waitForDisplayed(byId(driver, 'completion-return')));
   await waitForDisplayed(byId(driver, 'library-safe-area'));
 });
 
