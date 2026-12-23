@@ -267,7 +267,7 @@ async function exportBackup(label) {
   const exportPath = `/sdcard/Download/${exportName}`;
   createdDocuments.add(exportPath);
   const exportButton = await scrollToLabel(driver, 'Export backup');
-  await exportButton.click();
+  await (await waitForSettled(driver, exportButton)).click();
   await finishAndroidSaveDialog(exportName);
   await waitForDisplayed(byId(driver, 'settings-safe-area'), 30_000);
   const exportedFiles = adb(['shell', 'find', '/sdcard/Download', '-maxdepth', '1', '-name', exportName], { capture: true }).trim();
