@@ -309,14 +309,10 @@ async function tapShownText(text) {
 async function holdToStopRun() {
   const stop = await waitForDisplayed(byId(driver, 'stop-hold-control'));
   const { x, y, width, height } = await elementRect(driver, stop);
-  await driver
-    .action('pointer', { parameters: { pointerType: 'touch' } })
-    .move({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) })
-    .down()
-    .pause(2_000)
-    .up()
-    .perform();
-  await driver.releaseActions();
+  const center = `${Math.round(x + width / 2)} ${Math.round(y + height / 2)}`;
+  // With Edit clicked 2.1 s after portrait on Pixel 11 Pro, native Stop holds
+  // opened the editor in both trials. The W3C hold opened it in one of two.
+  adb(['shell', `input touchscreen motionevent DOWN ${center} && sleep 1.24 && input touchscreen motionevent UP ${center}`], { capture: true });
 }
 
 /** A step's badge as TalkBack reads it, in the open editor. */
