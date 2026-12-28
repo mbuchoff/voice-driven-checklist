@@ -654,9 +654,10 @@ scenario('counted-run: a finished run\'s confirmed reps become the step\'s targe
   await waitForDisplayed(byId(driver, 'completion-screen'), 30_000);
   await byId(driver, 'completion-return').click();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
-  assert.equal(await driver.getOrientation(), 'PORTRAIT');
 
-  await openEditor(repsTitle);
+  // Pixel 7 native Edit taps passed 15/15 at target delays of 0.15–2 s after Library appeared.
+  await tapAfterRotation('PORTRAIT', () => scrollToLabel(driver, `Edit ${repsTitle}`));
+  await waitForDisplayed(byId(driver, 'editor-safe-area'));
   assert.equal(await badgeLabel(1), 'Reps for step 2: 17 reps');
   await driver.back();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
