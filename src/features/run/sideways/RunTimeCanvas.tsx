@@ -2,7 +2,6 @@ import {
   AlphaType,
   BlendMode,
   Canvas,
-  ClipOp,
   ColorType,
   createPicture,
   FilterMode,
@@ -22,6 +21,7 @@ import {
   type SkParagraph,
   type SkRect,
   type SkRuntimeEffect,
+  type SkShader,
   type SkTypefaceFontProvider,
 } from '@shopify/react-native-skia';
 import { useEffect, useMemo, useState } from 'react';
@@ -338,50 +338,87 @@ function drawArc(canvas: SkCanvas, frame: TimeFrame, lift: number, fraction: num
   canvas.restore();
 }
 
-function paintDigitInk(canvas: SkCanvas, sprite: Sprite, effect: SkRuntimeEffect, left: number, top: number, color: string, pixel: number, outline: number) {
+function digitMask(sprite: Sprite, left: number, top: number, transform: DrawnGlyph['transform'] = null) {
   'worklet';
   const matrix = Skia.Matrix();
+  if (transform) matrix.concat(transform);
   matrix.translate(left + sprite.box.x, top + sprite.box.y);
   matrix.scale(sprite.box.width / sprite.src.width, sprite.box.height / sprite.src.height);
-  const mask = sprite.image.makeShaderOptions(TileMode.Decal, TileMode.Decal, FilterMode.Linear, MipmapMode.None, matrix);
-  const paint = Skia.Paint();
-  paint.setShader(effect.makeShaderWithChildren([...Skia.Color(color), pixel, outline], [mask]));
-  const margin = Math.ceil(outline) * pixel;
-  canvas.drawRect(Skia.XYWHRect(
-    left + sprite.ink.x - margin,
-    top + sprite.ink.y - margin,
-    sprite.ink.width + 2 * margin,
-    sprite.ink.height + 2 * margin,
-  ), paint);
+  return sprite.image.makeShaderOptions(
+    TileMode.Decal, TileMode.Decal, FilterMode.Linear, transform ? MipmapMode.Linear : MipmapMode.None, matrix,
+  );
 }
 
-/** The alpha layer only needs the visible glyphs and their outline, including while they turn. */
-function glyphInkBounds(glyphs: DrawnGlyph[], top: number, margin: number): SkRect | null {
+function paintDigitInk(canvas: SkCanvas, bounds: SkRect, mask: SkShader, effect: SkRuntimeEffect, color: string, pixel: number, outline: number) {
   'worklet';
+  const paint = Skia.Paint();
+  paint.setShader(effect.makeShaderWithChildren([...Skia.Color(color), pixel, outline], [mask]));
+  canvas.drawRect(bounds, paint);
+}
+
+/** The projected ink and enough room to sample its outline. */
+function glyphInkBounds(glyph: DrawnGlyph, box: SkRect, top: number, margin: number): SkRect | null {
+  'worklet';
+  const x = glyph.left + box.x;
+  const y = top + box.y;
+  const m = glyph.transform;
+  if (!m) return Skia.XYWHRect(x - margin, y - margin, box.width + 2 * margin, box.height + 2 * margin);
   let left = Infinity;
   let right = -Infinity;
   let upper = Infinity;
   let lower = -Infinity;
-  for (const glyph of glyphs) {
-    if (!glyph.image) return null;
-    const box = glyph.image.ink;
-    const x = glyph.left + box.x;
-    const y = top + box.y;
-    const m = glyph.transform;
-    for (const cornerX of [x, x + box.width]) {
-      for (const cornerY of [y, y + box.height]) {
-        const w = m ? m[6] * cornerX + m[7] * cornerY + m[8] : 1;
-        if (w <= 0) return null;
-        const px = m ? (m[0] * cornerX + m[1] * cornerY + m[2]) / w : cornerX;
-        const py = m ? (m[3] * cornerX + m[4] * cornerY + m[5]) / w : cornerY;
-        left = Math.min(left, px);
-        right = Math.max(right, px);
-        upper = Math.min(upper, py);
-        lower = Math.max(lower, py);
-      }
+  for (const cornerX of [x, x + box.width]) {
+    for (const cornerY of [y, y + box.height]) {
+      const w = m[6] * cornerX + m[7] * cornerY + m[8];
+      if (w <= 0) return null;
+      const px = (m[0] * cornerX + m[1] * cornerY + m[2]) / w;
+      const py = (m[3] * cornerX + m[4] * cornerY + m[5]) / w;
+      left = Math.min(left, px);
+      right = Math.max(right, px);
+      upper = Math.min(upper, py);
+      lower = Math.max(lower, py);
     }
   }
   return Skia.XYWHRect(left - margin, upper - margin, right - left + 2 * margin, lower - upper + 2 * margin);
+}
+
+function paintFlippingDigitInk(canvas: SkCanvas, glyphs: DrawnGlyph[], effect: SkRuntimeEffect, top: number, color: string, pixel: number, outline: number) {
+  'worklet';
+  // A runtime image filter rasterizes at glyph resolution before Skia scales it
+  // up. Project the masks in the shader so the outline samples screen pixels.
+  const margin = (Math.ceil(outline) + 1) * pixel;
+  const draws: { bounds: SkRect; mask: SkShader }[] = [];
+  for (const glyph of glyphs) {
+    const { image, left, transform, alpha } = glyph;
+    if (!image) return false;
+    const bounds = glyphInkBounds(glyph, image.ink, top, margin);
+    if (!bounds) return false;
+    let mask = digitMask(image, left, top, transform);
+    if (alpha < 0.999) {
+      mask = Skia.Shader.MakeBlend(BlendMode.DstIn, mask, Skia.Shader.MakeColor(Float32Array.of(0, 0, 0, alpha)));
+    }
+    draws.push({ bounds, mask });
+  }
+
+  // Outline overlapping masks together. Disjoint groups can skip sampling
+  // every glyph at every pixel, especially while the prefix is turning away.
+  draws.sort((a, b) => a.bounds.x - b.bounds.x);
+  let { bounds, mask } = draws[0];
+  for (let i = 1; i < draws.length; i++) {
+    const next = draws[i];
+    if (next.bounds.x >= bounds.x + bounds.width) {
+      paintDigitInk(canvas, bounds, mask, effect, color, pixel, outline);
+      ({ bounds, mask } = next);
+      continue;
+    }
+    const y = Math.min(bounds.y, next.bounds.y);
+    const right = Math.max(bounds.x + bounds.width, next.bounds.x + next.bounds.width);
+    const bottom = Math.max(bounds.y + bounds.height, next.bounds.y + next.bounds.height);
+    bounds = Skia.XYWHRect(bounds.x, y, right - bounds.x, bottom - y);
+    mask = Skia.Shader.MakeBlend(BlendMode.SrcOver, mask, next.mask);
+  }
+  paintDigitInk(canvas, bounds, mask, effect, color, pixel, outline);
+  return true;
 }
 
 /** Android's growing digits use the alpha images prepared at run entry. */
@@ -449,7 +486,11 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
       x += rooms[i].room;
     }
     if (glyphs.length === slots.length) {
-      for (const glyph of glyphs) paintDigitInk(canvas, glyph.sprite, digitInk, glyph.x, top, look.color, 1 / toScreen, outline);
+      for (const { sprite, x } of glyphs) {
+        const bounds = Skia.XYWHRect(x + sprite.ink.x - margin, top + sprite.ink.y - margin,
+          sprite.ink.width + 2 * margin, sprite.ink.height + 2 * margin);
+        paintDigitInk(canvas, bounds, digitMask(sprite, x, top), digitInk, look.color, 1 / toScreen, outline);
+      }
       canvas.restore();
       return;
     }
@@ -494,6 +535,12 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
     canvas.restore();
     return;
   }
+  if (digitInk && opacity === 1 && outline <= 2
+    && paintFlippingDigitInk(canvas, glyphs, digitInk, top, look.color, 1 / toScreen, outline)) {
+    canvas.restore();
+    return;
+  }
+
   const paintDigits = () => {
     for (const { char, left, advance, alpha, image, transform } of glyphs) {
       canvas.save();
@@ -517,23 +564,6 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   };
 
   const ink = Skia.Paint();
-  if (digitInk && opacity === 1 && outline <= 2) {
-    const pixel = 1 / toScreen;
-    const builder = Skia.RuntimeShaderBuilder(digitInk);
-    builder.setUniform('ink', [...Skia.Color(look.color)]);
-    builder.setUniform('pixel', [pixel]);
-    builder.setUniform('outline', [outline]);
-    const radius = Math.ceil(outline) * pixel;
-    const tightBounds = glyphInkBounds(glyphs, top, radius + pixel);
-    if (tightBounds) canvas.clipRect(tightBounds, ClipOp.Intersect, false);
-    ink.setImageFilter(Skia.ImageFilter.MakeRuntimeShaderWithChildren(builder, radius, ['mask'], [null]));
-    canvas.saveLayer(ink, tightBounds ?? inkRect);
-    paintDigits();
-    canvas.restore();
-    canvas.restore();
-    return;
-  }
-
   ink.setAlphaf(opacity);
   ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
   // Skia's dilation grows in whole device pixels. Blend the outermost pixel
