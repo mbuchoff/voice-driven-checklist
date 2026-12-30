@@ -33,7 +33,7 @@ import { clamp01 } from './motionMath';
 import { cubicBezier, GLIDE } from './bezier';
 import { countdownFlipMs, countdownText, MAX_TIME_SCALE, RUNNING_OUT_SECONDS, runningOut, TIME_WEIGHT, TIME_WIDTH } from './runningOut';
 import type { DigitFlip, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
-import { TIME_BASELINE, TIME_FONT_SIZE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
+import { TIME_BASELINE, TIME_COLON_RISE, TIME_FONT_SIZE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
 
 const FAMILY = 'RobotoFlexTime';
 /** The arc: stroke, opacity of the whole ring, and of its track. */
@@ -164,6 +164,11 @@ function spriteWeight(weight: number) {
   return Math.round(weight / WEIGHT_STEP) * WEIGHT_STEP;
 }
 
+function digitBaseline(char: string, size: number) {
+  'worklet';
+  return (TIME_BASELINE - (char === ':' ? TIME_COLON_RISE : 0)) * size;
+}
+
 function glyph(cache: Cache, fonts: SkTypefaceFontProvider, char: string, size: number, width: number, weight: number) {
   'worklet';
   const key = `${char}|${size}|${width}|${weight}`;
@@ -205,7 +210,7 @@ function makeSprite(cache: Cache, fonts: SkTypefaceFontProvider, char: string, w
   if (!surface) return null;
   const c = surface.getCanvas();
   c.scale(pixels, pixels);
-  g.paragraph.paint(c, SPRITE_PAD, SPRITE_PAD + TIME_BASELINE * GLYPH_SIZE - g.baseline);
+  g.paragraph.paint(c, SPRITE_PAD, SPRITE_PAD + digitBaseline(char, GLYPH_SIZE) - g.baseline);
   let image = surface.makeImageSnapshot();
   surface.dispose();
   const box = Skia.XYWHRect(-SPRITE_PAD, -SPRITE_PAD, w / pixels, h / pixels);
@@ -447,7 +452,8 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
     }
     return { from, to, room };
   });
-  const prefixRoom = slots.length === 1 ? advanceOf('0') + advanceOf(':') + advanceOf('1') : 0;
+  const prefixReserve = liveFlip?.prefixReserve ?? (slots.length === 1 ? 1 : 0);
+  const prefixRoom = prefixReserve > 0 ? prefixReserve * (advanceOf('0') + advanceOf(':') + advanceOf('1')) : 0;
   const closingRoom = advanceOf('0') * (1 - ROOM(clamp01(layer.closing)));
   const total = rooms.reduce((sum, room) => sum + room.room, 0) + prefixRoom + closingRoom;
   const onesAt = (total - (rooms[rooms.length - 1]?.room ?? 0)) / 2;
@@ -556,7 +562,7 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
       } else {
         const g = glyph(cache, fonts, char, gSize, TIME_WIDTH, weight);
         if (fade) canvas.saveLayer(fade, Skia.XYWHRect(left - gSize * 0.2, top - gSize * 0.4, advance + gSize * 0.4, gLine + gSize * 0.8));
-        g.paragraph.paint(canvas, left, top + TIME_BASELINE * gSize - g.baseline);
+        g.paragraph.paint(canvas, left, top + digitBaseline(char, gSize) - g.baseline);
         if (fade) canvas.restore();
       }
       canvas.restore();

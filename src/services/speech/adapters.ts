@@ -17,18 +17,20 @@ export type RecognitionResult = {
 
 export type RecognitionListenOptions = {
   locale: string;
+  onReady: () => void;
   onResult: (result: RecognitionResult) => void;
   onError: (error: string) => void;
 };
 
-export type RecognitionPermission = 'granted' | 'denied' | 'denied-permanently' | 'unavailable';
+export type RecognitionPermission = 'granted' | 'denied' | 'unavailable';
 
 export type SpeechRecognitionAdapter = {
   isAvailable(): Promise<boolean>;
   checkPermission(): Promise<RecognitionPermission>;
   requestPermissionsIfNeeded(): Promise<RecognitionPermission>;
   /**
-   * Begins a recognition session. Implementations must replace any previous
+   * Requests a recognition session and calls onReady when it can hear speech.
+   * Implementations must replace any previous
    * result/error listeners, and this may be called after a natural recognizer
    * end without an intervening `stopListening()`.
    */

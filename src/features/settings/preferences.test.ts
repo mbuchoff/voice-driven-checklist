@@ -32,19 +32,19 @@ describe('device preferences', () => {
     });
   });
 
-  it('updates one preference without resetting the other', async () => {
+  it('keeps Listening On when the theme or sound changes', async () => {
     const database = createTestDatabase();
     await runMigrations(database);
     const store = new SqliteDevicePreferenceStore(database);
+    await store.saveListening(true);
     await store.saveTheme('light');
+    await expect(store.load()).resolves.toMatchObject({ listening: true });
     await store.saveSound('ping');
 
-    await store.saveTheme('dark');
-
     await expect(store.load()).resolves.toEqual({
-      theme: 'dark',
+      theme: 'light',
       sound: 'ping',
-      listening: false,
+      listening: true,
       routineReorderHintDismissed: false,
     });
   });
@@ -55,13 +55,14 @@ describe('device preferences', () => {
     const store = new SqliteDevicePreferenceStore(database);
     await store.saveTheme('dark');
     await store.saveSound('wood');
+    await store.saveListening(true);
 
     await store.dismissRoutineReorderHint();
 
     await expect(new SqliteDevicePreferenceStore(database).load()).resolves.toEqual({
       theme: 'dark',
       sound: 'wood',
-      listening: false,
+      listening: true,
       routineReorderHintDismissed: true,
     });
   });

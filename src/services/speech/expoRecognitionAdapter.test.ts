@@ -41,7 +41,7 @@ const Module = jest.requireMock('expo-speech-recognition').ExpoSpeechRecognition
   addListener: jest.Mock;
 };
 
-function setPlatform(os: 'android' | 'ios', version: number = 35) {
+function setPlatform(os: 'android' | 'ios' | 'web', version: number = 35) {
   Object.defineProperty(Platform, 'OS', { configurable: true, get: () => os });
   Object.defineProperty(Platform, 'Version', { configurable: true, get: () => version });
 }
@@ -55,6 +55,49 @@ beforeEach(() => {
   Module.addListener.mockClear();
   mockListeners.clear();
   mockRemoved.clear();
+});
+
+describe('browser microphone permission', () => {
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  afterEach(() => {
+    if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+    else Reflect.deleteProperty(globalThis, 'navigator');
+  });
+
+  function browserMicrophone(state: PermissionState) {
+    setPlatform('web');
+    const stop = jest.fn();
+    const getUserMedia = jest.fn(async () => ({ getTracks: () => [{ stop }] }));
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+      permissions: { query: jest.fn(async () => ({ state })) },
+      mediaDevices: { getUserMedia },
+    } });
+    return { getUserMedia, stop };
+  }
+
+  it('releases the microphone as soon as the browser grants access', async () => {
+    const { getUserMedia, stop } = browserMicrophone('prompt');
+    await expect(new ExpoRecognitionAdapter().requestPermissionsIfNeeded()).resolves.toBe('granted');
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a browser denial when the user refuses microphone access', async () => {
+    const { getUserMedia } = browserMicrophone('prompt');
+    getUserMedia.mockRejectedValueOnce({ name: 'NotAllowedError' });
+    await expect(new ExpoRecognitionAdapter().requestPermissionsIfNeeded()).resolves.toBe('denied');
+  });
+
+  it.each(['prompt', 'denied'] as const)('skips the microphone prompt and speech recognition at run start when browser permission is %s', async (state) => {
+    const { getUserMedia } = browserMicrophone(state);
+    const adapter = new ExpoRecognitionAdapter();
+    const onError = jest.fn();
+    await expect(adapter.checkPermission()).resolves.toBe('denied');
+    await adapter.startListening({ locale: 'en-US', onReady: jest.fn(), onResult: jest.fn(), onError });
+    expect(onError).toHaveBeenCalledWith('not-allowed');
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(Module.start).not.toHaveBeenCalled();
+  });
 });
 
 describe('ExpoRecognitionAdapter.isAvailable', () => {
@@ -96,7 +139,7 @@ describe('ExpoRecognitionAdapter.startListening', () => {
     const onResult = jest.fn();
     const onError = jest.fn();
 
-    await adapter.startListening({ locale: 'en-US', onResult, onError });
+    await adapter.startListening({ locale: 'en-US', onReady: jest.fn(), onResult, onError });
 
     expect(Module.start).toHaveBeenCalledWith({
       lang: 'en-US',
@@ -127,7 +170,7 @@ describe('ExpoRecognitionAdapter.startListening', () => {
     setPlatform('ios');
     const adapter = new ExpoRecognitionAdapter();
 
-    await adapter.startListening({ locale: 'en-US', onResult: jest.fn(), onError: jest.fn() });
+    await adapter.startListening({ locale: 'en-US', onReady: jest.fn(), onResult: jest.fn(), onError: jest.fn() });
 
     expect(Module.start).toHaveBeenCalledWith(expect.objectContaining({
       continuous: false,
@@ -139,7 +182,7 @@ describe('ExpoRecognitionAdapter.startListening', () => {
     setPlatform('android', 32);
     const adapter = new ExpoRecognitionAdapter();
 
-    await adapter.startListening({ locale: 'en-US', onResult: jest.fn(), onError: jest.fn() });
+    await adapter.startListening({ locale: 'en-US', onReady: jest.fn(), onResult: jest.fn(), onError: jest.fn() });
 
     expect(Module.start).toHaveBeenCalledWith(expect.objectContaining({
       continuous: false,
@@ -150,7 +193,7 @@ describe('ExpoRecognitionAdapter.startListening', () => {
   it('forwards error events', async () => {
     const adapter = new ExpoRecognitionAdapter();
     const onError = jest.fn();
-    await adapter.startListening({ locale: 'en-US', onResult: jest.fn(), onError });
+    await adapter.startListening({ locale: 'en-US', onReady: jest.fn(), onResult: jest.fn(), onError });
 
     emit('error', { error: 'not-allowed', message: 'mic denied' });
 
@@ -160,7 +203,7 @@ describe('ExpoRecognitionAdapter.startListening', () => {
   it('treats an unexpected end event as recoverable', async () => {
     const adapter = new ExpoRecognitionAdapter();
     const onError = jest.fn();
-    await adapter.startListening({ locale: 'en-US', onResult: jest.fn(), onError });
+    await adapter.startListening({ locale: 'en-US', onReady: jest.fn(), onResult: jest.fn(), onError });
 
     emit('end', null);
 
@@ -170,7 +213,7 @@ describe('ExpoRecognitionAdapter.startListening', () => {
   it('treats Android nomatch events as recoverable recognition misses', async () => {
     const adapter = new ExpoRecognitionAdapter();
     const onError = jest.fn();
-    await adapter.startListening({ locale: 'en-US', onResult: jest.fn(), onError });
+    await adapter.startListening({ locale: 'en-US', onReady: jest.fn(), onResult: jest.fn(), onError });
 
     emit('nomatch', null);
 
@@ -181,7 +224,7 @@ describe('ExpoRecognitionAdapter.startListening', () => {
     const adapter = new ExpoRecognitionAdapter();
     const onResult = jest.fn();
     const onError = jest.fn();
-    await adapter.startListening({ locale: 'en-US', onResult, onError });
+    await adapter.startListening({ locale: 'en-US', onReady: jest.fn(), onResult, onError });
 
     await adapter.stopListening();
 

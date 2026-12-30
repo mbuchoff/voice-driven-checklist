@@ -52,3 +52,19 @@ it('after a delay spans several countdown seconds, skips the missed ticks and pl
     cancel();
   }
 });
+
+it.each([
+  { at: 4_000, next: 'the next tick', played: [5_000] },
+  { at: 13_000, next: 'timer expiry', played: [] },
+])('skips a late tick when a stall ends just before $next', ({ at, played }) => {
+  const { playedAt, cancel, stall } = startCountdown();
+  try {
+    jest.advanceTimersByTime(at - 20);
+    playedAt.length = 0;
+    stall(990);
+    jest.advanceTimersByTime(30);
+    expect(playedAt).toEqual(played);
+  } finally {
+    cancel();
+  }
+});

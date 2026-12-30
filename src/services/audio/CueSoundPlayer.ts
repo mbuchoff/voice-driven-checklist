@@ -1,4 +1,5 @@
 import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import { Platform } from 'react-native';
 
 import type { SoundPreference } from '@/src/features/settings/preferences';
 
@@ -32,6 +33,15 @@ const SOURCES: Record<Exclude<SoundPreference, 'quiet'>, Record<CueAction, numbe
 // A cue that never reports its end is freed after this long anyway.
 const CUE_MAX_MS = 3000;
 
+function releasePlayer(player: AudioPlayer): void {
+  try {
+    // Android's native module holds a registry entry separate from the shared object.
+    if (Platform.OS === 'android') player.remove();
+  } finally {
+    player.release();
+  }
+}
+
 export class CueSoundPlayer {
   private static playbackEngineReady = false;
   private family: SoundPreference | null = null;
@@ -53,11 +63,7 @@ export class CueSoundPlayer {
       // A player without a source initializes Media3 without opening an audio
       // track. Each scheduled tick still prepares its own source and player.
       const player = createAudioPlayer();
-      try {
-        player.remove();
-      } finally {
-        player.release();
-      }
+      releasePlayer(player);
       CueSoundPlayer.playbackEngineReady = true;
     } catch {
       // An unavailable audio engine must not prevent the run from opening.
@@ -70,8 +76,8 @@ export class CueSoundPlayer {
   //
   // Each cue's result is logged as the player reports it (requested,
   // playing, finished, timed out or failed), so a silent cue shows up.
-  async play(action: CueAction): Promise<boolean> {
-    this.stopSounding(action === 'tick' ? 'tick' : 'cue');
+  async play(action: Exclude<CueAction, 'tick'>): Promise<boolean> {
+    this.stopSounding('cue');
     const player = this.prepare(action);
     return player ? this.start(player, action) : false;
   }
@@ -149,7 +155,7 @@ export class CueSoundPlayer {
     clearTimeout(playing.timer);
     this.sounding.delete(player);
     try {
-      player.release();
+      releasePlayer(player);
     } catch {
       // Releasing audio is best effort during navigation and app teardown.
     }

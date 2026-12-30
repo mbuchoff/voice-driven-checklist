@@ -1,4 +1,5 @@
 import { render } from '@testing-library/react-native';
+import { AlphaType as mockAlphaType, ColorType as mockColorType } from '@shopify/react-native-skia';
 import type { SkCanvas, Skia, SkTypefaceFontProvider } from '@shopify/react-native-skia';
 import CanvasKitInit from 'canvaskit-wasm';
 import { readFileSync } from 'node:fs';
@@ -13,6 +14,7 @@ import type { DigitFlip, GhostState, TimeDrawing, TimeLook } from './timeDrawing
 let mockSkia: typeof Skia;
 let mockFonts: SkTypefaceFontProvider;
 let mockPictures: { drawRect: number; saveLayer: number }[];
+let mockInk: number[][] | null = null;
 
 jest.mock('@shopify/react-native-skia', () => ({
   ...jest.requireActual('@shopify/react-native-skia/lib/commonjs/skia/types'),
@@ -27,7 +29,34 @@ jest.mock('@shopify/react-native-skia', () => ({
     const saveLayer = jest.spyOn(canvas, 'saveLayer');
     draw(canvas);
     mockPictures.push({ drawRect: drawRect.mock.calls.length, saveLayer: saveLayer.mock.calls.length });
-    recorder.finishRecordingAsPicture().dispose();
+    const picture = recorder.finishRecordingAsPicture();
+    if (mockInk) {
+      const { width, height } = size;
+      const surface = mockSkia.Surface.MakeOffscreen(width, height)!;
+      const canvas = surface.getCanvas();
+      canvas.drawPicture(picture);
+      const pixels = canvas.readPixels(0, 0, { width, height, colorType: mockColorType.RGBA_8888, alphaType: mockAlphaType.Premul })!;
+      const centers: number[] = [];
+      let top = height;
+      let bottom = -1;
+      for (let x = 0; x < width; x++) {
+        let hasInk = false;
+        for (let y = 0; y < height; y++) {
+          if (pixels[(y * width + x) * 4 + 3] < 64) continue;
+          hasInk = true;
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+        }
+        if (!hasInk && bottom >= 0) {
+          centers.push((top + bottom) / 2);
+          top = height;
+          bottom = -1;
+        }
+      }
+      mockInk.push(centers);
+      surface.dispose();
+    }
+    picture.dispose();
     recorder.dispose();
     return null;
   },
@@ -78,17 +107,14 @@ describe('Android countdown digits', () => {
     mockFonts?.dispose();
   });
 
-  it.each([
-    { from: '9', to: '8', elapsed: 120, remaining: 7900, draws: 1 },
-    { from: '0:10', to: '9', elapsed: 26, remaining: 8974, draws: 4 },
-  ])('draws $from → $to directly while the digits turn', ({ from, to, elapsed, remaining, draws }) => {
+  function renderDigits(text: string, flip: DigitFlip | null, remaining: number) {
     const shown = value(false);
     const drawing: TimeDrawing = {
       shown,
       frame: value({ x: 430, y: 245, fontSize: 112, scale: 1 }),
       lift: value(0),
-      text: value(to),
-      flip: value<DigitFlip | null>({ slots: countdownFlipPlan(from, to, countdownFlipMs(Number(to))), elapsed }),
+      text: value(text),
+      flip: value(flip),
       closing: value(1),
       fraction: value(0),
       look: value<TimeLook>({ ...runningOut(remaining), opacity: 1, color: '#e64639' }),
@@ -108,8 +134,31 @@ describe('Android countdown digits', () => {
     mockPictures = [];
     shown.value = true;
     result.rerender(frame());
+  }
+
+  it.each([
+    { from: '9', to: '8', elapsed: 120, remaining: 7900, draws: 1 },
+    { from: '0:10', to: '9', elapsed: 26, remaining: 8974, draws: 4 },
+  ])('draws $from → $to directly while the digits turn', ({ from, to, elapsed, remaining, draws }) => {
+    renderDigits(to, { slots: countdownFlipPlan(from, to, countdownFlipMs(Number(to))), elapsed }, remaining);
 
     expect(mockPictures).toHaveLength(2);
     expect(mockPictures[1]).toEqual({ drawRect: draws, saveLayer: 0 });
+  });
+
+  it.each([
+    { state: 'before 0:10 flips', text: '0:10', flip: null, remaining: 10_000 },
+    { state: 'as 0:10 flips to 9', text: '9', flip: { slots: countdownFlipPlan('0:10', '9', countdownFlipMs(9)), elapsed: 26 }, remaining: 8974 },
+  ])('aligns the colon vertically with the digits $state', ({ text, flip, remaining }) => {
+    mockInk = [];
+    try {
+      renderDigits(text, flip, remaining);
+      const glyphCenters = mockInk.find((centers) => centers.length === 4);
+      expect(glyphCenters).toBeDefined();
+      const [zero, colon, one] = glyphCenters!;
+      expect(Math.abs(colon - (zero + one) / 2)).toBeLessThan(4);
+    } finally {
+      mockInk = null;
+    }
   });
 });

@@ -1,4 +1,7 @@
-import { act } from '@testing-library/react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
+
+import { ListeningNotificationUnavailable } from '@/src/services/speech/foregroundService';
+import type { ListeningIssue } from '@/src/services/speech/listening';
 
 import { flushRunEffects as flush, setupRunScreen as setup } from './RunScreen.testSupport';
 import {
@@ -8,6 +11,42 @@ import {
 } from './StopRunControl';
 
 describe('RunScreen speech start-up', () => {
+  it('explains that the Listening notification is blocked when Android refuses it during run startup', async () => {
+    const { recognition } = setup({
+      onVoiceRunStart: async () => { throw new ListeningNotificationUnavailable('listening-channel'); },
+    });
+    await flush();
+    fireEvent.press(screen.getByTestId('run-mic'));
+
+    expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/turn on the voice checklist listening notification/i);
+    expect(recognition.startCount).toBe(0);
+    fireEvent.press(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
+  });
+
+  it('stops listening and keeps the current step when Android blocks the Listening notification during the run', async () => {
+    let reportIssue!: (issue: ListeningIssue) => void;
+    const stopService = jest.fn();
+    const { playback, recognition } = setup({
+      onVoiceRunStart: async () => {},
+      onVoiceRunStop: stopService,
+      watchVoiceAccess: (report) => { reportIssue = report; return () => {}; },
+    });
+    await flush();
+    await act(async () => playback.completePlayback());
+    expect(recognition.isListening()).toBe(true);
+
+    await act(async () => reportIssue('listening-channel'));
+    await flush();
+    fireEvent.press(screen.getByTestId('run-mic'));
+    expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/turn on the voice checklist listening notification/i);
+    expect(screen.getByLabelText('Item one')).toBeOnTheScreen();
+    expect(recognition.isListening()).toBe(false);
+    expect(stopService).toHaveBeenCalledTimes(1);
+    fireEvent.press(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
+  });
+
   it('begins playback of the first item when playback is available', async () => {
     const { playback } = setup();
     await flush();

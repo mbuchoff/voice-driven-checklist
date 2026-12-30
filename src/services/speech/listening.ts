@@ -5,6 +5,7 @@ import {
   checkListeningNotification,
   openListeningNotificationSettings,
   requestListeningNotification,
+  subscribeToListeningNotificationIssues,
   type ListeningNotificationIssue,
 } from './foregroundService';
 
@@ -24,6 +25,26 @@ export async function checkListening(recognition: SpeechRecognitionAdapter): Pro
   if (mic === 'unavailable') return 'recognizer';
   if (mic !== 'granted') return 'microphone';
   return checkListeningNotification();
+}
+
+export function watchListeningAccess(recognition: SpeechRecognitionAdapter, onIssue: (issue: ListeningIssue) => void): () => void {
+  let active = true;
+  const recheck = () => {
+    void checkListening(recognition).then((issue) => {
+      if (active && issue) onIssue(issue);
+    }).catch(() => {
+      if (active) onIssue('recognizer');
+    });
+  };
+  const notification = subscribeToListeningNotificationIssues(onIssue);
+  const appState = AppState.addEventListener('change', (state) => {
+    if (state === 'active') recheck();
+  });
+  return () => {
+    active = false;
+    notification();
+    appState.remove();
+  };
 }
 
 type ListeningRequest = { issue: ListeningIssue | null; offerAndroidSettings: boolean };

@@ -15,7 +15,7 @@ import { createTestDatabase } from '@/src/test/createTestDatabase';
 import { renderWithDatabase } from '@/src/test/renderWithDatabase';
 
 import { DevicePreferencesProvider } from './DevicePreferencesProvider';
-import { MemoryDevicePreferenceStore } from './preferences';
+import { MemoryDevicePreferenceStore, SqliteDevicePreferenceStore, type DevicePreferenceStore } from './preferences';
 import { SettingsContent } from './SettingsScreen';
 
 jest.mock(
@@ -56,15 +56,17 @@ async function renderSettings({
   onManageAccounts = jest.fn(),
   previewSound = jest.fn(),
   recognition = new FakeSpeechRecognitionAdapter(),
+  database,
 }: {
   account?: AccountContextValue;
   recognition?: FakeSpeechRecognitionAdapter;
-  store?: MemoryDevicePreferenceStore;
+  store?: DevicePreferenceStore;
+  database?: ReturnType<typeof createTestDatabase>;
   onBack?: () => void;
   onManageAccounts?: () => void;
   previewSound?: (sound: 'chime' | 'wood' | 'ping', action: 'next') => void;
 } = {}) {
-  const database = createTestDatabase();
+  database ??= createTestDatabase();
   await runMigrations(database);
   return {
     ...(await renderWithDatabase(
@@ -108,7 +110,7 @@ describe('SettingsContent', () => {
 
   it('after microphone access is lost, Listening stays On and a successful Allow removes the warning', async () => {
     const recognition = new FakeSpeechRecognitionAdapter();
-    recognition.setPermissionResult('denied-permanently');
+    recognition.setPermissionResult('denied');
     const store = new MemoryDevicePreferenceStore();
     await store.saveListening(true);
     await renderSettings({ recognition, store });
@@ -193,9 +195,14 @@ describe('SettingsContent', () => {
   });
 
   it('exports routine data without adding device preferences', async () => {
-    const { database } = await renderSettings();
+    const database = createTestDatabase();
+    await runMigrations(database);
+    const store = new SqliteDevicePreferenceStore(database);
+    await store.saveListening(true);
+    await renderSettings({ database, store });
     await createRoutine(database, {
       title: 'Morning routine',
+      colorKey: 'blue-1',
       steps: [{ text: 'Wake up' }],
     });
 
@@ -203,31 +210,29 @@ describe('SettingsContent', () => {
 
     await waitFor(() => expect(exportBackupFileMock).toHaveBeenCalledTimes(1));
     const [jsonText] = exportBackupFileMock.mock.calls[0];
-    expect(JSON.parse(jsonText)).toMatchObject({
+    expect(JSON.parse(jsonText)).toEqual({
+      format: 'voice-driven-checklist-backup',
       version: 1,
+      exportedAt: expect.any(String),
       checklists: [
-        { title: 'Morning routine', items: [{ text: 'Wake up' }] },
+        { title: 'Morning routine', color: 'blue-1', items: [{ text: 'Wake up' }] },
       ],
     });
-    expect(JSON.parse(jsonText)).not.toHaveProperty('theme');
-    expect(JSON.parse(jsonText)).not.toHaveProperty('sound');
-    expect(JSON.parse(jsonText)).not.toHaveProperty('listening');
-    expect(JSON.parse(jsonText)).not.toHaveProperty('account');
   });
 
   it('imports a selected routine backup and leaves preferences untouched', async () => {
-    const store = new MemoryDevicePreferenceStore({
-      theme: 'dark',
-      sound: 'ping',
-      routineReorderHintDismissed: false,
-      listening: true,
-    });
+    const database = createTestDatabase();
+    await runMigrations(database);
+    const store = new SqliteDevicePreferenceStore(database);
+    await store.saveTheme('dark');
+    await store.saveSound('ping');
+    await store.saveListening(true);
     pickBackupFileMock.mockResolvedValue(
       serializeBackup([
         { title: 'Imported checklist', steps: [{ text: 'Review' }] },
       ]),
     );
-    const { database } = await renderSettings({ store });
+    await renderSettings({ database, store });
 
     fireEvent.press(screen.getByRole('button', { name: /import backup/i }));
 
@@ -236,7 +241,7 @@ describe('SettingsContent', () => {
         'Imported checklist',
       );
     });
-    await expect(store.load()).resolves.toEqual({
+    await expect(new SqliteDevicePreferenceStore(database).load()).resolves.toEqual({
       theme: 'dark',
       sound: 'ping',
       routineReorderHintDismissed: false,

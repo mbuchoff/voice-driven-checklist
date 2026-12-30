@@ -1,4 +1,5 @@
 import { createAudioPlayer } from 'expo-audio';
+import { Platform } from 'react-native';
 
 import { CueSoundPlayer } from './CueSoundPlayer';
 
@@ -53,6 +54,35 @@ describe('CueSoundPlayer', () => {
     mockedCreateAudioPlayer.mockImplementation(() => audioPlayer() as never);
   });
 
+  it.each(['finish', 'cancel', 'timeout', 'failure', 'exit'] as const)('removes and releases the Android countdown tick player once on %s', (ending) => {
+    const originalOS = Platform.OS;
+    Platform.OS = 'android';
+    jest.useFakeTimers();
+    const cues = newCues();
+    try {
+      cues.setFamily('chime');
+      const tick = cues.prepareTick()!;
+      const [player] = createdPlayers();
+      if (ending === 'failure') player.play.mockImplementationOnce(() => { throw new Error('playback failed'); });
+      if (ending !== 'cancel') tick.play();
+      if (ending === 'finish') player.finish();
+      if (ending === 'cancel') tick.cancel();
+      if (ending === 'timeout') jest.advanceTimersByTime(3_000);
+      if (ending === 'exit') cues.release();
+      expect(player.remove).toHaveBeenCalledTimes(1);
+      expect(player.release).toHaveBeenCalledTimes(1);
+      tick.cancel();
+      player.finish();
+      cues.release();
+      expect(player.remove).toHaveBeenCalledTimes(1);
+      expect(player.release).toHaveBeenCalledTimes(1);
+    } finally {
+      cues.release();
+      jest.useRealTimers();
+      Platform.OS = originalOS;
+    }
+  });
+
   it('plays the requested cue from the chosen family', async () => {
     const cues = newCues();
     cues.setFamily('wood');
@@ -68,7 +98,13 @@ describe('CueSoundPlayer', () => {
   it('plays every cue on a new player, so none is left over from before the phone locked', async () => {
     const cues = newCues();
     cues.setFamily('chime');
-    cues.warmPlaybackEngine();
+    const originalOS = Platform.OS;
+    try {
+      Platform.OS = 'android';
+      cues.warmPlaybackEngine();
+    } finally {
+      Platform.OS = originalOS;
+    }
 
     const [warmup] = createdPlayers();
     expect(mockedCreateAudioPlayer).toHaveBeenNthCalledWith(1);

@@ -82,6 +82,10 @@ it('closes a failed migration connection and safely retries the same persisted l
     await expect(database.getFirstAsync('SELECT theme,sound,listening FROM device_preferences'))
       .resolves.toEqual({ theme: 'dark', sound: 'wood', listening: 0 });
     await expect(database.getFirstAsync('SELECT mode FROM account_preferences')).resolves.toEqual({ mode: 'local' });
+    await database.closeAsync();
+    const reopened = await freshOpener()();
+    await expect(reopened.getFirstAsync('SELECT theme,sound,listening FROM device_preferences'))
+      .resolves.toEqual({ theme: 'dark', sound: 'wood', listening: 0 });
   } finally {
     for (const { database, close } of connections) {
       if (close.mock.calls.length === 0) await database.closeAsync();

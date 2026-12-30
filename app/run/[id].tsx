@@ -14,9 +14,9 @@ import { getRoutine, saveConfirmedReps } from '@/src/features/routines/repositor
 import type { ConfirmedReps } from '@/src/features/routines/types';
 import { useDevicePreferences } from '@/src/features/settings/DevicePreferencesProvider';
 import { CueSoundPlayer } from '@/src/services/audio/CueSoundPlayer';
-import type { CommandCue } from '@/src/services/audio/cues';
+import type { RunCommand } from '@/src/features/run/commandParser';
 import { createSpeechAdapters } from '@/src/services/speech/createSpeechAdapters';
-import { checkListening } from '@/src/services/speech/listening';
+import { checkListening, watchListeningAccess, type ListeningIssue } from '@/src/services/speech/listening';
 import {
   setListeningNotificationStopHandler,
   startListeningNotification,
@@ -163,6 +163,10 @@ export default function RunRoute() {
     },
     [routineTitle],
   );
+  const watchVoiceAccess = useCallback(
+    (onIssue: (issue: ListeningIssue) => void) => watchListeningAccess(adapters.recognition, onIssue),
+    [adapters],
+  );
   const playCompletionSound = useCallback(
     async () => {
       await cueSound.play('complete');
@@ -178,7 +182,7 @@ export default function RunRoute() {
     [db, routineId],
   );
   const playActionCue = useCallback(
-    (action: CommandCue) => cueSound.play(action),
+    (action: RunCommand) => cueSound.play(action),
     [cueSound],
   );
 
@@ -224,6 +228,7 @@ export default function RunRoute() {
       prepareTick={preferences.sound === 'quiet' ? undefined : prepareTick}
       onVoiceRunStart={startVoiceRun}
       onVoiceRunStop={stopListeningNotification}
+      watchVoiceAccess={watchVoiceAccess}
     />
   );
 }

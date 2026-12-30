@@ -9,6 +9,7 @@ import type {
   RunStatus,
   StepMove,
   StepRunReps,
+  PreviousTiming,
 } from './types';
 
 /** Each step with reps starts the run at its target reps, not confirmed. */
@@ -128,8 +129,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       const move = previousMove({
         index: state.currentStepIndex,
         timerSeconds: state.snapshot.steps[state.currentStepIndex]?.timerSeconds ?? null,
-        remainingMs: action.remainingMs,
-        elapsedSinceListeningMs: action.elapsedSinceListeningMs,
+        timing: action.timing,
       });
       if (move === 'none') return state;
       const arrived = {
@@ -179,7 +179,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       return {
         ...state,
         voiceControlAvailable: false,
-        voiceIssue: action.issue ?? 'recognizer',
+        voiceIssue: action.issue,
         latestRecognizedPhrase: '',
         status: state.status === 'listening' ? 'manual' : state.status,
       };
@@ -217,18 +217,16 @@ export const SPOKEN_PREVIOUS_WINDOW_MS = 5000;
 export function previousMove({
   index,
   timerSeconds,
-  remainingMs,
-  elapsedSinceListeningMs,
+  timing,
 }: {
   index: number;
   timerSeconds: number | null;
-  remainingMs: number | null;
-  elapsedSinceListeningMs?: number;
+  timing: PreviousTiming;
 }): PreviousMove {
   if (timerSeconds) {
-    const shouldRestart = elapsedSinceListeningMs !== undefined
-      ? elapsedSinceListeningMs > SPOKEN_PREVIOUS_WINDOW_MS
-      : remainingMs !== null && timerSeconds * 1000 - remainingMs > PREVIOUS_RESTART_AFTER_MS;
+    const shouldRestart = timing.source === 'spoken'
+      ? timing.elapsedSinceListeningMs > SPOKEN_PREVIOUS_WINDOW_MS
+      : timing.remainingMs !== null && timerSeconds * 1000 - timing.remainingMs > PREVIOUS_RESTART_AFTER_MS;
     if (shouldRestart) return 'restart';
   }
   return index > 0 ? 'back' : 'none';

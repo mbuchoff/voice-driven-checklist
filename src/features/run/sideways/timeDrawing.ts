@@ -26,6 +26,8 @@ export type TimeFrame = {
 export type DigitFlip = {
   slots: DigitSlot[];
   elapsed: number;
+  /** How much empty prefix room to keep during a step handoff. */
+  prefixReserve?: number;
 };
 
 export type GhostState = {

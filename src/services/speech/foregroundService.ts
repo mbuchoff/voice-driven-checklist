@@ -3,6 +3,7 @@ import notifee, {
   AndroidForegroundServiceType,
   AndroidImportance,
   EventType,
+  type Event,
 } from '@notifee/react-native';
 import { Platform } from 'react-native';
 
@@ -11,14 +12,10 @@ const LISTENING_CHANNEL_ID = 'voice-checklist-listening';
 const STOP_ACTION_ID = 'stop';
 
 type StopHandler = () => void | Promise<void>;
-type NotificationActionEvent = {
-  type: number;
-  detail: { pressAction?: { id?: string } };
-};
-
 let registered = false;
 let stopResolver: (() => void) | null = null;
 let stopHandler: StopHandler | null = null;
+const issueListeners = new Set<(issue: ListeningNotificationIssue) => void>();
 
 export function registerListeningService(): void {
   if (registered || Platform.OS !== 'android') return;
@@ -31,9 +28,9 @@ export function registerListeningService(): void {
       }),
   );
 
-  notifee.onBackgroundEvent(handleNotificationAction);
+  notifee.onBackgroundEvent(handleNotificationEvent);
   notifee.onForegroundEvent((event) => {
-    void handleNotificationAction(event);
+    void handleNotificationEvent(event);
   });
 }
 
@@ -45,6 +42,17 @@ export function setListeningNotificationStopHandler(handler: StopHandler): () =>
 }
 
 export type ListeningNotificationIssue = 'notifications' | 'listening-channel';
+
+export class ListeningNotificationUnavailable extends Error {
+  constructor(readonly issue: ListeningNotificationIssue) {
+    super('The listening notification is unavailable.');
+  }
+}
+
+export function subscribeToListeningNotificationIssues(listener: (issue: ListeningNotificationIssue) => void): () => void {
+  issueListeners.add(listener);
+  return () => { issueListeners.delete(listener); };
+}
 
 export async function checkListeningNotification(): Promise<ListeningNotificationIssue | null> {
   if (Platform.OS !== 'android') return null;
@@ -68,9 +76,8 @@ export function openListeningNotificationSettings(issue: ListeningNotificationIs
 export async function startListeningNotification(routineTitle: string): Promise<void> {
   if (Platform.OS !== 'android') return;
 
-  if (await checkListeningNotification()) {
-    throw new Error('The listening notification is unavailable.');
-  }
+  const issue = await checkListeningNotification();
+  if (issue) throw new ListeningNotificationUnavailable(issue);
 
   await notifee.createChannel({
     id: LISTENING_CHANNEL_ID,
@@ -78,21 +85,29 @@ export async function startListeningNotification(routineTitle: string): Promise<
     importance: AndroidImportance.HIGH,
   });
 
-  await notifee.displayNotification({
-    id: LISTENING_NOTIFICATION_ID,
-    title: `Listening - ${routineTitle}`,
-    body: 'Say next, repeat, or previous',
-    android: {
-      channelId: LISTENING_CHANNEL_ID,
-      asForegroundService: true,
-      foregroundServiceTypes: [
-        AndroidForegroundServiceType.FOREGROUND_SERVICE_TYPE_MICROPHONE,
-      ],
-      ongoing: true,
-      autoCancel: false,
-      actions: [{ title: 'Stop', pressAction: { id: STOP_ACTION_ID } }],
-    },
-  });
+  try {
+    await notifee.displayNotification({
+      id: LISTENING_NOTIFICATION_ID,
+      title: `Listening - ${routineTitle}`,
+      body: 'Say next, repeat, or previous',
+      android: {
+        channelId: LISTENING_CHANNEL_ID,
+        asForegroundService: true,
+        foregroundServiceTypes: [
+          AndroidForegroundServiceType.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+        ],
+        ongoing: true,
+        autoCancel: false,
+        actions: [{ title: 'Stop', pressAction: { id: STOP_ACTION_ID } }],
+      },
+    });
+  } catch (error) {
+    const issue = await checkListeningNotification();
+    if (issue) throw new ListeningNotificationUnavailable(issue);
+    throw error;
+  }
+  const postedIssue = await checkListeningNotification();
+  if (postedIssue) throw new ListeningNotificationUnavailable(postedIssue);
 }
 
 export async function stopListeningNotification(): Promise<void> {
@@ -116,10 +131,16 @@ export async function stopListeningNotification(): Promise<void> {
   resolve?.();
 }
 
-async function handleNotificationAction(event: NotificationActionEvent): Promise<void> {
+async function handleNotificationEvent(event: Event): Promise<void> {
+  const { type, detail } = event;
+  if (type === EventType.CHANNEL_BLOCKED && detail.channel?.id === LISTENING_CHANNEL_ID && detail.channel.blocked) {
+    issueListeners.forEach((listener) => listener('listening-channel'));
+  } else if (type === EventType.APP_BLOCKED && detail.blocked) {
+    issueListeners.forEach((listener) => listener('notifications'));
+  }
   if (
-    event.type !== EventType.ACTION_PRESS ||
-    event.detail.pressAction?.id !== STOP_ACTION_ID
+    type !== EventType.ACTION_PRESS ||
+    detail.pressAction?.id !== STOP_ACTION_ID
   ) {
     return;
   }

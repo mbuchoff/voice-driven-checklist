@@ -542,8 +542,17 @@ describe('database migrations', () => {
           await db.closeAsync();
           db = createTestDatabase(filename);
           await runMigrations(db);
-          await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toMatchObject({ listening: true });
+          await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
+            theme: 'dark', sound: 'wood', routineReorderHintDismissed: true, listening: true,
+          });
         }
+        await new SqliteDevicePreferenceStore(db).saveListening(false);
+        await db.closeAsync();
+        db = createTestDatabase(filename);
+        await runMigrations(db);
+        await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
+          theme: 'dark', sound: 'wood', routineReorderHintDismissed: true, listening: false,
+        });
       } finally {
         await db.closeAsync();
         rmSync(folder, { recursive: true, force: true });

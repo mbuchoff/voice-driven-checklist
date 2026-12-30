@@ -1,6 +1,6 @@
 type ForegroundEvent = {
   type: number;
-  detail: { pressAction?: { id: string } };
+  detail: { pressAction?: { id: string }; blocked?: boolean; channel?: { id: string; blocked: boolean } };
 };
 
 let mockForegroundObserver: ((event: ForegroundEvent) => void) | null = null;
@@ -43,6 +43,8 @@ jest.mock('@notifee/react-native', () => ({
   },
   EventType: {
     ACTION_PRESS: 1,
+    APP_BLOCKED: 4,
+    CHANNEL_BLOCKED: 5,
   },
 }));
 
@@ -112,6 +114,22 @@ describe('foreground speech service', () => {
       /listening notification is unavailable/i,
     );
     expect(mockNotifee.displayNotification).not.toHaveBeenCalled();
+  });
+
+  it('reports blocks of the Listening notification or all app notifications to the active run', async () => {
+    const { registerListeningService, subscribeToListeningNotificationIssues } = await loadService();
+    registerListeningService();
+    const onIssue = jest.fn();
+    const unsubscribe = subscribeToListeningNotificationIssues(onIssue);
+
+    mockForegroundObserver?.({ type: 5, detail: { channel: { id: 'other', blocked: true } } });
+    mockForegroundObserver?.({ type: 5, detail: { channel: { id: 'voice-checklist-listening', blocked: false } } });
+    mockForegroundObserver?.({ type: 5, detail: { channel: { id: 'voice-checklist-listening', blocked: true } } });
+    await mockBackgroundObserver?.({ type: 4, detail: { blocked: true } });
+    unsubscribe();
+    mockForegroundObserver?.({ type: 4, detail: { blocked: true } });
+
+    expect(onIssue.mock.calls).toEqual([['listening-channel'], ['notifications']]);
   });
 
   it('keeps the registered task alive until the notification stops', async () => {

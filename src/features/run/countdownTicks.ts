@@ -4,8 +4,9 @@ import { elapsedRealtimeMs } from '@/src/services/clock/elapsedRealtime';
 import { RUNNING_OUT_SECONDS } from './sideways/runningOut';
 
 const PREPARE_MS = 40;
-// A delayed callback can still play during the second it was scheduled for.
 const SECOND_MS = 1000;
+// Leave time for the 300 ms clip and audio startup before the next prepare or expiry.
+const MAX_TICK_DELAY_MS = 600;
 
 export function scheduleCountdownTicks({
   deadline,
@@ -32,7 +33,7 @@ export function scheduleCountdownTicks({
 
   function prepareAt(at: number) {
     if (!canPlay()) return;
-    if (elapsedRealtimeMs() >= at + SECOND_MS) {
+    if (elapsedRealtimeMs() > at + MAX_TICK_DELAY_MS) {
       scheduleNext();
       return;
     }
@@ -46,7 +47,7 @@ export function scheduleCountdownTicks({
       timer = setTimeout(() => playAt(at), delay);
       return;
     }
-    if (canPlay() && delay > -SECOND_MS) tick?.play();
+    if (canPlay() && delay >= -MAX_TICK_DELAY_MS) tick?.play();
     else tick?.cancel();
     tick = null;
     scheduleNext();

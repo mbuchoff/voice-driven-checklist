@@ -7,6 +7,7 @@ import { LISTENING_ISSUE_TEXT, type ListeningIssue } from '@/src/services/speech
 
 import { SPOKEN_PREVIOUS_WINDOW_MS } from '../runReducer';
 import { EASE_IN_OUT } from './bezier';
+import { runFilter } from './runBlur';
 import { RUN_FONT } from './runFonts';
 import type { RunColors } from './runColors';
 import { RunIcon } from './RunIcons';
@@ -119,13 +120,11 @@ export function VoiceCard({
     shown.value = withTiming(open ? 1 : 0, { duration: 200 });
   }, [open, shown]);
   const web = Platform.OS === 'web';
-  const noFilter: ViewStyle['filter'] = web ? 'none' : [];
   const layer = useAnimatedStyle<ViewStyle>(() => {
     // The card stays mounted for its fade, but an invisible card needs no
     // full-screen render effect while the countdown changes brightness.
     const value = shown.value > 0 ? brightness.value : 1;
-    if (value === 1) return { filter: noFilter };
-    return { filter: web ? `brightness(${value})` : [{ brightness: value }] };
+    return { filter: runFilter(web, 0, value) };
   });
   const style = useAnimatedStyle(() => ({ opacity: shown.value, transform: [{ translateY: -6 * (1 - shown.value) }] }));
   const rows: [string, string][] = [

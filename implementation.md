@@ -254,7 +254,7 @@ type RecognitionResult = {
   isFinal: boolean;
 };
 
-type RecognitionPermission = 'granted' | 'denied' | 'denied-permanently' | 'unavailable';
+type RecognitionPermission = 'granted' | 'denied' | 'unavailable';
 
 type SpeechRecognitionAdapter = {
   isAvailable(): Promise<boolean>;
@@ -262,6 +262,7 @@ type SpeechRecognitionAdapter = {
   requestPermissionsIfNeeded(): Promise<RecognitionPermission>;
   startListening(opts: {
     locale: string;
+    onReady: () => void;
     onResult: (result: RecognitionResult) => void;
     onError: (error: string) => void;
   }): Promise<void>;

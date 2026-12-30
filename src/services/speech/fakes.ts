@@ -66,6 +66,7 @@ export class FakeSpeechRecognitionAdapter implements SpeechRecognitionAdapter {
   permissionResult: RecognitionPermission = 'granted';
   startCount = 0;
   stopCount = 0;
+  readyImmediately = true;
 
   private listener: RecognitionListenOptions | null = null;
 
@@ -92,6 +93,11 @@ export class FakeSpeechRecognitionAdapter implements SpeechRecognitionAdapter {
   async startListening(options: RecognitionListenOptions): Promise<void> {
     this.listener = options;
     this.startCount += 1;
+    if (this.readyImmediately) this.emitReady();
+  }
+
+  emitReady(): void {
+    this.listener?.onReady();
   }
 
   async stopListening(): Promise<void> {

@@ -2,7 +2,7 @@ import notifee, { AuthorizationStatus, type NotificationSettings } from '@notife
 import { AppState, Platform } from 'react-native';
 
 import { FakeSpeechRecognitionAdapter } from './fakes';
-import { checkListening, requestListening } from './listening';
+import { checkListening, requestListening, watchListeningAccess } from './listening';
 
 const getSettings = jest.mocked(notifee.getNotificationSettings);
 const requestNotifications = jest.mocked(notifee.requestPermission);
@@ -52,7 +52,7 @@ it('denying microphone access in the Android dialog skips the notification promp
   const recognition = new FakeSpeechRecognitionAdapter();
   jest.spyOn(recognition, 'requestPermissionsIfNeeded').mockImplementation(async () => {
     blur();
-    return 'denied-permanently';
+    return 'denied';
   });
 
   await expect(requestListening(recognition)).resolves.toEqual({
@@ -95,4 +95,28 @@ it('reports that the listening notification is blocked even when the app’s oth
 
   await expect(checkListening(new FakeSpeechRecognitionAdapter())).resolves.toBe('listening-channel');
   expect(requestNotifications).not.toHaveBeenCalled();
+});
+
+it('detects blocked notifications when a run returns to the foreground', async () => {
+  let change: (state: string) => void = () => {};
+  const remove = jest.fn();
+  Object.defineProperty(AppState, 'addEventListener', {
+    configurable: true,
+    value: (event: string, listener: (state: string) => void) => {
+      if (event === 'change') change = listener;
+      return { remove };
+    },
+  });
+  const issue = jest.fn();
+  const unsubscribe = watchListeningAccess(new FakeSpeechRecognitionAdapter(), issue);
+  notificationPermission(AuthorizationStatus.DENIED);
+
+  change('background');
+  expect(getSettings).not.toHaveBeenCalled();
+  change('active');
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(issue).toHaveBeenCalledWith('notifications');
+
+  unsubscribe();
+  expect(remove).toHaveBeenCalledTimes(1);
 });

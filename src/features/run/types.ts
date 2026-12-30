@@ -57,6 +57,10 @@ export type RoutineRunState = {
   paused: boolean;
 };
 
+export type PreviousTiming =
+  | { source: 'button'; remainingMs: number | null }
+  | { source: 'spoken'; elapsedSinceListeningMs: number };
+
 export type RunAction =
   // Next and previous name the arrival they move on from; one meant for an
   // arrival already left is ignored, so a step is left only once.
@@ -64,13 +68,13 @@ export type RunAction =
   | { type: 'REPEAT' }
   // Spoken Previous includes the unpaused time elapsed since first listening.
   // The button uses the time left on the countdown, null for an untimed step.
-  | { type: 'PREVIOUS'; arrival: number; remainingMs: number | null; elapsedSinceListeningMs?: number }
+  | { type: 'PREVIOUS'; arrival: number; timing: PreviousTiming }
   | { type: 'SET_REPS'; index: number; reps: number }
   | { type: 'CONFIRM_REPS'; index: number }
   | { type: 'REOPEN_REPS'; index: number }
   | { type: 'PAUSE' }
   | { type: 'RESUME' }
   | { type: 'RECOGNIZED_PHRASE'; phrase: string }
-  | { type: 'VOICE_UNAVAILABLE'; issue?: ListeningIssue }
+  | { type: 'VOICE_UNAVAILABLE'; issue: ListeningIssue }
   | { type: 'PLAYBACK_UNAVAILABLE' }
   | { type: 'PLAYBACK_FINISHED' };

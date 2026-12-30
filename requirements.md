@@ -60,11 +60,11 @@ When a checklist is running, the app reads each item aloud and, when listening i
 
 ### Voice Availability
 - Listening is a setting on each device, Off by default, including on devices that allowed the microphone before the setting existed. With listening off, runs never use the microphone and are controlled with the buttons.
-- The app asks for the microphone, and for notifications, only when the user turns listening on in Settings. If either is refused, or speech recognition is not available on the device, listening stays off and Settings says why.
-- If listening is on but microphone permission is denied, unavailable, or speech recognition cannot start, the app must clearly indicate that voice control is unavailable for the current run.
+- Turning Listening On in Settings asks for microphone access first, then for notifications on Android. If required access is refused or speech recognition is unavailable, Listening stays Off and Settings says why.
+- If a saved On setting loses access, Settings keeps the choice and offers Allow to restore it. If Android shows no permission dialog and access is still missing, Settings offers Open Android settings. A blocked Voice checklist listening notification counts as missing access. Runs show why listening is unavailable and continue with manual controls.
 - When voice control is unavailable, the user must still be able to complete the checklist using manual controls.
 - If voice control becomes unavailable during an active run, the app must keep the current checklist item active, show that voice control is unavailable, and allow the run to continue with manual controls.
-- If spoken playback is unavailable, the app must clearly indicate that spoken playback is unavailable, keep the current item text visible on screen, and allow the run to continue with manual controls.
+- If spoken playback is unavailable, the app keeps the current item visible and allows manual controls. It shows a playback warning while Listening is On.
 
 ### Manual Controls
 - The playback screen must also provide visible manual controls for:
@@ -140,9 +140,9 @@ A checklist run state must include enough information to represent:
 11. Saying `repeat` replays the current item without changing progress.
 12. Saying `previous` on an untimed item or within 5 unpaused seconds of first listening on a timed item goes back one item and reads it aloud, or leaves the first item as it is. Later on a timed item, it restarts the timer and reads the same item aloud. The Previous button uses the first 2 seconds of the countdown for its go-back window.
 13. Any recognized speech while the app is waiting for a command, including supported commands and unrelated words, updates the displayed latest recognized phrase, and that phrase is cleared when the app stops waiting for a command.
-14. If listening is on but microphone access or speech recognition is unavailable, the app clearly indicates that voice control is unavailable and the checklist remains usable through manual controls.
+14. If Listening is On and required access or speech recognition is unavailable, the app explains why and the checklist remains usable through manual controls.
 15. If voice control becomes unavailable during a run, the current checklist item remains active and the run can continue through manual controls.
-16. If spoken playback is unavailable, the current item text remains visible and the run can continue through manual controls.
+16. If spoken playback is unavailable, the current item text remains visible and the run can continue through manual controls. The run shows a playback warning while Listening is On.
 17. The playback screen includes manual controls for Previous, Repeat, Next, and Stop or Exit.
 18. Manual controls are available throughout an active run and interrupt current spoken playback when used during audio playback.
 19. Stop or Exit ends the active run immediately, discards current progress, and returns the user to the checklist library.
@@ -150,7 +150,7 @@ A checklist run state must include enough information to represent:
 21. From the completed state, the user can restart the checklist from item 1 or return to the checklist library, and the app no longer listens for voice input.
 22. Leaving a checklist mid-run by any supported exit path discards progress so the next run starts from the beginning.
 23. These requirements remain valid regardless of whether the product is later implemented for web, iPhone, or Android.
-24. On a new install, and after updating from a version without the setting, listening is off; turning it on asks for the microphone and notifications, and a refusal leaves it off.
+24. Listening starts Off on a new install or after updating from a version without the setting. Turning it On asks for microphone access and, on Android, notifications. A refusal leaves Listening Off. If access is lost after saving On, Settings keeps the choice and offers Allow.
 
 ## Out of Scope for v1
 - User accounts

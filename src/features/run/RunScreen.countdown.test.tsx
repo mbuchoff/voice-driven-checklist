@@ -284,7 +284,7 @@ describe('RunScreen countdowns', () => {
   });
 
   describe('spoken Previous on a timed step', () => {
-    async function listenOnSecondStep() {
+    async function listenOnSecondStep(delayReadiness = false) {
       const snapshot = { ...timed, steps: [timed.steps[1], { ...timed.steps[0], timerSeconds: 30 }] };
       const { playback, recognition } = setupRunScreen({ snapshot });
       const say = async (transcript: string) => {
@@ -294,9 +294,22 @@ describe('RunScreen countdowns', () => {
       await act(async () => playback.completePlayback());
       await say('next');
       await advance(3000);
+      recognition.readyImmediately = !delayReadiness;
       await act(async () => playback.completePlayback());
-      return { playback, say };
+      return { playback, recognition, say };
     }
+
+    it('goes back when you say Previous 4.7 seconds after the microphone is ready, even after a failed first attempt', async () => {
+      const { playback, recognition, say } = await listenOnSecondStep(true);
+      await act(async () => recognition.emitError('busy'));
+      await advance(500);
+      await act(async () => recognition.emitReady());
+      await advance(4700);
+
+      await say('previous');
+
+      expect(playback.spoken.at(-1)).toBe('Rest');
+    });
 
     it('goes back when “Previous” is recognized exactly five seconds after listening begins', async () => {
       const { playback, say } = await listenOnSecondStep();

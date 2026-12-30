@@ -396,7 +396,7 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
         />
       </View>
       <Text style={{ color: theme.textMuted, fontSize: 12 }}>
-        For every routine and step. Voice Checklist asks for the microphone only when you turn listening on.
+        For every routine and step. Voice Checklist asks for the microphone when you turn Listening On or choose Allow to restore access.
       </Text>
       {issue || error ? (
         <Text accessibilityRole="alert" style={{ color: theme.danger }}>

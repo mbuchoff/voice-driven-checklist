@@ -13,7 +13,7 @@ import { STOP_CONTROL_REST_SIZE, StopRunControl, type StopHold } from '../StopRu
 import type { RunStatus, StepMove, StepRunReps } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
 import { MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
-import { RUN_BLUR_SUPPORTED } from './runBlur';
+import { runFilter, RUN_BLUR_SUPPORTED } from './runBlur';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
 import { CornerCard, StepReps } from './RunReps';
@@ -137,27 +137,16 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     const brightness = 1 - focus.value.darkness * controlsDarkening.value;
     return android ? Math.round(brightness * 255) / 255 : brightness;
   });
-  // Reanimated processes every filter update, including the reset to rest.
-  const noFilter: ViewStyle['filter'] = web ? 'none' : [];
-  const backgroundBlur = useAnimatedStyle<ViewStyle>(() => {
-    const blur = backgroundRadius.value;
-    return { filter: RUN_BLUR_SUPPORTED && blur > 0 ? (web ? `blur(${blur}px)` : [{ blur }]) : noFilter };
-  });
+  const backgroundBlur = useAnimatedStyle<ViewStyle>(() => ({
+    filter: runFilter(web, RUN_BLUR_SUPPORTED ? backgroundRadius.value : 0),
+  }));
   const backgroundShade = useAnimatedStyle(() => ({ opacity: focus.value.darkness }));
-  const wordsFilter = useAnimatedStyle<ViewStyle>(() => {
-    const blur = backgroundRadius.value;
-    const brightness = wordBrightness.value;
-    if (brightness === 1 && blur <= 0) return { filter: noFilter };
-    const filter = RUN_BLUR_SUPPORTED && blur > 0
-      ? (web ? `blur(${blur}px) brightness(${brightness})` : [{ blur }, { brightness }])
-      : (web ? `brightness(${brightness})` : [{ brightness }]);
-    return { filter };
-  });
-  const chromeFilter = useAnimatedStyle<ViewStyle>(() => {
-    const brightness = chromeBrightness.value;
-    if (brightness === 1) return { filter: noFilter };
-    return { filter: web ? `brightness(${brightness})` : [{ brightness }] };
-  });
+  const wordsFilter = useAnimatedStyle<ViewStyle>(() => ({
+    filter: runFilter(web, RUN_BLUR_SUPPORTED ? backgroundRadius.value : 0, wordBrightness.value),
+  }));
+  const chromeFilter = useAnimatedStyle<ViewStyle>(() => ({
+    filter: runFilter(web, 0, chromeBrightness.value),
+  }));
   const buttons = useButtonMotion(timed);
 
   // ---- Where each corner card's label sits (measured by the card), for the

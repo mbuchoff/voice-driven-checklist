@@ -776,10 +776,12 @@ scenario('timers: a timed routine with Listening On advances while the app is in
   await returnFromSettings();
   await tapLabel(driver, 'Start E2E Timed Routine');
   await waitForDisplayed(byId(driver, 'run-header'), 45_000);
-  // The first step's 20 s outlasts the run's start-up, so the rest of it and
-  // the 5 s step run out while the app is away; nothing here presses Next.
-  await driver.background(30);
-  await waitForDisplayed(byId(driver, 'completion-screen'), 20_000);
+  // If the first expiry only catches up on return, the final 15 s step
+  // cannot finish inside the 5 s foreground allowance.
+  await driver.background(42);
+  const resumedAt = performance.now();
+  await waitForDisplayed(byId(driver, 'completion-screen'), 5_000);
+  assert.ok(performance.now() - resumedAt < 15_000, 'A slow query could have observed foreground catch-up');
   await tapAfterRotation('LANDSCAPE', () => waitForDisplayed(byId(driver, 'completion-return')));
   await waitForDisplayed(byId(driver, 'library-safe-area'));
 });

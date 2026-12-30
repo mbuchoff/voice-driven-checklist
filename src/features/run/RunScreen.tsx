@@ -12,7 +12,9 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import type { CommandCue, PreparedTick } from '@/src/services/audio/cues';
+import type { PreparedTick } from '@/src/services/audio/cues';
+import { ListeningNotificationUnavailable } from '@/src/services/speech/foregroundService';
+import type { ListeningIssue } from '@/src/services/speech/listening';
 import type {
   SpeechPlaybackAdapter,
   SpeechRecognitionAdapter,
@@ -21,7 +23,7 @@ import { useTheme } from '@/src/theme/useTheme';
 
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
-import { parseCommand, parseInterimCommand } from './commandParser';
+import { parseCommand, parseInterimCommand, type RunCommand } from './commandParser';
 import {
   allRepsConfirmed,
   confirmedRepsToSave,
@@ -74,10 +76,11 @@ export type RunScreenProps = {
   onSaveReps?: (confirmed: ConfirmedReps[]) => void | Promise<void>;
   /** Asks before leaving "All done" without saving (injected by tests). */
   confirmLeave?: () => Promise<boolean>;
-  onCue?: (action: CommandCue) => boolean | void | Promise<boolean | void>;
+  onCue?: (action: RunCommand) => boolean | void | Promise<boolean | void>;
   prepareTick?: () => PreparedTick | null;
   onVoiceRunStart?: () => void | Promise<void>;
   onVoiceRunStop?: () => void | Promise<void>;
+  watchVoiceAccess?: (onIssue: (issue: ListeningIssue) => void) => () => void;
   screenReaderEnabled?: boolean;
 };
 
@@ -101,11 +104,14 @@ export function RunScreen({
   prepareTick,
   onVoiceRunStart,
   onVoiceRunStop,
+  watchVoiceAccess,
   screenReaderEnabled,
 }: RunScreenProps) {
   const theme = useTheme();
   const [state, dispatch] = useReducer(runReducer, undefined, () =>
-    initialRunState(snapshot, initialAvailability),
+    initialRunState(snapshot, listening ? initialAvailability : {
+      ...initialAvailability, voiceControlAvailable: false, voiceIssue: null,
+    }),
   );
   useRunScreenAwake(isRunActive(state.status) && !state.paused);
   const [voiceServiceReady, setVoiceServiceReady] = useState(!onVoiceRunStart);
@@ -126,6 +132,12 @@ export function RunScreen({
   // (and to see where an action is about to lead).
   const stateRef = useRef(state);
   stateRef.current = state;
+  const lostVoiceAccess = useRef(false);
+  const onVoiceIssue = useCallback((issue: ListeningIssue) => {
+    if (lostVoiceAccess.current || !isRunActive(stateRef.current.status)) return;
+    lostVoiceAccess.current = true;
+    dispatch({ type: 'VOICE_UNAVAILABLE', issue });
+  }, []);
 
   const stopVoiceRun = useCallback(() => {
     const stop = voiceRunStopRef.current
@@ -184,7 +196,7 @@ export function RunScreen({
   // Previous on the first step, leaves everything as it was).
   const runAction = useCallback(
     (
-      action: CommandCue,
+      action: RunCommand,
       { arrival = stateRef.current.arrival, expiry, spoken = false }: {
         arrival?: number;
         expiry?: StepMove['expiry'];
@@ -200,13 +212,12 @@ export function RunScreen({
         const remainingMs = remainingNowRef.current?.() ?? null;
         const firstListening = firstListeningRef.current;
         // The countdown's time left already freezes during pauses.
-        let elapsedSinceListeningMs: number | undefined;
-        if (spoken) {
-          elapsedSinceListeningMs = firstListening?.arrival === arrival && remainingMs !== null
-            ? firstListening.remainingMs - remainingMs
-            : 0;
-        }
-        runStep = { type: 'PREVIOUS', arrival, remainingMs, elapsedSinceListeningMs };
+        const elapsedSinceListeningMs = firstListening?.arrival === arrival && remainingMs !== null
+          ? firstListening.remainingMs - remainingMs
+          : 0;
+        runStep = { type: 'PREVIOUS', arrival, timing: spoken
+          ? { source: 'spoken', elapsedSinceListeningMs }
+          : { source: 'button', remainingMs } };
       } else {
         runStep = action === 'next' ? { type: 'NEXT', arrival } : { type: 'REPEAT' };
       }
@@ -349,18 +360,24 @@ export function RunScreen({
       }, delayMs);
     };
 
-    const startCycle = () => {
-      if (cancelled) return;
+    const markReady = () => {
+      if (cancelled || lostVoiceAccess.current) return;
       // A recognition retry or Repeat starts listening again on the same arrival.
       if (firstListeningRef.current?.arrival !== state.arrival) {
         const remainingMs = remainingNowRef.current?.();
         if (remainingMs !== undefined) firstListeningRef.current = { arrival: state.arrival, remainingMs };
       }
+    };
+    const startCycle = () => {
+      if (cancelled || lostVoiceAccess.current) return;
       recognition
         .startListening({
           locale: LOCALE,
+          onReady: markReady,
           onResult: (result) => {
-            if (cancelled) return;
+            if (cancelled || lostVoiceAccess.current) return;
+            // A result proves readiness if the recognizer omitted the start event.
+            markReady();
             const cmd = result.isFinal
               ? parseCommand(result.transcript)
               : parseInterimCommand(result.transcript);
@@ -373,7 +390,7 @@ export function RunScreen({
             void recognition.stopListening();
           },
           onError: (error) => {
-            if (cancelled) return;
+            if (cancelled || lostVoiceAccess.current) return;
             if (error === 'aborted') {
               // A natural end can be followed by a late result; keep the
               // current subscription alive until the restart replaces it.
@@ -386,12 +403,12 @@ export function RunScreen({
               });
             } else {
               cancelled = true;
-              dispatch({ type: 'VOICE_UNAVAILABLE', issue: error === 'not-allowed' ? 'microphone' : 'recognizer' });
+              onVoiceIssue(error === 'not-allowed' ? 'microphone' : 'recognizer');
             }
           },
         })
         .catch(() => {
-          if (!cancelled) dispatch({ type: 'VOICE_UNAVAILABLE' });
+          if (!cancelled) onVoiceIssue('recognizer');
         });
     };
 
@@ -408,6 +425,7 @@ export function RunScreen({
     recognition,
     voiceServiceReady,
     runAction,
+    onVoiceIssue,
   ]);
 
   // Start before the first listening window so locking during spoken playback
@@ -448,7 +466,7 @@ export function RunScreen({
   const previous = previousMove({
     index: state.currentStepIndex,
     timerSeconds: currentStep.timerSeconds ?? null,
-    remainingMs: countdown ? countdown.remainingNow() : null,
+    timing: { source: 'button', remainingMs: countdown ? countdown.remainingNow() : null },
   });
   // Previous's rule changes 2 s into a timed step: its button is drawn again
   // right then, not at the countdown's next check.
@@ -494,9 +512,9 @@ export function RunScreen({
         if (cancelled || voiceRunStartupRef.current?.token !== token) return;
         setVoiceServiceReady(true);
       },
-      () => {
+      (error: unknown) => {
         if (!cancelled && voiceRunStartupRef.current?.token === token) {
-          dispatch({ type: 'VOICE_UNAVAILABLE' });
+          onVoiceIssue(error instanceof ListeningNotificationUnavailable ? error.issue : 'recognizer');
         }
       },
     );
@@ -512,7 +530,11 @@ export function RunScreen({
           return stopVoiceRun();
         });
     };
-  }, [voiceRunActive, onVoiceRunStart, stopVoiceRun]);
+  }, [voiceRunActive, onVoiceIssue, onVoiceRunStart, stopVoiceRun]);
+
+  useEffect(() => {
+    if (voiceRunActive) return watchVoiceAccess?.(onVoiceIssue);
+  }, [onVoiceIssue, voiceRunActive, watchVoiceAccess]);
 
   // Stop recognition on completion, then stop the Android foreground service
   // after the completion sound callback has had a chance to start playback.

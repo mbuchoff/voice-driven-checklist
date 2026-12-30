@@ -10,6 +10,7 @@ import type {
 
 export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
   private subscriptions: EventSubscription[] = [];
+  private generation = 0;
 
   async isAvailable(): Promise<boolean> {
     try {
@@ -20,6 +21,7 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
   }
 
   async checkPermission(): Promise<RecognitionPermission> {
+    if (Platform.OS === 'web') return checkWebMicrophone();
     try {
       return recognitionPermission(await ExpoSpeechRecognitionModule.getPermissionsAsync());
     } catch {
@@ -28,6 +30,18 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
   }
 
   async requestPermissionsIfNeeded(): Promise<RecognitionPermission> {
+    if (Platform.OS === 'web') {
+      if (await checkWebMicrophone() === 'granted') return 'granted';
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return 'unavailable';
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        for (const track of stream.getTracks()) track.stop();
+        return 'granted';
+      } catch (error) {
+        const name = (error as { name?: string } | null)?.name;
+        return name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'unavailable';
+      }
+    }
     try {
       return recognitionPermission(await ExpoSpeechRecognitionModule.requestPermissionsAsync());
     } catch {
@@ -36,9 +50,19 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
   }
 
   async startListening(options: RecognitionListenOptions): Promise<void> {
+    const generation = ++this.generation;
     this.clearSubscriptions();
+    if (Platform.OS === 'web') {
+      const permission = await checkWebMicrophone();
+      if (generation !== this.generation) return;
+      if (permission !== 'granted') {
+        options.onError(permission === 'denied' ? 'not-allowed' : 'service-not-allowed');
+        return;
+      }
+    }
 
     this.subscriptions.push(
+      ExpoSpeechRecognitionModule.addListener('start', options.onReady),
       ExpoSpeechRecognitionModule.addListener('result', (event) => {
         const first = event.results[0];
         if (!first) return;
@@ -74,6 +98,7 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
   }
 
   async stopListening(): Promise<void> {
+    this.generation += 1;
     this.clearSubscriptions();
     try {
       ExpoSpeechRecognitionModule.stop();
@@ -92,9 +117,19 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
   }
 }
 
-function recognitionPermission(result: { granted: boolean; canAskAgain: boolean }): RecognitionPermission {
-  if (result.granted) return 'granted';
-  return result.canAskAgain === false ? 'denied-permanently' : 'denied';
+function recognitionPermission(result: { granted: boolean }): RecognitionPermission {
+  return result.granted ? 'granted' : 'denied';
+}
+
+async function checkWebMicrophone(): Promise<RecognitionPermission> {
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return 'unavailable';
+  try {
+    const permission = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
+    return permission?.state === 'granted' ? 'granted' : 'denied';
+  } catch {
+    // A browser without a nonprompting microphone check must not start recognition in a run.
+    return 'denied';
+  }
 }
 
 function supportsSegmentedContinuousRecognition(): boolean {

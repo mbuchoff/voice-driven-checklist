@@ -26,7 +26,7 @@ function start(
 const next = (state: RoutineRunState) => runReducer(state, { type: 'NEXT', arrival: state.arrival });
 /** Previous, with the time left on the step's countdown right then (none for an untimed step). */
 const previous = (state: RoutineRunState, remainingMs: number | null = null) =>
-  runReducer(state, { type: 'PREVIOUS', arrival: state.arrival, remainingMs });
+  runReducer(state, { type: 'PREVIOUS', arrival: state.arrival, timing: { source: 'button', remainingMs } });
 
 describe('initialRunState', () => {
   it('starts in speaking when both speech paths are available', () => {
@@ -163,7 +163,7 @@ describe('runReducer VOICE_UNAVAILABLE', () => {
       status: 'listening' as const,
       latestRecognizedPhrase: 'something',
     };
-    const next = runReducer(listening, { type: 'VOICE_UNAVAILABLE' });
+    const next = runReducer(listening, { type: 'VOICE_UNAVAILABLE', issue: 'recognizer' });
     expect(next.voiceControlAvailable).toBe(false);
     expect(next.status).toBe('manual');
     expect(next.latestRecognizedPhrase).toBe('');
@@ -171,7 +171,7 @@ describe('runReducer VOICE_UNAVAILABLE', () => {
 
   it('does not change status when speaking, but still clears voice availability and transcript', () => {
     const speaking = { ...start(), status: 'speaking' as const, latestRecognizedPhrase: 'cached' };
-    const next = runReducer(speaking, { type: 'VOICE_UNAVAILABLE' });
+    const next = runReducer(speaking, { type: 'VOICE_UNAVAILABLE', issue: 'recognizer' });
     expect(next.status).toBe('speaking');
     expect(next.voiceControlAvailable).toBe(false);
     expect(next.latestRecognizedPhrase).toBe('');
@@ -256,7 +256,7 @@ describe('runReducer playbackTick', () => {
     ).toBe(tick);
     const speaking = { ...start(), status: 'speaking' as const };
     expect(runReducer(speaking, { type: 'PLAYBACK_FINISHED' }).playbackTick).toBe(speaking.playbackTick);
-    expect(runReducer(speaking, { type: 'VOICE_UNAVAILABLE' }).playbackTick).toBe(speaking.playbackTick);
+    expect(runReducer(speaking, { type: 'VOICE_UNAVAILABLE', issue: 'recognizer' }).playbackTick).toBe(speaking.playbackTick);
     expect(runReducer(speaking, { type: 'PLAYBACK_UNAVAILABLE' }).playbackTick).toBe(speaking.playbackTick);
   });
 });
@@ -280,7 +280,7 @@ describe('runReducer arrivals', () => {
     const moved = next(arrived);
 
     expect(runReducer(moved, { type: 'NEXT', arrival: arrived.arrival })).toBe(moved);
-    expect(runReducer(moved, { type: 'PREVIOUS', arrival: arrived.arrival, remainingMs: null })).toBe(moved);
+    expect(runReducer(moved, { type: 'PREVIOUS', arrival: arrived.arrival, timing: { source: 'button', remainingMs: null } })).toBe(moved);
     expect(next(moved).currentStepIndex).toBe(2);
   });
 });
@@ -386,7 +386,7 @@ describe('reps during a run', () => {
     expect(restarted.playbackTick).toBe(state.playbackTick + 1);
     expect(restarted.paused).toBe(true);
     expect(restarted.reps[1]?.value).toBe(9);
-    expect(runReducer(restarted, { type: 'PREVIOUS', arrival: state.arrival, remainingMs: 42_000 })).toBe(restarted);
+    expect(runReducer(restarted, { type: 'PREVIOUS', arrival: state.arrival, timing: { source: 'button', remainingMs: 42_000 } })).toBe(restarted);
   });
 
   it('goes back a step with Previous in a timed step\'s first 2 s', () => {
@@ -439,16 +439,16 @@ describe('what a finished run saves', () => {
 
 describe('previousMove', () => {
   it('restarts a timed step more than 2 s in', () => {
-    expect(previousMove({ index: 3, timerSeconds: 45, remainingMs: 42_900 })).toBe('restart');
+    expect(previousMove({ index: 3, timerSeconds: 45, timing: { source: 'button', remainingMs: 42_900 } })).toBe('restart');
   });
 
   it('goes back a step in a timed step\'s first 2 s, or from a step without a timer', () => {
-    expect(previousMove({ index: 3, timerSeconds: 45, remainingMs: 43_000 })).toBe('back');
-    expect(previousMove({ index: 3, timerSeconds: null, remainingMs: null })).toBe('back');
+    expect(previousMove({ index: 3, timerSeconds: 45, timing: { source: 'button', remainingMs: 43_000 } })).toBe('back');
+    expect(previousMove({ index: 3, timerSeconds: null, timing: { source: 'button', remainingMs: null } })).toBe('back');
   });
 
   it('does nothing on the first step in its first 2 s', () => {
-    expect(previousMove({ index: 0, timerSeconds: 90, remainingMs: 89_000 })).toBe('none');
-    expect(previousMove({ index: 0, timerSeconds: null, remainingMs: null })).toBe('none');
+    expect(previousMove({ index: 0, timerSeconds: 90, timing: { source: 'button', remainingMs: 89_000 } })).toBe('none');
+    expect(previousMove({ index: 0, timerSeconds: null, timing: { source: 'button', remainingMs: null } })).toBe('none');
   });
 });

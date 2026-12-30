@@ -17,6 +17,8 @@ export const TIME_ASCENT = FLEX_ASCENT;
 export const TIME_DESCENT = FLEX_DESCENT;
 /** Where the swell and flips turn, down from the top of the box (CSS transform-origin 50% 55%). */
 export const TIME_ORIGIN_Y = 0.55;
+/** Raise Roboto Flex's colon so its ink is centred on the figures. */
+export const TIME_COLON_RISE = 273 / 2048;
 
 /** The time box's width per font size, digits and padding. */
 export function timeBoxWidth(text: string): number {
