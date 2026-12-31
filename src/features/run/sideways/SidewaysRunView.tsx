@@ -169,7 +169,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     const toScene = scenesRef.current[to];
     // Reps going to the corner card take the step's name with them, into the card's label.
     const stepPlan = stepMotion.prepare(from, to, waits, waits ? (cardLabelsRef.current[from]?.name ?? null) : null);
-    const timePlan = time.prepare(steps[to], toScene, expiry, from === to);
+    const timePlan = time.prepare(steps[to], toScene, expiry);
     const buttonPlan = buttons.prepare(!!steps[from]?.timerSeconds, timePlan.total > 0);
     const { start: startStep } = stepMotion;
     const { start: startButtons } = buttons;

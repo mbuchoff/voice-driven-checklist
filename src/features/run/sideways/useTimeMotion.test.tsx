@@ -4,6 +4,8 @@ import type { DerivedValue, SharedValue } from 'react-native-reanimated';
 
 import { RUN_COLORS } from './runColors';
 import { computeScene } from './runScene';
+import { runningOut } from './runningOut';
+import type { StepMove } from '../types';
 import type { RunClock } from './useRunClock';
 import type { StepCountdown } from '../useStepCountdown';
 
@@ -62,7 +64,7 @@ function advance(ms: number) {
   act(() => { for (const tick of [...pending]) tick(ms); });
 }
 
-function arrival(from: number | null, to: number) {
+function renderTimeMotion(from: number | null, to: number) {
   const clock: RunClock = { elapsed: motionValue(0), pauseElapsed: motionValue(0), now: motionValue(0), paused: motionValue(false) };
   const unit = { width: 600, height: 320 };
   const steps = [from, to].map((timerSeconds, index) => ({
@@ -71,18 +73,30 @@ function arrival(from: number | null, to: number) {
   const scenes = steps.map((_, stepIndex) => computeScene({ unit, steps, stepIndex, widths: {}, repsEmHeight: null }));
   // Use unequal fitted timer geometry to exercise size and position interpolation.
   if (scenes[1].time) scenes[1].time = { ...scenes[1].time, cx: 360, fontSize: 140 };
-  const countdown = from ? { totalSeconds: from, remainingSeconds: from } as StepCountdown : null;
+  const countdown: StepCountdown | null = from == null ? null : {
+    totalSeconds: from,
+    remainingSeconds: from,
+    arrival: 0,
+    remainingNow: () => from * 1000,
+    subscribe: () => () => {},
+  };
   const stage = { left: 0, top: 0 };
   const shownIndex = { current: 0 };
   const lift = motionValue(0);
   const hook = renderHook<ReturnType<typeof useTimeMotion>, { paused: boolean }>(({ paused }) => useTimeMotion({
     colors: RUN_COLORS.light, clock, countdown, paused, scenes, stage, shownIndex, lift,
   }), { initialProps: { paused: false } });
-  act(() => {
+  const startNext = (expiry?: StepMove['expiry']) => act(() => {
     const { start, prepare } = hook.result.current;
-    start(prepare(steps[1], scenes[1], undefined, false));
+    start(prepare(steps[1], scenes[1], expiry));
   });
-  return hook;
+  return { ...hook, startNext };
+}
+
+function arrival(from: number | null, to: number) {
+  const run = renderTimeMotion(from, to);
+  run.startNext();
+  return run;
 }
 
 it('pausing as a countdown appears freezes it and leaves the remaining animation time for Resume', () => {
@@ -130,4 +144,59 @@ it.each([[8, 12, 1, 0], [12, 5, 0, 1]])('eases the space before the rightmost di
   expect(result.current.drawing.flip.value?.prefixReserve).toBeCloseTo(last, 3);
   advance(1);
   expect(result.current.drawing.flip.value).toBeNull();
+});
+
+it.each([12, 8])('eases digit size and background darkness over half a second when a %i-second step expires into a 5-second step', (from) => {
+  const { result, startNext } = renderTimeMotion(from, 5);
+  advance(from * 1000);
+  const before = result.current.focus.value;
+  expect(before.scale).toBeGreaterThan(2);
+
+  startNext('on-time');
+  expect(result.current.focus.value).toEqual(before);
+  expect(result.current.drawing.flip.value?.slots.at(-1)?.from).toBe('0');
+  advance(250);
+  const midway = result.current.focus.value;
+  const destination = runningOut(5_000, 5_000);
+  expect(midway.scale).toBeLessThan(before.scale);
+  expect(midway.scale).toBeGreaterThan(destination.scale);
+  advance(249);
+  expect(result.current.focus.value.scale).toBeGreaterThan(destination.scale);
+  advance(1);
+  expect(result.current.focus.value).toEqual(destination);
+});
+
+it.each([[9, '9'], [12, '2']] as const)(
+  'keeps digit size and background darkness at the start of Next from a %i-second step into a 5-second step',
+  (from, outgoingDigit) => {
+    const { result, startNext } = renderTimeMotion(from, 5);
+    advance(650);
+    const { scale } = result.current.drawing.look.value;
+    const { darkness } = result.current.focus.value;
+    expect(scale).not.toBe(1);
+    startNext();
+    expect(result.current.drawing.look.value.scale).toBe(scale);
+    expect(result.current.focus.value.darkness).toBe(darkness);
+    expect(result.current.drawing.flip.value?.slots.at(-1)?.from).toBe(outgoingDigit);
+  },
+);
+
+it('grows the countdown from normal size on a short first step', () => {
+  const { result } = renderTimeMotion(5, 5);
+  expect(result.current.focus.value).toMatchObject({ scale: 1, darkness: 0, blur: 0 });
+  advance(250);
+  expect(result.current.focus.value.scale).toBeGreaterThan(1);
+});
+
+it.each([
+  { when: 'after a step without a timer', from: null, expiry: undefined },
+  { when: 'on return after a timer expires in the background', from: 12, expiry: 'while-away' },
+] as const)('grows the countdown from normal size $when', ({ from, expiry }) => {
+  const { result, startNext } = renderTimeMotion(from, 5);
+  if (from) advance(from * 1000);
+  startNext(expiry);
+
+  expect(result.current.focus.value).toMatchObject({ scale: 1, darkness: 0, blur: 0 });
+  advance(250);
+  expect(result.current.focus.value.scale).toBeGreaterThan(1);
 });

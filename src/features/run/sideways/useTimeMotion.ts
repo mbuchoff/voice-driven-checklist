@@ -58,7 +58,6 @@ type TimePlan = {
   total: number;
   place: TimeFrame | null;
   expiry: StepMove['expiry'];
-  restart: boolean;
 };
 
 type Focus = ReturnType<typeof runningOut>;
@@ -226,11 +225,10 @@ export function useTimeMotion({
     });
   }, [frameScale, frameSize, frameT, frameX, frameY, scenes, shown, shownIndex, stage, total]);
 
-  const prepare = (to: Step, scene: Scene | undefined, expiry: StepMove['expiry'], restart: boolean): TimePlan => ({
+  const prepare = (to: Step, scene: Scene | undefined, expiry: StepMove['expiry']): TimePlan => ({
     total: (to.timerSeconds ?? 0) * 1000,
     place: timePlace(scene, stage),
     expiry,
-    restart,
   });
 
   const start = useMemo(() => (plan: TimePlan) => {
@@ -305,9 +303,13 @@ export function useTimeMotion({
         runPhase(appear, RECEDE_MS, paused, true);
       }
     }
-    focusFrom.value = plan.total > 0 && plan.total <= RUNNING_OUT_MS && !plan.restart
-      ? runningOut(RUNNING_OUT_MS)
-      : departure ?? oldFocus;
+    if (plan.total > 0 && plan.total <= RUNNING_OUT_MS) {
+      const hadVisibleTimer = wasTimed && plan.expiry !== 'while-away';
+      // Blend from the drawn size, including any resting swell before the last ten seconds.
+      focusFrom.value = hadVisibleTimer ? { ...oldFocus, scale: oldLook.scale } : runningOut(RUNNING_OUT_MS);
+    } else {
+      focusFrom.value = departure ?? oldFocus;
+    }
     runPhase(focusT, RUNNING_OUT_EASE_MS, paused, true);
   }, [
     appear, clockPaused, closing, colors.accent, focus, focusFrom, focusT, fraction, frame, frameFrom, frameScale, frameSize,
