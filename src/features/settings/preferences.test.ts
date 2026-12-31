@@ -37,9 +37,9 @@ describe('device preferences', () => {
     await runMigrations(database);
     const store = new SqliteDevicePreferenceStore(database);
     await store.saveListening(true);
-    await store.saveTheme('light');
-    await expect(store.load()).resolves.toMatchObject({ listening: true });
     await store.saveSound('ping');
+    await expect(store.load()).resolves.toMatchObject({ listening: true });
+    await store.saveTheme('light');
 
     await expect(store.load()).resolves.toEqual({
       theme: 'light',

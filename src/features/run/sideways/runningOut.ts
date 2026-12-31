@@ -1,5 +1,8 @@
 import { clamp01 } from './motionMath';
 import { cubicBezier } from './bezier';
+import { RUNNING_OUT_MS, RUNNING_OUT_SECONDS } from '../countdownTiming';
+
+export { RUNNING_OUT_MS, RUNNING_OUT_SECONDS } from '../countdownTiming';
 
 /**
  * The time's look: the clock text, the last ten seconds ("running out") and
@@ -13,15 +16,25 @@ export function formatClock(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-export const RUNNING_OUT_SECONDS = 10;
-export const RUNNING_OUT_MS = RUNNING_OUT_SECONDS * 1000;
 export const TIME_WEIGHT = 420;
+const TIME_WEIGHT_RANGE = TIME_WEIGHT - 220;
 export const TIME_WIDTH = 151;
 export const MAX_TIME_SCALE = 2.2;
 export const RUNNING_OUT_RED = '#e3262b';
 export const RUNNING_OUT_EASE_MS = 500;
 
 const CENTRE_EASING = cubicBezier(0.45, 0, 0.25, 1);
+
+function timeScale(approach: number) {
+  'worklet';
+  return 1 + (MAX_TIME_SCALE - 1) * approach;
+}
+
+/** The largest scale drawn by a sprite whose weight was rounded to the nearest step. */
+export function largestTimeScaleForWeight(weight: number, step: number) {
+  'worklet';
+  return timeScale(clamp01((TIME_WEIGHT - weight + step / 2) / TIME_WEIGHT_RANGE));
+}
 
 /** The last ten seconds bring the time forward while the view behind it falls away. */
 export function runningOut(remainingMs: number, totalMs = RUNNING_OUT_MS) {
@@ -30,8 +43,8 @@ export function runningOut(remainingMs: number, totalMs = RUNNING_OUT_MS) {
   const approach = Math.pow(progress, 1.5);
   return {
     approach,
-    scale: 1 + (MAX_TIME_SCALE - 1) * approach,
-    weight: 420 - 200 * approach,
+    scale: timeScale(approach),
+    weight: TIME_WEIGHT - TIME_WEIGHT_RANGE * approach,
     outline: 0.05 + 0.2 * approach,
     red: Math.pow(approach, 0.25),
     darkness: 0.9 * approach,
@@ -49,6 +62,8 @@ export function countdownFlipMs(seconds: number): number {
   'worklet';
   return 50 + 200 * clamp01((seconds - 1) / 9);
 }
+
+export const ZERO_FLIP_MS = countdownFlipMs(0);
 
 /** A colour's red, green and blue, from #rrggbb or rgb(r, g, b). */
 const channels = (color: string) => {

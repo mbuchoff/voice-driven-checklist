@@ -31,7 +31,9 @@ function setup(initial: Partial<Props> = {}) {
 }
 
 describe('useStepCountdown', () => {
+  const defaultAppState = AppState.currentState;
   beforeEach(() => {
+    AppState.currentState = 'active';
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-10-22T10:00:00Z'));
     jest.mocked(acquireCountdownWakeLock).mockClear();
@@ -39,6 +41,7 @@ describe('useStepCountdown', () => {
   });
 
   afterEach(() => {
+    AppState.currentState = defaultAppState;
     jest.useRealTimers();
     jest.restoreAllMocks();
   });
@@ -98,6 +101,21 @@ describe('useStepCountdown', () => {
 
     changeTo('active');
     expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('with Listening On, plays ticks in the background and reports that the timer expired while away', () => {
+    const appState = AppState.currentState;
+    AppState.currentState = 'background';
+    const play = jest.fn();
+    const { onExpire, unmount } = setup({ timerSeconds: 5, prepareTick: () => ({ play, cancel: jest.fn() }) });
+    try {
+      act(() => jest.advanceTimersByTime(5_000));
+      expect(play).toHaveBeenCalledTimes(4);
+      expect(onExpire.mock.calls).toEqual([[1, true]]);
+    } finally {
+      unmount();
+      AppState.currentState = appState;
+    }
   });
 
   it('holds a wake lock while a voice run is on a timed step, until the run moves on', () => {

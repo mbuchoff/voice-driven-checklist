@@ -3,9 +3,10 @@ import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'rea
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-import { LISTENING_ISSUE_TEXT, type ListeningIssue } from '@/src/services/speech/listening';
+import { LISTENING_ISSUE_TEXT } from '@/src/services/speech/listening';
 
 import { SPOKEN_PREVIOUS_WINDOW_MS } from '../runReducer';
+import type { RunListeningAccess } from '../types';
 import { EASE_IN_OUT } from './bezier';
 import { runFilter } from './runBlur';
 import { RUN_FONT } from './runFonts';
@@ -97,8 +98,7 @@ export function VoiceCard({
   open,
   state,
   timed,
-  voiceAvailable,
-  issue,
+  access,
   playbackAvailable,
   colors,
   insetRight,
@@ -107,8 +107,7 @@ export function VoiceCard({
   open: boolean;
   state: MicState;
   timed: boolean;
-  voiceAvailable: boolean;
-  issue: ListeningIssue | null;
+  access: Exclude<RunListeningAccess, { kind: 'off' }>;
   playbackAvailable: boolean;
   colors: RunColors;
   /** The screen's inset on the right (a cutout or navigation bar): the card keeps clear of it. */
@@ -134,7 +133,7 @@ export function VoiceCard({
       : 'go back a step'],
     ['Repeat', 'hear this step again'],
   ];
-  const heading = !voiceAvailable ? 'Listening is unavailable' : state === 'speaking' ? 'Speaking · then say' : 'Listening · say';
+  const heading = access.kind === 'unavailable' ? 'Listening is unavailable' : state === 'speaking' ? 'Speaking · then say' : 'Listening · say';
   return (
     <Animated.View pointerEvents="box-none" style={[StyleSheet.absoluteFill, layer]}>
       <Animated.View
@@ -177,7 +176,7 @@ export function VoiceCard({
         <Text style={{ marginBottom: 8, fontFamily: RUN_FONT.text700, fontSize: 12, letterSpacing: 0.96, textTransform: 'uppercase', color: colors.muted }}>
           {heading}
         </Text>
-        {voiceAvailable ? (
+        {access.kind === 'available' ? (
           rows.map(([word, what]) => (
             <View key={word} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingVertical: 6 }}>
               <Text style={{ minWidth: 86, fontFamily: RUN_FONT.text700, fontSize: 19, color: colors.text }}>“{word}”</Text>
@@ -186,8 +185,8 @@ export function VoiceCard({
           ))
         ) : (
           <Text testID="voice-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
-            {LISTENING_ISSUE_TEXT[issue ?? 'recognizer']} The buttons still work.
-            {issue && issue !== 'recognizer' ? ' Open Settings → Listening to fix it.' : ''}
+            {LISTENING_ISSUE_TEXT[access.issue]} The buttons still work.
+            {access.issue !== 'recognizer' ? ' Open Settings → Listening to fix it.' : ''}
           </Text>
         )}
         {!playbackAvailable ? (

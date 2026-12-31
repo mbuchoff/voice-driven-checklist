@@ -31,19 +31,21 @@ import {
   RUNNING_OUT_RED,
   RUNNING_OUT_SECONDS,
   runningOut,
+  ZERO_FLIP_MS,
 } from './runningOut';
 import type { Scene } from './runScene';
 import { STEP_MOVE_MS } from './stepMoves';
-import type { TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
+import { TIME_RECEDE_MS, type TimeDrawing, type TimeFrame, type TimeLook } from './timeDrawing';
 import { TIME_GLYPH_SIZE } from './timeMetrics';
 import { BLINK_MS, GLOW_MS, pingPong, SWELL_MS, type RunClock } from './useRunClock';
 
 const FLIP_MS = 900;
-const RECEDE_MS = 400;
 const PREFIX_CLOSE_MS = 400;
 const LINEAR = { easing: Easing.linear, reduceMotion: ReduceMotion.Never };
 
-function runPhase(phase: SharedValue<number>, duration: number, paused: boolean, start = false) {
+type MotionPhase = readonly [progress: SharedValue<number>, duration: number];
+
+function runPhase([phase, duration]: MotionPhase, paused: boolean, start = false) {
   'worklet';
   if (start) phase.value = 0;
   else if (paused) cancelAnimation(phase);
@@ -58,10 +60,16 @@ type TimePlan = {
   total: number;
   place: TimeFrame | null;
   expiry: StepMove['expiry'];
+  restart: boolean;
 };
 
 type Focus = ReturnType<typeof runningOut>;
-type Handoff = { slots: ReturnType<typeof digitFlipPlan>; fromReserve: number; toReserve: number };
+type Handoff = {
+  slots: ReturnType<typeof digitFlipPlan>;
+  zeroSlots: ReturnType<typeof countdownFlipPlan> | null;
+  fromReserve: number;
+  toReserve: number;
+};
 type TickFlip = { start: number; duration: number; slots: ReturnType<typeof countdownFlipPlan> };
 
 export function useTimeMotion({
@@ -105,7 +113,16 @@ export function useTimeMotion({
   const ghostT = useSharedValue(1);
   const focusFrom = useSharedValue<Focus | null>(null);
   const focusT = useSharedValue(1);
+  const restingFrom = useSharedValue(0);
   const controlsDarkening = useSharedValue(paused ? 0 : 1);
+  const phases = useMemo(() => ({
+    focus: [focusT, RUNNING_OUT_EASE_MS],
+    handoff: [handoffT, FLIP_MS],
+    frame: [frameT, STEP_MOVE_MS],
+    appear: [appear, TIME_RECEDE_MS],
+    ghost: [ghostT, TIME_RECEDE_MS],
+    closing: [closing, PREFIX_CLOSE_MS],
+  } as const), [appear, closing, focusT, frameT, ghostT, handoffT]);
 
   const ghost = useDerivedValue(() => ghostT.value < 1 ? ghostFrom.value : null);
   const frame = useDerivedValue<TimeFrame>(() => {
@@ -140,7 +157,11 @@ export function useTimeMotion({
   });
 
   // Settle the resting swell and glow on the way into the last ten seconds.
-  const resting = useDerivedValue(() => clamp01((remaining.value - RUNNING_OUT_MS) / 350));
+  const resting = useDerivedValue(() => {
+    const target = clamp01((remaining.value - RUNNING_OUT_MS) / 350);
+    const phase = focusT.value;
+    return phase < 1 ? lerp(restingFrom.value, target, GLIDE(phase)) : target;
+  });
   const look = useDerivedValue<TimeLook>(() => {
     const current = focus.value;
     const rest = resting.value;
@@ -168,12 +189,18 @@ export function useTimeMotion({
   const steadyGlow = useDerivedValue(() => resting.value === 0);
   const flip = useDerivedValue(() => {
     const move = handoff.value;
-    const phase = handoffT.value;
-    if (move && phase < 1) return {
-      slots: move.slots,
-      elapsed: phase * FLIP_MS,
-      prefixReserve: lerp(move.fromReserve, move.toReserve, GLIDE(phase)),
-    };
+    if (move && handoffT.value < 1) {
+      const elapsed = handoffT.value * FLIP_MS;
+      const zeroMs = move.zeroSlots ? ZERO_FLIP_MS : 0;
+      if (move.zeroSlots && elapsed < zeroMs) {
+        return { slots: move.zeroSlots, elapsed, prefixReserve: move.fromReserve };
+      }
+      return {
+        slots: move.slots,
+        elapsed: elapsed - zeroMs,
+        prefixReserve: lerp(move.fromReserve, move.toReserve, GLIDE((elapsed - zeroMs) / (FLIP_MS - zeroMs))),
+      };
+    }
     const tick = tickFlip.value;
     if (!tick) return null;
     const elapsed = tick.start - remaining.value;
@@ -195,7 +222,7 @@ export function useTimeMotion({
       } else {
         tickFlip.value = null;
         if (previous === seconds + 1 && was.length > next.length && next.length > 1 && handoffT.value >= 1) {
-          runPhase(closing, PREFIX_CLOSE_MS, clockPaused.value, true);
+          runPhase(phases.closing, clockPaused.value, true);
         }
       }
     },
@@ -225,41 +252,39 @@ export function useTimeMotion({
     });
   }, [frameScale, frameSize, frameT, frameX, frameY, scenes, shown, shownIndex, stage, total]);
 
-  const prepare = (to: Step, scene: Scene | undefined, expiry: StepMove['expiry']): TimePlan => ({
+  const prepare = (to: Step, scene: Scene | undefined, expiry: StepMove['expiry'], restart: boolean): TimePlan => ({
     total: (to.timerSeconds ?? 0) * 1000,
     place: timePlace(scene, stage),
     expiry,
+    restart,
   });
 
   const start = useMemo(() => (plan: TimePlan) => {
     'worklet';
     const wasTimed = shown.value;
-    const oldText = plan.expiry ? '0' : text.value;
+    const zeroSlots = wasTimed && plan.expiry === 'on-time' ? countdownFlipPlan(text.value, '0', ZERO_FLIP_MS) : null;
+    const oldText = zeroSlots ? '0' : text.value;
     const oldFraction = plan.expiry ? 0 : fraction.value;
     const oldLook = look.value;
     const oldFocus = focus.value;
+    const oldResting = resting.value;
     const oldFrame = frame.value;
-    const oldHandoff = handoff.value;
-    const oldReserve = oldHandoff && handoffT.value < 1
-      ? lerp(oldHandoff.fromReserve, oldHandoff.toReserve, GLIDE(handoffT.value))
-      : Number(oldText.length === 1);
+    const oldReserve = flip.value?.prefixReserve ?? Number(oldText.length === 1);
     const paused = clockPaused.value;
-    const departure = plan.expiry === 'while-away' ? runningOut(RUNNING_OUT_MS)
-      : plan.expiry === 'on-time' ? runningOut(0, total.value) : null;
+    const restartingPaused = paused && plan.restart;
+    const away = plan.expiry === 'while-away';
+    const departure = away ? runningOut(RUNNING_OUT_MS) : null;
 
     cancelAnimation(remaining);
     tickFlip.value = null;
-    closing.value = 1;
     ghostFrom.value = null;
-    ghostT.value = 1;
     handoff.value = null;
-    handoffT.value = 1;
-    frameT.value = 1;
-    focusT.value = 1;
+    for (const [phase] of Object.values(phases)) phase.value = 1;
 
     if (wasTimed && !plan.place) {
       ghostFrom.value = {
         text: oldText,
+        zeroSlots,
         fraction: oldFraction,
         frame: oldFrame,
         lift: lift.value,
@@ -270,11 +295,11 @@ export function useTimeMotion({
           center: departure.center,
           weight: departure.weight,
           outline: departure.outline,
-          color: departure.red > 0 ? RUNNING_OUT_RED : colors.accent,
+          color: colors.accent,
           opacity: 1,
         } : oldLook,
       };
-      runPhase(ghostT, RECEDE_MS, paused, true);
+      runPhase(phases.ghost, paused, true);
     }
 
     total.value = plan.total;
@@ -284,36 +309,33 @@ export function useTimeMotion({
       const { x, y, fontSize, scale } = plan.place;
       const next = countdownText(plan.total / 1000);
       text.value = next;
-      appear.value = 1;
       frameX.value = x;
       frameY.value = y;
       frameSize.value = fontSize;
       frameScale.value = scale;
-      if (wasTimed) {
+      if (wasTimed && !restartingPaused) {
         ringFrom.value = oldFraction;
         handoff.value = {
-          slots: digitFlipPlan(oldText, next, FLIP_MS),
+          slots: digitFlipPlan(oldText, next, FLIP_MS - (zeroSlots ? ZERO_FLIP_MS : 0)),
+          zeroSlots,
           fromReserve: oldReserve,
           toReserve: Number(next.length === 1),
         };
-        runPhase(handoffT, FLIP_MS, paused, true);
+        runPhase(phases.handoff, paused, true);
         frameFrom.value = oldFrame;
-        runPhase(frameT, STEP_MOVE_MS, paused, true);
-      } else {
-        runPhase(appear, RECEDE_MS, paused, true);
+        runPhase(phases.frame, paused, true);
+      } else if (!wasTimed) {
+        runPhase(phases.appear, paused, true);
       }
     }
-    if (plan.total > 0 && plan.total <= RUNNING_OUT_MS) {
-      const hadVisibleTimer = wasTimed && plan.expiry !== 'while-away';
-      // Blend from the drawn size, including any resting swell before the last ten seconds.
-      focusFrom.value = hadVisibleTimer ? { ...oldFocus, scale: oldLook.scale } : runningOut(RUNNING_OUT_MS);
-    } else {
-      focusFrom.value = departure ?? oldFocus;
-    }
-    runPhase(focusT, RUNNING_OUT_EASE_MS, paused, true);
+    const startsFromRest = away || (!wasTimed && plan.total > 0 && plan.total <= RUNNING_OUT_MS);
+    focusFrom.value = startsFromRest ? runningOut(RUNNING_OUT_MS) : oldFocus;
+    restingFrom.value = startsFromRest ? 0 : oldResting;
+    // Restart updates the held number and ring immediately and settles its look without ticking or flipping.
+    runPhase(phases.focus, paused && !restartingPaused, true);
   }, [
-    appear, clockPaused, closing, colors.accent, focus, focusFrom, focusT, fraction, frame, frameFrom, frameScale, frameSize,
-    frameT, frameX, frameY, ghostFrom, ghostT, handoff, handoffT, lift, look, remaining, ringFrom, shown, text, tickFlip, total,
+    clockPaused, colors.accent, flip, focus, focusFrom, fraction, frame, frameFrom, frameScale, frameSize,
+    frameX, frameY, ghostFrom, handoff, lift, look, phases, remaining, resting, restingFrom, ringFrom, shown, text, tickFlip, total,
   ]);
 
   const arrival = countdown?.arrival;
@@ -325,12 +347,7 @@ export function useTimeMotion({
     if (alreadyPaused !== paused) clockPaused.value = paused;
     if (alreadyPaused !== paused) {
       controlsDarkening.value = withTiming(paused ? 0 : 1, { duration: 250, ...LINEAR });
-      runPhase(focusT, RUNNING_OUT_EASE_MS, paused);
-      runPhase(handoffT, FLIP_MS, paused);
-      runPhase(frameT, STEP_MOVE_MS, paused);
-      runPhase(appear, RECEDE_MS, paused);
-      runPhase(ghostT, RECEDE_MS, paused);
-      runPhase(closing, PREFIX_CLOSE_MS, paused);
+      for (const phase of Object.values(phases)) runPhase(phase, paused);
     }
     if (ms == null) return;
     if (paused) {
@@ -339,7 +356,8 @@ export function useTimeMotion({
     }
     if (enteringForeground && ms > 0 && ms < RUNNING_OUT_MS) {
       focusFrom.value = runningOut(RUNNING_OUT_MS);
-      runPhase(focusT, RUNNING_OUT_EASE_MS, false, true);
+      restingFrom.value = 0;
+      runPhase(phases.focus, false, true);
     }
     if (ms <= 0) return;
     // Reanimated can reuse the previous start time when the target stays zero.
@@ -347,7 +365,7 @@ export function useTimeMotion({
     if (!restart && !alreadyPaused && !enteringForeground && Math.abs(remaining.value - ms) <= 32) return;
     remaining.value = ms;
     remaining.value = withTiming(0, { duration: ms, ...LINEAR });
-  }, [appear, clockPaused, closing, controlsDarkening, focusFrom, focusT, frameT, ghostT, handoffT, remaining]);
+  }, [clockPaused, controlsDarkening, focusFrom, phases, remaining, restingFrom]);
   useLayoutEffect(() => {
     scheduleOnUI(syncClock, remainingNow?.(), paused, false, true);
     return subscribe?.((ms, returning) => scheduleOnUI(syncClock, ms, paused, returning));
@@ -358,7 +376,7 @@ export function useTimeMotion({
     scheduleOnUI(() => {
       'worklet';
       focusFrom.value = runningOut(RUNNING_OUT_MS);
-      runPhase(focusT, RUNNING_OUT_EASE_MS, clockPaused.value, true);
+      runPhase(phases.focus, clockPaused.value, true);
     });
     // Subsequent arrivals use start(), alongside their step motion.
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -58,9 +58,9 @@ function withReps(state: RoutineRunState, index: number, change: Partial<StepRun
   return { ...state, reps };
 }
 
-function statusForActiveStep(state: Pick<RoutineRunState, 'spokenPlaybackAvailable' | 'voiceControlAvailable'>): RunStatus {
+function statusForActiveStep(state: RunAvailability): RunStatus {
   if (state.spokenPlaybackAvailable) return 'speaking';
-  if (state.voiceControlAvailable) return 'listening';
+  if (state.listeningAccess.kind === 'available') return 'listening';
   return 'manual';
 }
 
@@ -81,8 +81,7 @@ export function initialRunState(
     status: statusForActiveStep(options),
     snapshot,
     currentStepIndex: 0,
-    voiceControlAvailable: options.voiceControlAvailable,
-    voiceIssue: options.voiceIssue ?? null,
+    listeningAccess: options.listeningAccess,
     spokenPlaybackAvailable: options.spokenPlaybackAvailable,
     latestRecognizedPhrase: '',
     playbackTick: 1,
@@ -176,10 +175,10 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
     }
 
     case 'VOICE_UNAVAILABLE': {
+      if (state.listeningAccess.kind !== 'available') return state;
       return {
         ...state,
-        voiceControlAvailable: false,
-        voiceIssue: action.issue,
+        listeningAccess: { kind: 'unavailable', issue: action.issue },
         latestRecognizedPhrase: '',
         status: state.status === 'listening' ? 'manual' : state.status,
       };
@@ -188,7 +187,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
     case 'PLAYBACK_UNAVAILABLE': {
       const status =
         state.status === 'speaking'
-          ? state.voiceControlAvailable
+          ? state.listeningAccess.kind === 'available'
             ? 'listening'
             : 'manual'
           : state.status;
@@ -197,7 +196,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
 
     case 'PLAYBACK_FINISHED': {
       if (state.status !== 'speaking') return state;
-      return { ...state, status: state.voiceControlAvailable ? 'listening' : 'manual' };
+      return { ...state, status: state.listeningAccess.kind === 'available' ? 'listening' : 'manual' };
     }
   }
 }

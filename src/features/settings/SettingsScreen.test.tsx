@@ -1,5 +1,6 @@
+import notifee, { AuthorizationStatus } from '@notifee/react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { Alert, AppState, Platform, type AppStateStatus } from 'react-native';
 
 import { runMigrations } from '@/src/db/migrations';
 import type { AccountContextValue } from '@/src/features/account/AccountProvider';
@@ -33,6 +34,38 @@ const exportBackupFileMock = exportBackupFile as jest.MockedFunction<
 const pickBackupFileMock = pickBackupFile as jest.MockedFunction<
   typeof pickBackupFile
 >;
+
+function mockAndroidListeningPermissions() {
+  const platform = Object.getOwnPropertyDescriptors(Platform);
+  Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+  Object.defineProperty(Platform, 'Version', { configurable: true, value: 33 });
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  const appState = Object.getOwnPropertyDescriptor(AppState, 'addEventListener')!;
+  const listen: typeof AppState.addEventListener = (event, listener) => {
+    if (event === 'change') listeners.add(listener);
+    return { remove: () => { listeners.delete(listener); } };
+  };
+  Object.defineProperty(AppState, 'addEventListener', { configurable: true, value: listen });
+  const settings = jest.mocked(notifee.getNotificationSettings);
+  const request = jest.mocked(notifee.requestPermission);
+  const notifications = (status: AuthorizationStatus) => {
+    const result = { authorizationStatus: status } as Awaited<ReturnType<typeof notifee.getNotificationSettings>>;
+    settings.mockResolvedValue(result);
+    request.mockResolvedValue(result);
+    return result;
+  };
+  return {
+    request,
+    notifications,
+    returnFromSettings: () => act(async () => { for (const listener of listeners) listener('active'); }),
+    restore: () => {
+      Object.defineProperty(AppState, 'addEventListener', appState);
+      Object.defineProperties(Platform, { OS: platform.OS, Version: platform.Version });
+      settings.mockReset();
+      request.mockReset();
+    },
+  };
+}
 
 function accountValue(
   state: AccountState,
@@ -133,6 +166,62 @@ describe('SettingsContent', () => {
     await expect(store.load()).resolves.toMatchObject({ listening: false });
   });
 
+  it('clears the Android settings link on return after notifications are restored while Listening stays Off', async () => {
+    const android = mockAndroidListeningPermissions();
+    android.notifications(AuthorizationStatus.DENIED);
+    try {
+      const { store } = await renderSettings();
+      await act(async () => fireEvent.press(screen.getByRole('button', { name: /^on\./i })));
+      const settings = await screen.findByRole('button', { name: 'Open Android settings' });
+      await act(async () => fireEvent.press(settings));
+      expect(notifee.openNotificationSettings).toHaveBeenCalledWith(undefined);
+
+      android.notifications(AuthorizationStatus.AUTHORIZED);
+      await android.returnFromSettings();
+      expect(screen.queryByRole('button', { name: 'Open Android settings' })).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('button', { name: /^off\./i, selected: true })).toBeOnTheScreen();
+      expect(android.request).toHaveBeenCalledTimes(1);
+      await expect(store.load()).resolves.toMatchObject({ listening: false });
+    } finally {
+      android.restore();
+    }
+  });
+
+  it('saves Listening On only after microphone and notification grants and remembers Off after reopening Settings', async () => {
+    const android = mockAndroidListeningPermissions();
+    const database = createTestDatabase();
+    const store = new SqliteDevicePreferenceStore(database);
+    try {
+      const denied = android.notifications(AuthorizationStatus.DENIED);
+      let finishRequest: (result: typeof denied) => void = () => {};
+      android.request.mockImplementationOnce(() => new Promise((resolve) => { finishRequest = resolve; }));
+      const initial = await renderSettings({ database, store });
+
+      fireEvent.press(screen.getByRole('button', { name: /^on\./i }));
+      await waitFor(() => expect(android.request).toHaveBeenCalledTimes(1));
+      await expect(store.load()).resolves.toMatchObject({ listening: false });
+      await act(async () => finishRequest(denied));
+      expect(screen.getByRole('alert')).toHaveTextContent(/allow notifications/i);
+      await expect(store.load()).resolves.toMatchObject({ listening: false });
+
+      android.notifications(AuthorizationStatus.AUTHORIZED);
+      await act(async () => fireEvent.press(screen.getByRole('button', { name: /^on\./i })));
+      await expect(store.load()).resolves.toMatchObject({ listening: true });
+      initial.unmount();
+      const afterOn = await renderSettings({ database, store: new SqliteDevicePreferenceStore(database) });
+      expect(screen.getByRole('button', { name: /^on\./i, selected: true })).toBeOnTheScreen();
+
+      await act(async () => fireEvent.press(screen.getByRole('button', { name: /^off\./i })));
+      await expect(store.load()).resolves.toMatchObject({ listening: false });
+      afterOn.unmount();
+      await renderSettings({ database, store: new SqliteDevicePreferenceStore(database) });
+      expect(screen.getByRole('button', { name: /^off\./i, selected: true })).toBeOnTheScreen();
+    } finally {
+      android.restore();
+    }
+  });
+
   it('offers device theme, step sound, backup, and account settings', async () => {
     await renderSettings();
 
@@ -220,17 +309,19 @@ describe('SettingsContent', () => {
     });
   });
 
-  it('imports a selected routine backup and leaves preferences untouched', async () => {
+  it.each([true, false])('preserves the device settings on backup import (device Listening On: %s)', async (listening) => {
     const database = createTestDatabase();
     await runMigrations(database);
     const store = new SqliteDevicePreferenceStore(database);
     await store.saveTheme('dark');
     await store.saveSound('ping');
-    await store.saveListening(true);
+    await store.saveListening(listening);
+    await store.dismissRoutineReorderHint();
+    const backup = JSON.parse(serializeBackup([
+      { title: 'Imported checklist', steps: [{ text: 'Review' }] },
+    ]));
     pickBackupFileMock.mockResolvedValue(
-      serializeBackup([
-        { title: 'Imported checklist', steps: [{ text: 'Review' }] },
-      ]),
+      JSON.stringify({ ...backup, listening: !listening, devicePreferences: { listening: !listening, routineReorderHintDismissed: false } }),
     );
     await renderSettings({ database, store });
 
@@ -244,8 +335,8 @@ describe('SettingsContent', () => {
     await expect(new SqliteDevicePreferenceStore(database).load()).resolves.toEqual({
       theme: 'dark',
       sound: 'ping',
-      routineReorderHintDismissed: false,
-      listening: true,
+      routineReorderHintDismissed: true,
+      listening,
     });
   });
 

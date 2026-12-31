@@ -33,11 +33,14 @@ async function advance(ms: number) {
 }
 
 describe('RunScreen countdowns', () => {
+  const defaultAppState = AppState.currentState;
   beforeEach(() => {
+    AppState.currentState = 'active';
     jest.useFakeTimers();
   });
 
   afterEach(() => {
+    AppState.currentState = defaultAppState;
     jest.useRealTimers();
   });
 
@@ -95,9 +98,14 @@ describe('RunScreen countdowns', () => {
     expect(heard).toHaveBeenCalledTimes(1);
   });
 
-  it('with Listening Off, returning to the app after the countdown ends plays the Next sound without replaying missed ticks', async () => {
+  it.each([
+    { when: 'starts in front', opensInBackground: false },
+    { when: 'starts in the background', opensInBackground: true },
+  ])('with Listening Off, an expired timer advances once on return without background ticks when the run $when', async ({ opensInBackground }) => {
     const listeners: ((state: 'active' | 'background') => void)[] = [];
     const original = Object.getOwnPropertyDescriptor(AppState, 'addEventListener')!;
+    const originalState = AppState.currentState;
+    AppState.currentState = opensInBackground ? 'background' : 'active';
     Object.defineProperty(AppState, 'addEventListener', {
       configurable: true,
       value: (event: string, listener: (state: 'active' | 'background') => void) => {
@@ -109,15 +117,14 @@ describe('RunScreen countdowns', () => {
     const play = jest.fn();
     const onCue = jest.fn();
     const unmount = setupRunScreen({
-      listening: false,
-      initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: false },
+      initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'off' } as const },
       snapshot: timed,
       prepareTick: () => ({ play, cancel: () => {} }),
       onCue,
     }).unmount;
     try {
       await advance(0);
-      changeTo('background');
+      if (!opensInBackground) changeTo('background');
       await advance(7000);
       expect(play).not.toHaveBeenCalled();
       expect(onCue).not.toHaveBeenCalled();
@@ -127,8 +134,29 @@ describe('RunScreen countdowns', () => {
       expect(play).not.toHaveBeenCalled();
     } finally {
       unmount();
+      AppState.currentState = originalState;
       Object.defineProperty(AppState, 'addEventListener', original);
     }
+  });
+
+  it('Next cancels the queued tick and schedules no more ticks for the step it left', async () => {
+    const play = jest.fn();
+    const cancel = jest.fn();
+    const prepareTick = jest.fn(() => ({ play, cancel }));
+    setupRunScreen({ snapshot: timed, prepareTick });
+    await advance(0);
+    await advance(975);
+    expect(prepareTick).toHaveBeenCalledTimes(1);
+
+    // Let the scheduled playback and next preparation come due before React cleans up the old step.
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('manual-next'));
+      jest.advanceTimersByTime(1_100);
+    });
+    expect(screen.getByTestId('run-step-1')).toBeOnTheScreen();
+    expect(play).not.toHaveBeenCalled();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(prepareTick).toHaveBeenCalledTimes(1);
   });
 
   describe('when "next" and zero come together', () => {
@@ -255,10 +283,11 @@ describe('RunScreen countdowns', () => {
       expect(timeLeft()).toBe('5 seconds left');
     });
 
-    it('dims Previous straight after it restarts the first step\'s timer', async () => {
+    it.each([false, true])('Restart the timer restores the first step’s full time and disables Previous (starts paused: %s)', async (paused) => {
       setupRunScreen({ snapshot: timed });
       await advance(0);
       await advance(3000);
+      if (paused) fireEvent.press(screen.getByRole('button', { name: 'Pause' }));
 
       fireEvent.press(screen.getByTestId('manual-previous'));
       await advance(0);
@@ -266,6 +295,11 @@ describe('RunScreen countdowns', () => {
       expect(timeLeft()).toBe('5 seconds left');
       expect(screen.getByTestId('manual-previous')).toHaveProp('accessibilityLabel', 'Previous');
       expect(screen.getByTestId('manual-previous')).toHaveProp('accessibilityState', { disabled: true });
+      if (paused) {
+        expect(screen.getByRole('button', { name: 'Resume' })).toBeOnTheScreen();
+        await advance(6000);
+        expect(timeLeft()).toBe('5 seconds left');
+      }
     });
 
     it('goes back a step in the first 2 s', async () => {

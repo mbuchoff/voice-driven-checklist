@@ -30,7 +30,6 @@ type LoadState =
   | {
       kind: 'ready';
       snapshot: RoutineRunSnapshot;
-      listening: boolean;
       initialAvailability: RunScreenProps['initialAvailability'];
     };
 
@@ -108,11 +107,10 @@ export default function RunRoute() {
       setLoadState({
         kind: 'ready',
         snapshot,
-        listening,
         initialAvailability: {
           spokenPlaybackAvailable: playbackAvail,
-          voiceControlAvailable: listening && voiceIssue === null,
-          voiceIssue,
+          listeningAccess: !listening ? { kind: 'off' }
+            : voiceIssue ? { kind: 'unavailable', issue: voiceIssue } : { kind: 'available' },
         },
       });
     })();
@@ -140,7 +138,7 @@ export default function RunRoute() {
     };
   }, [stopRunResourcesInBackground]);
 
-  const voiceAvailable = loadState.kind === 'ready' && loadState.initialAvailability.voiceControlAvailable;
+  const voiceAvailable = loadState.kind === 'ready' && loadState.initialAvailability.listeningAccess.kind === 'available';
   useEffect(() => voiceAvailable ? setListeningNotificationStopHandler(exitRun) : undefined, [exitRun, voiceAvailable]);
 
   // A run is sideways, either way round, with no status bar; the rest of the app is upright.
@@ -214,9 +212,8 @@ export default function RunRoute() {
 
   return (
     <RunScreen
-      key={`${id}:${loadState.listening}`}
+      key={`${id}:${loadState.initialAvailability.listeningAccess.kind !== 'off'}`}
       snapshot={loadState.snapshot}
-      listening={loadState.listening}
       playback={adapters.playback}
       recognition={adapters.recognition}
       initialAvailability={loadState.initialAvailability}

@@ -38,11 +38,10 @@ describe('regression: snapshot survives source deletion mid-run', () => {
 
     render(
       <RunScreen
-        listening
         snapshot={snapshot}
         playback={playback}
         recognition={recognition}
-        initialAvailability={{ spokenPlaybackAvailable: true, voiceControlAvailable: true }}
+        initialAvailability={{ spokenPlaybackAvailable: true, listeningAccess: { kind: 'available' } }}
         onExit={onExit}
         onRequestStop={onRequestStop}
         onCompletion={onCompletion}

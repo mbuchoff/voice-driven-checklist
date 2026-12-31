@@ -31,7 +31,6 @@ type RunRenderOptions = Partial<
     | 'onVoiceRunStop'
     | 'watchVoiceAccess'
     | 'initialAvailability'
-    | 'listening'
     | 'onCue'
     | 'prepareTick'
     | 'screenReaderEnabled'
@@ -50,9 +49,9 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
   const onExit = options.onExit ?? jest.fn();
   const onRequestStop = options.onRequestStop ?? jest.fn();
   const onCompletion = options.onCompletion ?? jest.fn();
-  const initialAvailability = options.initialAvailability ?? {
+  const initialAvailability: RunScreenProps['initialAvailability'] = options.initialAvailability ?? {
     spokenPlaybackAvailable: true,
-    voiceControlAvailable: true,
+    listeningAccess: { kind: 'available' },
   };
 
   const utils = render(
@@ -60,7 +59,6 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
     <DevicePreferencesProvider store={new MemoryDevicePreferenceStore()}>
       <RunScreen
         snapshot={options.snapshot ?? runSnapshot}
-        listening={options.listening ?? true}
         playback={playback}
         recognition={recognition}
         initialAvailability={initialAvailability}

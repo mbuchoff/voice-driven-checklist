@@ -35,7 +35,8 @@ type Options = {
   publishTimeLeft?: boolean;
   /** Called once when the countdown for `arrival` reaches zero. */
   onExpire: (arrival: number, whileAway?: true) => void;
-  prepareTick?: (arrival: number) => PreparedTick | null;
+  prepareTick?: () => PreparedTick | null;
+  isArrivalCurrent?: (arrival: number) => boolean;
 };
 
 export type StepCountdown = {
@@ -65,6 +66,7 @@ export function useStepCountdown({
   publishTimeLeft = true,
   onExpire,
   prepareTick,
+  isArrivalCurrent,
 }: Options): StepCountdown | null {
   // A change to the spoken second marks its label for a render.
   const [, setPublishedSecond] = useState<{ arrival: number; seconds: number } | null>(null);
@@ -81,8 +83,7 @@ export function useStepCountdown({
   backgroundRef.current = keepsRunningInBackground;
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
-  // The run screen opens in front; app state changes keep this current.
-  const inFrontRef = useRef(true);
+  const inFrontRef = useRef(AppState.currentState == null || AppState.currentState === 'active');
   // The current countdown's check, run again when the app comes back to front.
   const tickRef = useRef<((returning?: true) => void) | null>(null);
   const armSoundsRef = useRef<(() => void) | null>(null);
@@ -100,15 +101,16 @@ export function useStepCountdown({
   shownRef.current = { arrival, seconds };
 
   useEffect(() => {
-    const subscription = AppState.addEventListener('change', (state) => {
-      const inFront = state === 'active';
+    const update = (inFront: boolean) => {
       const returned = inFront && !inFrontRef.current;
       if (inFront === inFrontRef.current) return;
       inFrontRef.current = inFront;
       if (returned) tickRef.current?.(true);
       // Voice runs keep their existing schedule through a screen lock.
       if (!backgroundRef.current) armSoundsRef.current?.();
-    });
+    };
+    const subscription = AppState.addEventListener('change', (state) => update(state === 'active'));
+    update(AppState.currentState == null || AppState.currentState === 'active');
     return () => subscription.remove();
   }, []);
 
@@ -142,7 +144,7 @@ export function useStepCountdown({
       // app was in the background moves the run on once it's back in front.
       if (!backgroundRef.current && !inFrontRef.current) return;
       fired = true;
-      if (returning) onExpireRef.current(arrival, true);
+      if (returning || !inFrontRef.current) onExpireRef.current(arrival, true);
       else onExpireRef.current(arrival);
     };
     tickRef.current = tick;
@@ -168,12 +170,13 @@ export function useStepCountdown({
   useEffect(() => {
     if (!seconds || !prepareTick || paused) return;
     let cancel = () => {};
-    const canPlay = () => !pausedRef.current && (backgroundRef.current || inFrontRef.current);
+    const canPlay = () => shownRef.current.arrival === arrival && isArrivalCurrent?.(arrival) !== false
+      && !pausedRef.current && (backgroundRef.current || inFrontRef.current);
     const arm = () => {
       cancel();
       cancel = scheduleCountdownTicks({
         deadline: deadlineRef.current,
-        prepare: () => prepareTick(arrival),
+        prepare: prepareTick,
         canPlay,
       });
     };
@@ -183,7 +186,7 @@ export function useStepCountdown({
       cancel();
       if (armSoundsRef.current === arm) armSoundsRef.current = null;
     };
-  }, [arrival, keepsRunningInBackground, paused, prepareTick, seconds]);
+  }, [arrival, isArrivalCurrent, keepsRunningInBackground, paused, prepareTick, seconds]);
 
   // A voice run holds a wake lock while it's on a timed step, from arrival
   // until it moves on (the next step's lock takes over without a gap), and

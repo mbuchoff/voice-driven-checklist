@@ -1,5 +1,6 @@
-import notifee from '@notifee/react-native';
-import { fireEvent, screen } from '@testing-library/react-native';
+import notifee, { AuthorizationStatus } from '@notifee/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 import RunRoute from '@/app/run/[id]';
 import { runMigrations } from '@/src/db/migrations';
@@ -11,17 +12,20 @@ import { createTestDatabase } from '@/src/test/createTestDatabase';
 import { renderWithDatabase } from '@/src/test/renderWithDatabase';
 
 let mockRoutineId: string;
+const mockReplace = jest.fn();
 jest.mock('expo-audio', () => ({ createAudioPlayer: jest.fn() }));
 jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
   useLocalSearchParams: () => ({ id: mockRoutineId }),
-  useRouter: () => ({ replace: jest.fn() }),
+  useRouter: () => ({ replace: mockReplace }),
 }));
 jest.mock('@/src/services/speech/createSpeechAdapters', () => ({
   createSpeechAdapters: jest.fn(),
 }));
 
-async function openRun({ playbackAvailable, listening = false }: { playbackAvailable: boolean; listening?: boolean }) {
+async function openRun({ playbackAvailable, listening = false, micGranted = true }: {
+  playbackAvailable: boolean; listening?: boolean; micGranted?: boolean;
+}) {
   const database = createTestDatabase();
   await runMigrations(database);
   const routine = await createRoutine(database, {
@@ -35,29 +39,73 @@ async function openRun({ playbackAvailable, listening = false }: { playbackAvail
   const playback = new FakeSpeechPlaybackAdapter();
   playback.setAvailable(playbackAvailable);
   const recognition = new FakeSpeechRecognitionAdapter();
-  if (listening) recognition.setPermissionResult('denied');
+  if (!micGranted) recognition.setPermissionResult('denied');
   const checkRecognizer = jest.spyOn(recognition, 'isAvailable');
+  const checkPermission = jest.spyOn(recognition, 'checkPermission');
   const requestPermission = jest.spyOn(recognition, 'requestPermissionsIfNeeded');
+  const stopListening = jest.spyOn(recognition, 'stopListening');
   jest.mocked(createSpeechAdapters).mockReturnValue({ playback, recognition });
 
   const { unmount } = await renderWithDatabase(<RunRoute />, { database, preferences });
-  return { checkRecognizer, requestPermission, playback, recognition, unmount };
+  return { checkRecognizer, checkPermission, requestPermission, stopListening, playback, recognition, unmount };
 }
 
 describe('starting a run', () => {
-  beforeEach(() => jest.clearAllMocks());
+  const originalOS = Object.getOwnPropertyDescriptor(Platform, 'OS')!;
+  beforeEach(() => {
+    jest.clearAllMocks();
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    jest.mocked(notifee.getNotificationSettings).mockResolvedValue({ authorizationStatus: AuthorizationStatus.AUTHORIZED } as Awaited<ReturnType<typeof notifee.getNotificationSettings>>);
+  });
+  afterEach(() => Object.defineProperty(Platform, 'OS', originalOS));
 
-  it('with Listening Off, reads the first step without checking or requesting microphone permission or opening the microphone', async () => {
-    const { checkRecognizer, requestPermission, playback, recognition, unmount } = await openRun({ playbackAvailable: true });
+  async function finishAndExit() {
+    fireEvent.press(screen.getByTestId('manual-next'));
+    fireEvent.press(screen.getByTestId('manual-next'));
+    const done = await screen.findByTestId('completion-return');
+    await act(async () => fireEvent.press(done));
+    expect(mockReplace).toHaveBeenCalledWith('/');
+  }
+
+  it('with Listening Off, Android reads aloud and returns to the library without checking permissions or opening the microphone', async () => {
+    const { checkRecognizer, checkPermission, requestPermission, stopListening, playback, recognition, unmount } = await openRun({ playbackAvailable: true });
 
     expect(playback.spoken).toEqual(['Put the kettle on']);
     expect(screen.queryByTestId('run-mic')).toBeNull();
     expect(screen.queryByTestId('voice-card')).toBeNull();
+    await act(async () => playback.completePlayback());
+    await finishAndExit();
     unmount();
     expect(checkRecognizer).not.toHaveBeenCalled();
+    expect(checkPermission).not.toHaveBeenCalled();
     expect(requestPermission).not.toHaveBeenCalled();
+    expect(stopListening).not.toHaveBeenCalled();
     expect(recognition.startCount).toBe(0);
+    expect(notifee.getNotificationSettings).not.toHaveBeenCalled();
+    expect(notifee.createChannel).not.toHaveBeenCalled();
     expect(notifee.displayNotification).not.toHaveBeenCalled();
+    expect(notifee.stopForegroundService).not.toHaveBeenCalled();
+  });
+
+  it('with Listening On and existing grants, Android listens after reading and removes the notification on exit', async () => {
+    const { checkPermission, requestPermission, stopListening, playback, recognition, unmount } = await openRun({ listening: true, playbackAvailable: true });
+    await waitFor(() => expect(playback.spoken).toEqual(['Put the kettle on']));
+    expect(checkPermission).toHaveBeenCalled();
+    expect(notifee.displayNotification).toHaveBeenCalledWith(expect.objectContaining({
+      id: 'voice-checklist-listening', android: expect.objectContaining({ asForegroundService: true }),
+    }));
+    expect(recognition.startCount).toBe(0);
+    await act(async () => playback.completePlayback());
+    expect(recognition.isListening()).toBe(true);
+
+    await finishAndExit();
+    unmount();
+    expect(requestPermission).not.toHaveBeenCalled();
+    expect(notifee.requestPermission).not.toHaveBeenCalled();
+    expect(stopListening).toHaveBeenCalled();
+    expect(recognition.isListening()).toBe(false);
+    expect(notifee.stopForegroundService).toHaveBeenCalled();
+    expect(notifee.cancelNotification).toHaveBeenCalledWith('voice-checklist-listening');
   });
 
   it('with Listening Off, Next advances and the run shows no warning about reading aloud', async () => {
@@ -69,7 +117,7 @@ describe('starting a run', () => {
   });
 
   it('starting a run with Listening On and microphone permission revoked shows recovery guidance without opening a permission dialog', async () => {
-    const { requestPermission, recognition } = await openRun({ listening: true, playbackAvailable: false });
+    const { requestPermission, recognition } = await openRun({ listening: true, playbackAvailable: false, micGranted: false });
 
     fireEvent.press(screen.getByTestId('run-mic'));
     expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/allow the microphone.*Settings → Listening/i);

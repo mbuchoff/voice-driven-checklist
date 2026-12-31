@@ -67,7 +67,6 @@ export type RunScreenProps = {
   snapshot: RoutineRunSnapshot;
   playback: SpeechPlaybackAdapter;
   recognition: SpeechRecognitionAdapter;
-  listening: boolean;
   initialAvailability: RunAvailability;
   onExit: () => void | Promise<void>;
   onRequestStop: () => void | Promise<void>;
@@ -94,7 +93,6 @@ export function RunScreen({
   playback,
   recognition,
   initialAvailability,
-  listening,
   onExit,
   onRequestStop,
   onCompletion,
@@ -109,10 +107,10 @@ export function RunScreen({
 }: RunScreenProps) {
   const theme = useTheme();
   const [state, dispatch] = useReducer(runReducer, undefined, () =>
-    initialRunState(snapshot, listening ? initialAvailability : {
-      ...initialAvailability, voiceControlAvailable: false, voiceIssue: null,
-    }),
+    initialRunState(snapshot, initialAvailability),
   );
+  const listening = state.listeningAccess.kind !== 'off';
+  const voiceAvailable = state.listeningAccess.kind === 'available';
   useRunScreenAwake(isRunActive(state.status) && !state.paused);
   const [voiceServiceReady, setVoiceServiceReady] = useState(!onVoiceRunStart);
   const [talkBackEnabled, setTalkBackEnabled] = useState(
@@ -294,7 +292,7 @@ export function RunScreen({
     setHoldingStop(false);
   }, [state.status, stopHoldProgress]);
 
-  const spokenPlaybackReady = !state.voiceControlAvailable || voiceServiceReady;
+  const spokenPlaybackReady = !voiceAvailable || voiceServiceReady;
 
   // Drive spoken playback whenever the run is in the `speaking` state. Bumps
   // to `playbackTick` (e.g. REPEAT) cause the same step to be re-spoken.
@@ -431,7 +429,7 @@ export function RunScreen({
   // Start before the first listening window so locking during spoken playback
   // still leaves Android ready to open the mic under a foreground service.
   const voiceRunActive =
-    state.voiceControlAvailable &&
+    voiceAvailable &&
     (state.status === 'speaking' || state.status === 'listening');
 
   // A timed step counts down from the moment the run reaches it; at zero the
@@ -439,18 +437,7 @@ export function RunScreen({
   const currentStep = state.snapshot.steps[state.currentStepIndex];
   const runActionRef = useRef(runAction);
   runActionRef.current = runAction;
-  const prepareArrivalTick = useCallback((arrival: number) => {
-    if (leftArrivalRef.current === arrival) return null;
-    const tick = prepareTick?.();
-    if (!tick) return null;
-    return {
-      play: () => {
-        if (leftArrivalRef.current === arrival) tick.cancel();
-        else tick.play();
-      },
-      cancel: tick.cancel,
-    };
-  }, [prepareTick]);
+  const isArrivalCurrent = useCallback((arrival: number) => leftArrivalRef.current !== arrival, []);
   const countdown = useStepCountdown({
     timerSeconds: currentStep.timerSeconds ?? null,
     arrival: state.arrival,
@@ -459,7 +446,8 @@ export function RunScreen({
     paused: state.paused,
     publishTimeLeft: talkBackEnabled,
     onExpire: (arrival, whileAway) => runActionRef.current('next', { arrival, expiry: whileAway ? 'while-away' : 'on-time' }),
-    prepareTick: prepareTick ? prepareArrivalTick : undefined,
+    prepareTick,
+    isArrivalCurrent,
   });
   remainingNowRef.current = countdown?.remainingNow ?? null;
   // What Previous does now, as its button shows it (the reducer applies the same rule at a press).
@@ -637,9 +625,7 @@ export function RunScreen({
       steps={state.snapshot.steps}
       index={state.currentStepIndex}
       status={state.status}
-      voiceAvailable={state.voiceControlAvailable}
-      listening={listening}
-      voiceIssue={state.voiceIssue}
+      listeningAccess={state.listeningAccess}
       playbackAvailable={state.spokenPlaybackAvailable}
       paused={state.paused}
       countdown={countdown}

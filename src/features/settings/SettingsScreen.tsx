@@ -31,7 +31,7 @@ import {
   LISTENING_ISSUE_TEXT,
   openListeningSettings,
   requestListening,
-  type ListeningIssue,
+  type ListeningRecovery,
 } from '@/src/services/speech/listening';
 import { useTheme } from '@/src/theme/useTheme';
 
@@ -322,22 +322,22 @@ export function SettingsContent({
 function ListeningCard({ recognition, disabled }: { recognition: SpeechRecognitionAdapter; disabled: boolean }) {
   const theme = useTheme();
   const { preferences: { listening }, setListening } = useDevicePreferences();
-  const [issue, setIssue] = useState<ListeningIssue | null>(null);
-  const [settingsIssue, setSettingsIssue] = useState<Exclude<ListeningIssue, 'recognizer'> | null>(null);
+  const [recovery, setRecovery] = useState<ListeningRecovery>({ issue: null, offerAndroidSettings: false });
+  const { issue, offerAndroidSettings } = recovery;
+  const checksAccess = listening || issue !== null;
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
   const changingRef = useRef(false);
   const revision = useRef(0);
 
   useEffect(() => {
-    if (!listening) return;
+    if (!checksAccess) return;
     const refresh = async () => {
       if (changingRef.current) return;
       const version = ++revision.current;
       const current = await checkListening(recognition).catch(() => 'recognizer' as const);
       if (version !== revision.current) return;
-      setIssue(current);
-      setSettingsIssue((offered) => offered === current ? offered : null);
+      setRecovery((previous) => previous.issue === current ? previous : { issue: current, offerAndroidSettings: false });
     };
     void refresh();
     const app = AppState.addEventListener('change', (state) => {
@@ -347,7 +347,7 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
       revision.current += 1;
       app.remove();
     };
-  }, [listening, recognition]);
+  }, [checksAccess, recognition]);
 
   async function choose(next: boolean) {
     if (changingRef.current || (!next && !listening)) return;
@@ -358,13 +358,11 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
     try {
       if (!next) {
         await setListening(false);
-        setIssue(null);
-        setSettingsIssue(null);
+        setRecovery({ issue: null, offerAndroidSettings: false });
         return;
       }
       const result = await requestListening(recognition);
-      setIssue(result.issue);
-      setSettingsIssue(result.offerAndroidSettings && result.issue !== 'recognizer' ? result.issue : null);
+      setRecovery(result);
       if (!result.issue && !listening) await setListening(true);
     } catch {
       setError('Listening couldn’t be changed. Try again.');
@@ -403,13 +401,13 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
           {error ?? (issue ? LISTENING_ISSUE_TEXT[issue] : null)}
         </Text>
       ) : null}
-      {settingsIssue ? (
+      {offerAndroidSettings ? (
         <ActionButton
           label="Open Android settings"
           icon="settings"
           disabled={disabled || changing}
           onPress={() => {
-            void openListeningSettings(settingsIssue).catch(() => setError('Couldn’t open Android settings.'));
+            void openListeningSettings(issue).catch(() => setError('Couldn’t open Android settings.'));
           }}
         />
       ) : listening && issue && issue !== 'recognizer' ? (

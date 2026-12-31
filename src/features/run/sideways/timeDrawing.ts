@@ -4,6 +4,8 @@ import type { DigitSlot } from './runningOut';
 
 type Readable<T> = Readonly<SharedValue<T>>;
 
+export const TIME_RECEDE_MS = 400;
+
 export type TimeLook = {
   color: string;
   opacity: number;
@@ -32,6 +34,7 @@ export type DigitFlip = {
 
 export type GhostState = {
   text: string;
+  zeroSlots?: DigitSlot[] | null;
   fraction: number;
   frame: TimeFrame;
   look: TimeLook;

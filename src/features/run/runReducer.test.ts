@@ -1,5 +1,5 @@
 import { allRepsConfirmed, confirmedRepsToSave, initialRunState, previousMove, runReducer, stepMoveFor } from './runReducer';
-import type { RoutineRunSnapshot, RoutineRunState } from './types';
+import type { RoutineRunSnapshot, RoutineRunState, RunAvailability } from './types';
 
 const snapshot: RoutineRunSnapshot = {
   routineId: 'cl-1',
@@ -12,13 +12,10 @@ const snapshot: RoutineRunSnapshot = {
 };
 
 function start(
-  overrides: Partial<{
-    voiceControlAvailable: boolean;
-    spokenPlaybackAvailable: boolean;
-  }> = {},
+  overrides: Partial<RunAvailability> = {},
 ): RoutineRunState {
   return initialRunState(snapshot, {
-    voiceControlAvailable: overrides.voiceControlAvailable ?? true,
+    listeningAccess: overrides.listeningAccess ?? { kind: 'available' },
     spokenPlaybackAvailable: overrides.spokenPlaybackAvailable ?? true,
   });
 }
@@ -43,7 +40,7 @@ describe('initialRunState', () => {
   });
 
   it('starts in manual when neither speech path is available', () => {
-    const state = start({ voiceControlAvailable: false, spokenPlaybackAvailable: false });
+    const state = start({ listeningAccess: { kind: 'off' }, spokenPlaybackAvailable: false });
     expect(state.status).toBe('manual');
   });
 });
@@ -66,7 +63,7 @@ describe('runReducer NEXT', () => {
   });
 
   it('transitions to manual when neither speech path is available', () => {
-    const state = next(start({ voiceControlAvailable: false, spokenPlaybackAvailable: false }));
+    const state = next(start({ listeningAccess: { kind: 'off' }, spokenPlaybackAvailable: false }));
     expect(state.status).toBe('manual');
   });
 
@@ -164,7 +161,7 @@ describe('runReducer VOICE_UNAVAILABLE', () => {
       latestRecognizedPhrase: 'something',
     };
     const next = runReducer(listening, { type: 'VOICE_UNAVAILABLE', issue: 'recognizer' });
-    expect(next.voiceControlAvailable).toBe(false);
+    expect(next.listeningAccess).toEqual({ kind: 'unavailable', issue: 'recognizer' });
     expect(next.status).toBe('manual');
     expect(next.latestRecognizedPhrase).toBe('');
   });
@@ -173,7 +170,7 @@ describe('runReducer VOICE_UNAVAILABLE', () => {
     const speaking = { ...start(), status: 'speaking' as const, latestRecognizedPhrase: 'cached' };
     const next = runReducer(speaking, { type: 'VOICE_UNAVAILABLE', issue: 'recognizer' });
     expect(next.status).toBe('speaking');
-    expect(next.voiceControlAvailable).toBe(false);
+    expect(next.listeningAccess).toEqual({ kind: 'unavailable', issue: 'recognizer' });
     expect(next.latestRecognizedPhrase).toBe('');
   });
 });
@@ -188,7 +185,7 @@ describe('runReducer PLAYBACK_UNAVAILABLE', () => {
 
   it('falls back from speaking to manual when voice is unavailable', () => {
     const speaking = {
-      ...start({ voiceControlAvailable: false }),
+      ...start({ listeningAccess: { kind: 'off' } }),
       status: 'speaking' as const,
     };
     const next = runReducer(speaking, { type: 'PLAYBACK_UNAVAILABLE' });
@@ -212,7 +209,7 @@ describe('runReducer PLAYBACK_FINISHED', () => {
 
   it('transitions speaking to manual when voice is unavailable', () => {
     const speaking = {
-      ...start({ voiceControlAvailable: false }),
+      ...start({ listeningAccess: { kind: 'off' } }),
       status: 'speaking' as const,
     };
     const next = runReducer(speaking, { type: 'PLAYBACK_FINISHED' });
@@ -263,7 +260,7 @@ describe('runReducer playbackTick', () => {
 
 describe('runReducer arrivals', () => {
   it('counts arriving at a step by next or previous, but not a repeat', () => {
-    let state = initialRunState(snapshot, { voiceControlAvailable: true, spokenPlaybackAvailable: true });
+    let state = initialRunState(snapshot, { listeningAccess: { kind: 'available' }, spokenPlaybackAvailable: true });
     const first = state.arrival;
 
     state = runReducer(state, { type: 'REPEAT' });
@@ -296,7 +293,7 @@ describe('reps during a run', () => {
       { id: 'blinds', text: 'Open the blinds', order: 3, timerSeconds: null, targetReps: null },
     ],
   };
-  const begin = () => initialRunState(morning, { voiceControlAvailable: true, spokenPlaybackAvailable: true });
+  const begin = () => initialRunState(morning, { listeningAccess: { kind: 'available' }, spokenPlaybackAvailable: true });
   const go = (state: RoutineRunState, n: number) => {
     let s = state;
     for (let i = 0; i < n; i++) s = next(s);
@@ -418,7 +415,7 @@ describe('what a finished run saves', () => {
   };
 
   it('is ready only once every step with reps is confirmed', () => {
-    let state = initialRunState(morning, { voiceControlAvailable: false, spokenPlaybackAvailable: false });
+    let state = initialRunState(morning, { listeningAccess: { kind: 'off' }, spokenPlaybackAvailable: false });
     expect(allRepsConfirmed(state)).toBe(false);
     state = runReducer(state, { type: 'CONFIRM_REPS', index: 0 });
     expect(allRepsConfirmed(state)).toBe(false);

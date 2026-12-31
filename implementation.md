@@ -150,7 +150,7 @@ The initialization flow below is used only when a checklist run is first launche
 3. If it has zero items, block the run and show the empty-checklist validation message.
 4. Build an in-memory run snapshot.
 5. Initialize the run reducer with `currentItemIndex = 0`, empty transcript, and best-known speech availability.
-6. Check spoken playback availability and voice-recognition availability.
+6. Check spoken playback availability. With Listening On, check recognition and existing grants without prompting. With Listening Off, skip recognition and the listening service.
 7. Start playback of item 0 immediately if spoken playback is available.
 8. If spoken playback is unavailable, keep the item text visible and transition directly to `listening` if voice recognition is available; otherwise enter `manual`.
 
@@ -167,14 +167,15 @@ The initialization flow below is used only when a checklist run is first launche
     - `listening` when spoken playback is unavailable and voice control is available
     - `manual` when neither speech path is available
 - `PREVIOUS`
-  - Set index to `max(0, currentItemIndex - 1)`, clear transcript, and transition to:
+  - Apply the [Previous button rule](requirements.md#manual-controls) or the [spoken Previous rule](requirements.md#command-behavior). Move back one step or restart the current timer as the rule specifies. If there is no previous step and the rule calls for going back, leave the run where it is.
+  - After going back or restarting, clear the transcript and transition to:
     - `speaking` when spoken playback is available
     - `listening` when spoken playback is unavailable and voice control is available
     - `manual` when neither speech path is available
 - `RECOGNIZED_PHRASE`
   - Update `latestRecognizedPhrase`.
 - `VOICE_UNAVAILABLE`
-  - Set `voiceControlAvailable = false`.
+  - Mark listening unavailable with the reason. Retain the saved On choice.
   - Clear `latestRecognizedPhrase`.
   - If the current state is `listening`, transition to `manual`.
 - `PLAYBACK_UNAVAILABLE`
@@ -284,7 +285,7 @@ type SpeechRecognitionAdapter = {
   - In Settings, turning Listening on requests the microphone first and notifications second.
   - With Listening on, a run checks existing grants and the listening notification channel without prompting.
   - With Listening off, a run skips recognition and the foreground service.
-  - Use one-shot listening instead of continuous recognition.
+  - Use segmented continuous recognition on Android 13 and later, and restart one-shot recognition on earlier versions while the run is listening.
   - Ensure recognition resources are stopped and released on screen exit.
 
 ## UI Plan

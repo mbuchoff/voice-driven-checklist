@@ -534,8 +534,16 @@ describe('database migrations', () => {
         await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
           theme: 'dark', sound: 'wood', routineReorderHintDismissed: true, listening: false,
         });
-        await expect(db.getFirstAsync('SELECT title FROM routines')).resolves.toEqual({ title: 'Morning reset' });
-        await expect(db.getFirstAsync("SELECT reps_target FROM steps WHERE id = 's3'")).resolves.toEqual({ reps_target: 12 });
+        await expect(db.getAllAsync('SELECT id, title, created_at, updated_at, library_position, color FROM routines ORDER BY library_position')).resolves.toEqual([
+          { id: 'morning', title: 'Morning reset', created_at: 1, updated_at: 2, library_position: 0, color: 'orange-1' },
+        ]);
+        await expect(db.getAllAsync('SELECT id, routine_id, position, text, timer_seconds, reps_target FROM steps ORDER BY position')).resolves.toEqual([
+          { id: 's1', routine_id: 'morning', position: 0, text: 'Stretch while you wake up', timer_seconds: 90, reps_target: null },
+          { id: 's2', routine_id: 'morning', position: 1, text: 'Fill the kettle', timer_seconds: null, reps_target: null },
+          { id: 's3', routine_id: 'morning', position: 2, text: 'Squats', timer_seconds: 45, reps_target: 12 },
+        ]);
+        await expect(db.execAsync('UPDATE device_preferences SET listening = 2')).rejects.toHaveProperty('code', 'SQLITE_CONSTRAINT_CHECK');
+        await expect(db.execAsync('UPDATE device_preferences SET listening = NULL')).rejects.toHaveProperty('code', 'SQLITE_CONSTRAINT_NOTNULL');
 
         await new SqliteDevicePreferenceStore(db).saveListening(true);
         for (let reopen = 0; reopen < 2; reopen++) {

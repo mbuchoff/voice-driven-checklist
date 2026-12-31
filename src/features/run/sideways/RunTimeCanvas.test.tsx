@@ -8,13 +8,13 @@ import { TextDecoder } from 'node:util';
 import { PixelRatio, Platform } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
-import { countdownFlipMs, countdownFlipPlan, runningOut } from './runningOut';
-import type { DigitFlip, GhostState, TimeDrawing, TimeLook } from './timeDrawing';
+import { countdownFlipMs, countdownFlipPlan, runningOut, ZERO_FLIP_MS } from './runningOut';
+import { TIME_RECEDE_MS, type DigitFlip, type GhostState, type TimeDrawing, type TimeLook } from './timeDrawing';
 
 let mockSkia: typeof Skia;
 let mockFonts: SkTypefaceFontProvider;
 let mockPictures: { drawRect: number; saveLayer: number }[];
-let mockInk: number[][] | null = null;
+let mockInk: { centers: number[]; peakAlpha: number }[] | null = null;
 
 jest.mock('@shopify/react-native-skia', () => ({
   ...jest.requireActual('@shopify/react-native-skia/lib/commonjs/skia/types'),
@@ -39,10 +39,13 @@ jest.mock('@shopify/react-native-skia', () => ({
       const centers: number[] = [];
       let top = height;
       let bottom = -1;
+      let peakAlpha = 0;
       for (let x = 0; x < width; x++) {
         let hasInk = false;
         for (let y = 0; y < height; y++) {
-          if (pixels[(y * width + x) * 4 + 3] < 64) continue;
+          const alpha = pixels[(y * width + x) * 4 + 3];
+          peakAlpha = Math.max(peakAlpha, alpha);
+          if (alpha < 64) continue;
           hasInk = true;
           top = Math.min(top, y);
           bottom = Math.max(bottom, y);
@@ -53,7 +56,7 @@ jest.mock('@shopify/react-native-skia', () => ({
           bottom = -1;
         }
       }
-      mockInk.push(centers);
+      mockInk.push({ centers, peakAlpha });
       surface.dispose();
     }
     picture.dispose();
@@ -107,24 +110,29 @@ describe('Android countdown digits', () => {
     mockFonts?.dispose();
   });
 
-  function renderDigits(text: string, flip: DigitFlip | null, remaining: number) {
+  function renderDigits(text: string, flip: DigitFlip | null, remaining: number, {
+    opacity = 1,
+    recedeAt,
+  }: { opacity?: number; recedeAt?: number } = {}) {
     const shown = value(false);
+    const place = { x: 430, y: 245, fontSize: 112, scale: 1 };
+    const look = { ...runningOut(remaining), opacity, color: '#e64639' };
     const drawing: TimeDrawing = {
       shown,
-      frame: value({ x: 430, y: 245, fontSize: 112, scale: 1 }),
+      frame: value(place),
       lift: value(0),
       text: value(text),
       flip: value(flip),
       closing: value(1),
       fraction: value(0),
-      look: value<TimeLook>({ ...runningOut(remaining), opacity: 1, color: '#e64639' }),
+      look: value<TimeLook>(look),
       ring: '#204139',
       glow: value(0),
       glowColor: value('#e64639'),
       steadyGlow: value(false),
       appear: value(1),
       ghost: value<GhostState | null>(null),
-      ghostT: value(0),
+      ghostT: value((recedeAt ?? 0) / TIME_RECEDE_MS),
     };
     const frame = () => (
       <RunTimeCanvas drawing={drawing} front={value(false)} centerX={430} width={860} height={490} glyphPixels={7.125} fontSource={0} />
@@ -132,7 +140,8 @@ describe('Android countdown digits', () => {
     mockPictures = [];
     const result = render(frame());
     mockPictures = [];
-    shown.value = true;
+    if (recedeAt === undefined) shown.value = true;
+    else drawing.ghost = value<GhostState | null>({ text, zeroSlots: flip?.slots, fraction: 0, frame: place, look, lift: 0 });
     result.rerender(frame());
   }
 
@@ -153,12 +162,40 @@ describe('Android countdown digits', () => {
     mockInk = [];
     try {
       renderDigits(text, flip, remaining);
-      const glyphCenters = mockInk.find((centers) => centers.length === 4);
+      const glyphCenters = mockInk.find(({ centers }) => centers.length === 4)?.centers;
       expect(glyphCenters).toBeDefined();
       const [zero, colon, one] = glyphCenters!;
       expect(Math.abs(colon - (zero + one) / 2)).toBeLessThan(4);
     } finally {
       mockInk = null;
     }
+  });
+
+  it('draws a paused digit’s solid centre at 35% opacity', () => {
+    mockInk = [];
+    try {
+      renderDigits('8', null, 8_000, { opacity: 0.35 });
+      const alpha = mockInk.at(-1)!.peakAlpha;
+      expect(alpha).toBeGreaterThanOrEqual(88);
+      expect(alpha).toBeLessThanOrEqual(90);
+    } finally {
+      mockInk = null;
+    }
+  });
+
+  it.each(['a timed step', 'a step without a timer'])('renders the turn from 1 to 0 while expiry brings in %s', (destination) => {
+    const slots = countdownFlipPlan('1', '0', ZERO_FLIP_MS);
+    const alphas = [12, 25, 38].map((elapsed) => {
+      mockInk = [];
+      try {
+        renderDigits('0', { slots, elapsed }, 0, { recedeAt: destination === 'a timed step' ? undefined : elapsed });
+        return mockInk.at(-1)!.peakAlpha;
+      } finally {
+        mockInk = null;
+      }
+    });
+    expect(alphas[0]).toBeGreaterThan(100);
+    expect(alphas[1]).toBe(0);
+    expect(alphas[2]).toBeGreaterThan(100);
   });
 });

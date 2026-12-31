@@ -55,8 +55,7 @@ describe('RunScreen', () => {
 
   it.each(['left', 'right'] as const)('with a camera cutout on the %s, the step and countdown keep their horizontal positions and the header clears the cutout', async (side) => {
     const options = {
-      listening: false,
-      initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: false },
+      initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'off' } as const },
       snapshot: { ...runSnapshot, steps: [{ ...runSnapshot.steps[0], timerSeconds: 14 }] },
     };
     const positions = () => {
@@ -91,7 +90,7 @@ describe('RunScreen', () => {
 
     it('skips initial playback when spoken playback is unavailable and goes straight to listening', async () => {
       const { playback, recognition } = setup({
-        initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true },
+        initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } },
       });
       await flush();
       expect(playback.spoken).toEqual([]);
@@ -100,7 +99,7 @@ describe('RunScreen', () => {
 
     it('shows voice off on the mic, says on its card that speech recognition isn\'t available, and Next still moves on', async () => {
       const { recognition } = setup({
-        initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false },
+        initialAvailability: { spokenPlaybackAvailable: true, listeningAccess: { kind: 'unavailable', issue: 'recognizer' } },
       });
       await flush();
       expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Off' });
@@ -117,7 +116,7 @@ describe('RunScreen', () => {
 
   describe('when voice or reading aloud isn\'t available', () => {
     it('says to allow the microphone when it was refused', async () => {
-      setup({ initialAvailability: { spokenPlaybackAvailable: true, voiceControlAvailable: false, voiceIssue: 'microphone' } });
+      setup({ initialAvailability: { spokenPlaybackAvailable: true, listeningAccess: { kind: 'unavailable', issue: 'microphone' } } });
       await flush();
       expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Off' });
       openVoiceCard();
@@ -138,7 +137,7 @@ describe('RunScreen', () => {
     });
 
     it('shows the mic listening without reading aloud when steps can\'t be read aloud, and its card lists the commands and says steps aren\'t read aloud', async () => {
-      setup({ initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true } });
+      setup({ initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } } });
       await flush();
       expect(screen.getByTestId('run-mic')).toHaveProp('accessibilityValue', { text: 'Listening; steps aren\u2019t read aloud' });
       openVoiceCard();
@@ -248,7 +247,7 @@ describe('RunScreen', () => {
 
     it('rearms listening after a command when spoken playback is unavailable', async () => {
       const { recognition } = setup({
-        initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true },
+        initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } },
       });
       await flush();
       const startsBefore = recognition.startCount;
@@ -590,7 +589,7 @@ describe('RunScreen', () => {
       const onCompletion = jest.fn();
       const onVoiceRunStop = jest.fn();
       setup({
-        initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true },
+        initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } },
         onCompletion,
         onVoiceRunStart: jest.fn(() => notificationStarted),
         onVoiceRunStop,
@@ -775,7 +774,7 @@ describe('RunScreen', () => {
         resolveNotification = resolve;
       });
       const { recognition } = setup({
-        initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true },
+        initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } },
         onVoiceRunStart: jest.fn(() => notificationStarted),
       });
       await flush();
@@ -799,7 +798,7 @@ describe('RunScreen', () => {
       });
       const onVoiceRunStop = jest.fn();
       const { unmount } = setup({
-        initialAvailability: { spokenPlaybackAvailable: false, voiceControlAvailable: true },
+        initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } },
         onVoiceRunStart: jest.fn(() => notificationStarted),
         onVoiceRunStop,
       });

@@ -47,9 +47,11 @@ export function watchListeningAccess(recognition: SpeechRecognitionAdapter, onIs
   };
 }
 
-type ListeningRequest = { issue: ListeningIssue | null; offerAndroidSettings: boolean };
+export type ListeningRecovery =
+  | { issue: Exclude<ListeningIssue, 'recognizer'>; offerAndroidSettings: boolean }
+  | { issue: 'recognizer' | null; offerAndroidSettings: false };
 
-export async function requestListening(recognition: SpeechRecognitionAdapter): Promise<ListeningRequest> {
+export async function requestListening(recognition: SpeechRecognitionAdapter): Promise<ListeningRecovery> {
   if (!await recognition.isAvailable()) return { issue: 'recognizer', offerAndroidSettings: false };
   const mic = await observePermissionRequest(() => recognition.requestPermissionsIfNeeded());
   if (mic.result === 'unavailable') return { issue: 'recognizer', offerAndroidSettings: false };
@@ -57,10 +59,8 @@ export async function requestListening(recognition: SpeechRecognitionAdapter): P
     return { issue: 'microphone', offerAndroidSettings: Platform.OS === 'android' && !mic.showedDialog };
   }
   const notifications = await observePermissionRequest(requestListeningNotification);
-  return {
-    issue: notifications.result,
-    offerAndroidSettings: notifications.result !== null && !notifications.showedDialog,
-  };
+  if (notifications.result === null) return { issue: null, offerAndroidSettings: false };
+  return { issue: notifications.result, offerAndroidSettings: !notifications.showedDialog };
 }
 
 export async function openListeningSettings(issue: Exclude<ListeningIssue, 'recognizer'>): Promise<void> {

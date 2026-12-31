@@ -1,7 +1,7 @@
 import type { PreparedTick } from '@/src/services/audio/cues';
 import { elapsedRealtimeMs } from '@/src/services/clock/elapsedRealtime';
 
-import { RUNNING_OUT_SECONDS } from './sideways/runningOut';
+import { RUNNING_OUT_SECONDS } from './countdownTiming';
 
 const PREPARE_MS = 40;
 const SECOND_MS = 1000;
@@ -57,5 +57,6 @@ export function scheduleCountdownTicks({
   return () => {
     clearTimeout(timer);
     tick?.cancel();
+    tick = null;
   };
 }

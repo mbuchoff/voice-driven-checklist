@@ -5,12 +5,11 @@ import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { scheduleOnUI } from 'react-native-worklets';
 
 import type { Step } from '@/src/features/routines/types';
-import type { ListeningIssue } from '@/src/services/speech/listening';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import { waitsInCorner, type PreviousMove } from '../runReducer';
 import { STOP_CONTROL_REST_SIZE, StopRunControl, type StopHold } from '../StopRunControl';
-import type { RunStatus, StepMove, StepRunReps } from '../types';
+import type { RunListeningAccess, RunStatus, StepMove, StepRunReps } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
 import { MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
 import { runFilter, RUN_BLUR_SUPPORTED } from './runBlur';
@@ -33,9 +32,7 @@ export type SidewaysRunViewProps = {
   steps: readonly Step[];
   index: number;
   status: RunStatus;
-  voiceAvailable: boolean;
-  listening: boolean;
-  voiceIssue: ListeningIssue | null;
+  listeningAccess: RunListeningAccess;
   playbackAvailable: boolean;
   paused: boolean;
   countdown: StepCountdown | null;
@@ -74,7 +71,8 @@ export type SidewaysRunViewProps = {
  * motion on the UI thread at once (moveRef), and React catches up after.
  */
 export function SidewaysRunView(props: SidewaysRunViewProps) {
-  const { steps, index, countdown, paused, scheme } = props;
+  const { steps, index, countdown, paused, scheme, listeningAccess } = props;
+  const listening = listeningAccess.kind !== 'off';
   const colors = RUN_COLORS[scheme];
   const fontsReady = useRunFonts();
   const window = useWindowDimensions();
@@ -82,8 +80,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const { left = 0, right = 0 } = useContext(SafeAreaInsetsContext) ?? {};
   const { height, width } = window;
   const frame = useMemo(
-    () => screenFrame(width, height, props.listening, { left, right }),
-    [height, left, props.listening, right, width],
+    () => screenFrame(width, height, listening, { left, right }),
+    [height, left, listening, right, width],
   );
   const stopBounds = useMemo(() => ({
     left: left - frame.top.left,
@@ -169,7 +167,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
     const toScene = scenesRef.current[to];
     // Reps going to the corner card take the step's name with them, into the card's label.
     const stepPlan = stepMotion.prepare(from, to, waits, waits ? (cardLabelsRef.current[from]?.name ?? null) : null);
-    const timePlan = time.prepare(steps[to], toScene, expiry);
+    const timePlan = time.prepare(steps[to], toScene, expiry, from === to);
     const buttonPlan = buttons.prepare(!!steps[from]?.timerSeconds, timePlan.total > 0);
     const { start: startStep } = stepMotion;
     const { start: startButtons } = buttons;
@@ -206,10 +204,10 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   if (!fontsReady) return <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways" />;
 
   const stageBox = { position: 'absolute', ...stage } as const;
-  const headerWidth = frame.top.width - (props.listening ? 0 : frame.buttons.width + 14);
+  const headerWidth = frame.top.width - (listening ? 0 : frame.buttons.width + 14);
   // The mic halo extends a little past the header's layout box.
-  const headerPad = props.listening ? 16 : 0;
-  const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
+  const headerPad = listening ? 16 : 0;
+  const micState: MicState = listeningAccess.kind !== 'available' ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways">
@@ -416,7 +414,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
                 <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] }}>{index + 1}</Text>
                 <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}> of {steps.length}</Text>
               </View>
-              {props.listening ? <MicButton
+              {listening ? <MicButton
                 state={micState}
                 readsAloud={props.playbackAvailable}
                 open={voiceOpen}
@@ -426,13 +424,12 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
               /> : null}
             </Animated.View>
           </View>
-          {props.listening ? (
+          {listening ? (
             <VoiceCard
               open={voiceOpen}
               state={micState}
               timed={props.countdown !== null}
-              voiceAvailable={props.voiceAvailable}
-              issue={props.voiceIssue}
+              access={listeningAccess}
               playbackAvailable={props.playbackAvailable}
               colors={colors}
               insetRight={right}

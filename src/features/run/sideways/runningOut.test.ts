@@ -4,6 +4,7 @@ import {
   countdownFlipPlan,
   digitFlipPlan,
   formatClock,
+  largestTimeScaleForWeight,
   mixColor,
   runningOut,
 } from './runningOut';
@@ -45,6 +46,18 @@ describe('runningOut', () => {
     expect(runningOut(8500).center).toBeGreaterThan(0);
     expect(runningOut(8500).center).toBeLessThan(1);
     expect(runningOut(7500).center).toBe(1);
+  });
+
+  it('allocates each rounded font weight for its largest drawn digit size', () => {
+    const weightStep = 10;
+    for (let ms = 0; ms <= 10_000; ms += 50) {
+      const { scale, weight } = runningOut(ms);
+      const rounded = Math.round(weight / weightStep) * weightStep;
+      expect(largestTimeScaleForWeight(rounded, weightStep)).toBeGreaterThanOrEqual(scale);
+    }
+    expect(largestTimeScaleForWeight(220, weightStep)).toBeCloseTo(2.2);
+    expect(largestTimeScaleForWeight(320, weightStep)).toBeCloseTo(1.63);
+    expect(largestTimeScaleForWeight(420, weightStep)).toBeCloseTo(1.03);
   });
 });
 

@@ -31,8 +31,8 @@ import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime, type WorkletRunt
 
 import { clamp01 } from './motionMath';
 import { cubicBezier, GLIDE } from './bezier';
-import { countdownFlipMs, countdownText, MAX_TIME_SCALE, RUNNING_OUT_SECONDS, runningOut, TIME_WEIGHT, TIME_WIDTH } from './runningOut';
-import type { DigitFlip, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
+import { countdownFlipMs, countdownText, largestTimeScaleForWeight, MAX_TIME_SCALE, RUNNING_OUT_EASE_MS, RUNNING_OUT_SECONDS, runningOut, TIME_WEIGHT, TIME_WIDTH, ZERO_FLIP_MS } from './runningOut';
+import { TIME_RECEDE_MS, type DigitFlip, type TimeDrawing, type TimeFrame, type TimeLook } from './timeDrawing';
 import { TIME_BASELINE, TIME_COLON_RISE, TIME_FONT_SIZE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
 
 const FAMILY = 'RobotoFlexTime';
@@ -276,8 +276,7 @@ function prepareSprites(fonts: SkTypefaceFontProvider, maxPixels: number): Prepa
   const add = (text: string, firstWeight: number, lastWeight: number) => {
     for (let weight = firstWeight; weight >= lastWeight; weight -= WEIGHT_STEP) {
       // A weight step is rounded. Size for the largest scale that can use it.
-      const approach = clamp01((TIME_WEIGHT - weight + WEIGHT_STEP / 2) / (TIME_WEIGHT - expiryWeight));
-      const scale = 1 + (MAX_TIME_SCALE - 1) * approach;
+      const scale = largestTimeScaleForWeight(weight, WEIGHT_STEP);
       const pixels = Math.min(MAX_SPRITE_PIXELS, Math.ceil(maxPixels * scale / MAX_TIME_SCALE * 8) / 8);
       for (const char of text) {
         const key = `${char}|${weight}`;
@@ -296,7 +295,9 @@ function prepareSprites(fonts: SkTypefaceFontProvider, maxPixels: number): Prepa
     add(countdownText(second), first, last);
     add(countdownText(second + 1), first, flipEnd);
   }
-  add('0', expiryWeight, expiryWeight);
+  // The brief turn to zero can draw both digits as the next step starts easing toward rest.
+  const zeroTurnEndWeight = spriteWeight(expiryWeight + (TIME_WEIGHT - expiryWeight) * GLIDE(ZERO_FLIP_MS / RUNNING_OUT_EASE_MS));
+  add('01', zeroTurnEndWeight, expiryWeight);
   return sprites;
 }
 
@@ -570,7 +571,11 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   };
 
   const ink = Skia.Paint();
-  ink.setAlphaf(opacity);
+  if (opacity < 1) {
+    const group = Skia.Paint();
+    group.setAlphaf(opacity);
+    canvas.saveLayer(group, inkRect);
+  }
   ink.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color(look.color), BlendMode.SrcIn));
   // Skia's dilation grows in whole device pixels. Blend the outermost pixel
   // to animate a fractional outline, respecting both density and digit scale.
@@ -578,7 +583,7 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   const drawEdge = (pixels: number, alpha: number) => {
     if (alpha <= 0 || pixels <= 0) return;
     const edge = Skia.Paint();
-    edge.setAlphaf(opacity * alpha);
+    edge.setAlphaf(alpha);
     edge.setColorFilter(Skia.ColorFilter.MakeBlend(Skia.Color('black'), BlendMode.SrcIn));
     const radius = (pixels + 0.001) / toScreen;
     edge.setImageFilter(Skia.ImageFilter.MakeDilate(radius, radius, null));
@@ -591,6 +596,7 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   canvas.saveLayer(ink, inkRect);
   paintDigits();
   canvas.restore();
+  if (opacity < 1) canvas.restore();
   canvas.restore();
 }
 
@@ -672,9 +678,12 @@ export default function RunTimeCanvas({
     if (!fonts) return;
     const ghost = d.ghost.value;
     if (ghost) {
-      const t = RECEDE(d.ghostT.value);
+      const phase = d.ghostT.value;
+      const t = RECEDE(phase);
+      const elapsed = phase * TIME_RECEDE_MS;
+      const flip = ghost.zeroSlots && elapsed < ZERO_FLIP_MS ? { slots: ghost.zeroSlots, elapsed } : null;
       drawDigits(canvas, {
-        frame: ghost.frame, lift: ghost.lift, text: ghost.text, flip: null, closing: 1, look: ghost.look,
+        frame: ghost.frame, lift: ghost.lift, text: ghost.text, flip, closing: 1, look: ghost.look,
         opacity: 1 - t, dy: 0, scale: 1 - 0.3 * t,
       }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels, digitInk);
     }

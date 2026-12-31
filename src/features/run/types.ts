@@ -19,18 +19,21 @@ export type StepMove = { to: number; waits: boolean; expiry?: 'on-time' | 'while
 
 export type RunStatus = 'speaking' | 'listening' | 'manual' | 'completed';
 
+export type RunListeningAccess =
+  | { kind: 'off' }
+  | { kind: 'available' }
+  | { kind: 'unavailable'; issue: ListeningIssue };
+
 export type RunAvailability = {
-  voiceControlAvailable: boolean;
+  listeningAccess: RunListeningAccess;
   spokenPlaybackAvailable: boolean;
-  voiceIssue?: ListeningIssue | null;
 };
 
 export type RoutineRunState = {
   status: RunStatus;
   snapshot: RoutineRunSnapshot;
   currentStepIndex: number;
-  voiceControlAvailable: boolean;
-  voiceIssue: ListeningIssue | null;
+  listeningAccess: RunListeningAccess;
   spokenPlaybackAvailable: boolean;
   latestRecognizedPhrase: string;
   /**
