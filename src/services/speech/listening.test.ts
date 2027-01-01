@@ -1,11 +1,17 @@
 import notifee, { AuthorizationStatus, type NotificationSettings } from '@notifee/react-native';
-import { AppState, Platform } from 'react-native';
+import { AppState, Platform, type AppStateStatus } from 'react-native';
 
 import { FakeSpeechRecognitionAdapter } from './fakes';
 import { checkListening, requestListening, watchListeningAccess } from './listening';
 
 const getSettings = jest.mocked(notifee.getNotificationSettings);
+const getChannel = jest.mocked(notifee.getChannel);
 const requestNotifications = jest.mocked(notifee.requestPermission);
+const blockedChannel = {
+  id: 'voice-checklist-listening',
+  name: 'Voice checklist listening',
+  blocked: true,
+};
 const originalPlatform = ['OS', 'Version'].map((name) => [name, Object.getOwnPropertyDescriptor(Platform, name)!] as const);
 const originalListener = Object.getOwnPropertyDescriptor(AppState, 'addEventListener')!;
 
@@ -15,11 +21,15 @@ function android(version: number) {
 }
 
 function notificationPermission(status: AuthorizationStatus) {
-  getSettings.mockResolvedValue({ authorizationStatus: status } as NotificationSettings);
+  const settings = { authorizationStatus: status } as NotificationSettings;
+  getSettings.mockResolvedValue(settings);
+  return settings;
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  getChannel.mockReset().mockResolvedValue(null);
+  requestNotifications.mockReset();
   android(33);
   notificationPermission(AuthorizationStatus.AUTHORIZED);
 });
@@ -30,6 +40,8 @@ afterEach(() => {
 });
 
 it('turning Listening On asks for the microphone before notifications', async () => {
+  notificationPermission(AuthorizationStatus.DENIED);
+  requestNotifications.mockImplementationOnce(async () => notificationPermission(AuthorizationStatus.AUTHORIZED));
   const recognition = new FakeSpeechRecognitionAdapter();
   const requestMic = jest.spyOn(recognition, 'requestPermissionsIfNeeded');
 
@@ -90,10 +102,47 @@ it('on Android below 13, checks whether notifications are allowed without openin
 });
 
 it('reports that the listening notification is blocked even when the app’s other notifications are allowed', async () => {
-  const channel = { id: 'voice-checklist-listening', name: 'Voice checklist listening', blocked: true };
-  jest.mocked(notifee.getChannel).mockResolvedValueOnce(channel as Awaited<ReturnType<typeof notifee.getChannel>>);
+  getChannel.mockResolvedValueOnce(blockedChannel);
 
   await expect(checkListening(new FakeSpeechRecognitionAdapter())).resolves.toBe('listening-channel');
+  expect(requestNotifications).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['when Settings loses focus', true],
+  ['when Settings retains focus', false],
+] as const)('offers Android settings for a blocked channel %s', async (_description, losesFocus) => {
+  android(36);
+  const listeners = new Map<string, (state?: AppStateStatus) => void>();
+  Object.defineProperty(AppState, 'addEventListener', {
+    configurable: true,
+    value: (event: string, listener: (state?: AppStateStatus) => void) => {
+      listeners.set(event, listener);
+      return { remove: () => { listeners.delete(event); } };
+    },
+  });
+  getChannel.mockImplementationOnce(async () => {
+    if (losesFocus) {
+      listeners.get('blur')?.();
+      listeners.get('change')?.('inactive');
+    }
+    return blockedChannel;
+  });
+
+  await expect(requestListening(new FakeSpeechRecognitionAdapter())).resolves.toEqual({
+    issue: 'listening-channel',
+    offerAndroidSettings: true,
+  });
+  expect(requestNotifications).not.toHaveBeenCalled();
+});
+
+it('accepts an unblocked listening channel without requesting granted notifications', async () => {
+  getChannel.mockResolvedValueOnce({ ...blockedChannel, blocked: false });
+
+  await expect(requestListening(new FakeSpeechRecognitionAdapter())).resolves.toEqual({
+    issue: null,
+    offerAndroidSettings: false,
+  });
   expect(requestNotifications).not.toHaveBeenCalled();
 });
 

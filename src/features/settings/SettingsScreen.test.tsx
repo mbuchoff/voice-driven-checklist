@@ -247,6 +247,27 @@ describe('SettingsContent', () => {
     }
   });
 
+  it('opens the blocked listening channel’s settings after Allow while keeping Listening On', async () => {
+    const android = mockAndroidListeningPermissions();
+    android.notifications(AuthorizationStatus.AUTHORIZED);
+    const channel = jest.mocked(notifee.getChannel);
+    channel.mockResolvedValue({ id: 'voice-checklist-listening', name: 'Voice checklist listening', blocked: true });
+    const store = new MemoryDevicePreferenceStore();
+    await store.saveListening(true);
+    try {
+      await renderSettings({ store });
+      await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Allow' })));
+      const settings = await screen.findByRole('button', { name: 'Open Android settings' });
+      await act(async () => fireEvent.press(settings));
+      expect(notifee.openNotificationSettings).toHaveBeenCalledWith('voice-checklist-listening');
+      expect(android.request).not.toHaveBeenCalled();
+      await expect(store.load()).resolves.toMatchObject({ listening: true });
+    } finally {
+      channel.mockReset();
+      android.restore();
+    }
+  });
+
   it('saves Listening On only after microphone and notification grants and remembers Off after reopening Settings', async () => {
     const android = mockAndroidListeningPermissions();
     const database = createTestDatabase();

@@ -72,10 +72,12 @@ export async function checkListeningNotification(): Promise<ListeningNotificatio
 }
 
 export async function requestListeningNotification(): Promise<ListeningNotificationIssue | null> {
-  if (Platform.OS === 'android' && Number(Platform.Version) >= 33) {
+  const issue = await checkListeningNotification();
+  if (issue === 'notifications' && Number(Platform.Version) >= 33) {
     await notifee.requestPermission();
+    return checkListeningNotification();
   }
-  return checkListeningNotification();
+  return issue;
 }
 
 export function openListeningNotificationSettings(issue: ListeningNotificationIssue): Promise<void> {

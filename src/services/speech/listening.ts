@@ -57,7 +57,11 @@ export async function requestListening(recognition: SpeechRecognitionAdapter): P
   }
   const notifications = await observePermissionRequest(requestListeningNotification);
   if (notifications.result === null) return { issue: null, offerAndroidSettings: false };
-  return { issue: notifications.result, offerAndroidSettings: !notifications.showedDialog };
+  // Only Android's channel settings can unblock an individual notification channel.
+  return {
+    issue: notifications.result,
+    offerAndroidSettings: notifications.result === 'listening-channel' || !notifications.showedDialog,
+  };
 }
 
 export async function openListeningSettings(issue: ListeningPermissionIssue): Promise<void> {
