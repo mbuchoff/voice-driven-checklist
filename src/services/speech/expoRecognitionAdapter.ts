@@ -8,6 +8,8 @@ import type {
   SpeechRecognitionAdapter,
 } from './adapters';
 
+let activeRecognition: ExpoRecognitionAdapter | null = null;
+
 export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
   private subscriptions: EventSubscription[] = [];
   private generation = 0;
@@ -31,12 +33,12 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
 
   async requestPermissionsIfNeeded(): Promise<RecognitionPermission> {
     if (Platform.OS === 'web') {
-      if (await checkWebMicrophone() === 'granted') return 'granted';
-      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return 'unavailable';
+      const before = await checkWebMicrophone();
+      if (before !== 'denied') return before;
       try {
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         for (const track of stream.getTracks()) track.stop();
-        return 'granted';
+        return await checkWebMicrophone() === 'granted' ? 'granted' : 'unavailable';
       } catch (error) {
         const name = (error as { name?: string } | null)?.name;
         return name === 'NotAllowedError' || name === 'SecurityError' ? 'denied' : 'unavailable';
@@ -79,6 +81,8 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
       }),
     );
 
+    if (activeRecognition !== this) activeRecognition?.clearSubscriptions();
+    activeRecognition = this;
     ExpoSpeechRecognitionModule.start({
       lang: options.locale,
       continuous: supportsSegmentedContinuousRecognition(),
@@ -100,6 +104,8 @@ export class ExpoRecognitionAdapter implements SpeechRecognitionAdapter {
   async stopListening(): Promise<void> {
     this.generation += 1;
     this.clearSubscriptions();
+    if (activeRecognition !== this) return;
+    activeRecognition = null;
     try {
       ExpoSpeechRecognitionModule.stop();
     } catch {
@@ -125,10 +131,11 @@ async function checkWebMicrophone(): Promise<RecognitionPermission> {
   if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return 'unavailable';
   try {
     const permission = await navigator.permissions?.query({ name: 'microphone' as PermissionName });
-    return permission?.state === 'granted' ? 'granted' : 'denied';
+    if (permission?.state === 'granted') return 'granted';
+    return permission?.state === 'prompt' || permission?.state === 'denied' ? 'denied' : 'unavailable';
   } catch {
     // A browser without a nonprompting microphone check must not start recognition in a run.
-    return 'denied';
+    return 'unavailable';
   }
 }
 

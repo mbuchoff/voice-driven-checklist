@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleSheet, Text, View, type ViewStyle } from 'rea
 import Animated, { useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from 'react-native-reanimated';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-import { LISTENING_ISSUE_TEXT } from '@/src/services/speech/listening';
+import { canRestoreListeningPermission, LISTENING_ISSUE_TEXT } from '@/src/services/speech/listeningIssue';
 
 import { SPOKEN_PREVIOUS_WINDOW_MS } from '../runReducer';
 import type { RunListeningAccess } from '../types';
@@ -173,24 +173,24 @@ export function VoiceCard({
             transform: [{ rotate: '45deg' }],
           }}
         />
-        <Text style={{ marginBottom: 8, fontFamily: RUN_FONT.text700, fontSize: 12, letterSpacing: 0.96, textTransform: 'uppercase', color: colors.muted }}>
+        <Text style={{ marginBottom: 8, fontFamily: RUN_FONT.text700, fontSize: 12, letterSpacing: 0.96, textTransform: 'uppercase', color: colors.text }}>
           {heading}
         </Text>
         {access.kind === 'available' ? (
           rows.map(([word, what]) => (
             <View key={word} style={{ flexDirection: 'row', alignItems: 'baseline', gap: 10, paddingVertical: 6 }}>
               <Text style={{ minWidth: 86, fontFamily: RUN_FONT.text700, fontSize: 19, color: colors.text }}>“{word}”</Text>
-              <Text style={{ flex: 1, fontFamily: RUN_FONT.text400, fontSize: 14, color: colors.muted }}>{what}</Text>
+              <Text style={{ flex: 1, fontFamily: RUN_FONT.text400, fontSize: 14, color: colors.text }}>{what}</Text>
             </View>
           ))
         ) : (
-          <Text testID="voice-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
+          <Text testID="voice-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.text }}>
             {LISTENING_ISSUE_TEXT[access.issue]} The buttons still work.
-            {access.issue !== 'recognizer' ? ' Open Settings → Listening to fix it.' : ''}
+            {canRestoreListeningPermission(access.issue) ? ' Open Settings → Listening to fix it.' : ''}
           </Text>
         )}
         {!playbackAvailable ? (
-          <Text testID="playback-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.muted }}>
+          <Text testID="playback-unavailable" style={{ paddingVertical: 6, fontFamily: RUN_FONT.text400, fontSize: 14, lineHeight: 19, color: colors.text }}>
             Steps aren’t read aloud. Each step stays on screen.
           </Text>
         ) : null}

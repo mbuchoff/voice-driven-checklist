@@ -32,7 +32,8 @@ import { createWorkletRuntime, scheduleOnRN, scheduleOnRuntime, type WorkletRunt
 import { clamp01 } from './motionMath';
 import { cubicBezier, GLIDE } from './bezier';
 import { countdownFlipMs, countdownText, largestTimeScaleForWeight, MAX_TIME_SCALE, RUNNING_OUT_EASE_MS, RUNNING_OUT_SECONDS, runningOut, TIME_WEIGHT, TIME_WIDTH, ZERO_FLIP_MS } from './runningOut';
-import { TIME_RECEDE_MS, type DigitFlip, type TimeDrawing, type TimeFrame, type TimeLook } from './timeDrawing';
+import type { DigitFlip, TimeDrawing, TimeFrame, TimeLook } from './timeDrawing';
+import type { Rect } from './runLayout';
 import { TIME_BASELINE, TIME_COLON_RISE, TIME_FONT_SIZE, TIME_GLYPH_SIZE, TIME_LETTER_SPACING, TIME_LINE_HEIGHT, TIME_ORIGIN_Y } from './timeMetrics';
 
 const FAMILY = 'RobotoFlexTime';
@@ -156,6 +157,7 @@ type DrawnGlyph = {
   alpha: number;
   image: Sprite | null;
   transform: ReturnType<typeof toMatrix3> | null;
+  bounds: SkRect | null;
 };
 let spriteRuntime: WorkletRuntime | undefined;
 
@@ -363,12 +365,12 @@ function paintDigitInk(canvas: SkCanvas, bounds: SkRect, mask: SkShader, effect:
 }
 
 /** The projected ink and enough room to sample its outline. */
-function glyphInkBounds(glyph: DrawnGlyph, box: SkRect, top: number, margin: number): SkRect | null {
+function glyphInkBounds(glyph: Pick<DrawnGlyph, 'left' | 'transform'>, box: SkRect, top: number): SkRect | null {
   'worklet';
   const x = glyph.left + box.x;
   const y = top + box.y;
   const m = glyph.transform;
-  if (!m) return Skia.XYWHRect(x - margin, y - margin, box.width + 2 * margin, box.height + 2 * margin);
+  if (!m) return Skia.XYWHRect(x, y, box.width, box.height);
   let left = Infinity;
   let right = -Infinity;
   let upper = Infinity;
@@ -385,7 +387,7 @@ function glyphInkBounds(glyph: DrawnGlyph, box: SkRect, top: number, margin: num
       lower = Math.max(lower, py);
     }
   }
-  return Skia.XYWHRect(left - margin, upper - margin, right - left + 2 * margin, lower - upper + 2 * margin);
+  return Skia.XYWHRect(left, upper, right - left, lower - upper);
 }
 
 function paintFlippingDigitInk(canvas: SkCanvas, glyphs: DrawnGlyph[], effect: SkRuntimeEffect, top: number, color: string, pixel: number, outline: number) {
@@ -395,15 +397,13 @@ function paintFlippingDigitInk(canvas: SkCanvas, glyphs: DrawnGlyph[], effect: S
   const margin = (Math.ceil(outline) + 1) * pixel;
   const draws: { bounds: SkRect; mask: SkShader }[] = [];
   for (const glyph of glyphs) {
-    const { image, left, transform, alpha } = glyph;
-    if (!image) return false;
-    const bounds = glyphInkBounds(glyph, image.ink, top, margin);
-    if (!bounds) return false;
+    const { image, left, transform, alpha, bounds } = glyph;
+    if (!image || !bounds) return false;
     let mask = digitMask(image, left, top, transform);
     if (alpha < 0.999) {
       mask = Skia.Shader.MakeBlend(BlendMode.DstIn, mask, Skia.Shader.MakeColor(Float32Array.of(0, 0, 0, alpha)));
     }
-    draws.push({ bounds, mask });
+    draws.push({ bounds: Skia.XYWHRect(bounds.x - margin, bounds.y - margin, bounds.width + 2 * margin, bounds.height + 2 * margin), mask });
   }
 
   // Outline overlapping masks together. Disjoint groups can skip sampling
@@ -428,8 +428,9 @@ function paintFlippingDigitInk(canvas: SkCanvas, glyphs: DrawnGlyph[], effect: S
 }
 
 /** Android's growing digits use the alpha images prepared at run entry. */
-function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: number, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, prepared: PreparedSprites, pixels: number, digitInk: SkRuntimeEffect | null) {
+function drawDigits(canvas: SkCanvas, layer: Layer, viewport: { screenY: number; density: number; timerArea: Rect }, fonts: SkTypefaceFontProvider, cache: Cache, sprites: Sprites, prepared: PreparedSprites, pixels: number, digitInk: SkRuntimeEffect | null) {
   'worklet';
+  const { screenY, density, timerArea } = viewport;
   const { frame, look } = layer;
   if (frame.fontSize <= 0 || layer.opacity <= 0) return;
   const size = frame.fontSize;
@@ -468,31 +469,60 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   const overallScale = frame.scale * layer.scale;
   const opacity = clamp01(look.opacity * layer.opacity);
 
-  canvas.save();
-  canvas.translate(frame.x, y + (screenY - y) * center * center * (3 - 2 * center));
-  canvas.scale(overallScale * k * look.scale, overallScale * k * look.scale);
-  canvas.translate(0, -figureMiddle * figureCentering + layer.dy / k);
   const slotStart = -total / 2 + prefixRoom + closingRoom - steer;
   // The departed prefix still reserves room for centring. At rest, that empty
   // space does not need to be part of every outline and ink pass.
   const singleDigit = slots.length === 1 && !slots[0].changed;
-  const toScreen = density * overallScale * k * look.scale;
-  const outline = density * overallScale * look.scale * look.outline;
+  const wantedScale = overallScale * k * look.scale;
+  if (wantedScale <= 0) return;
+  const wantedOutline = density * overallScale * look.scale * look.outline;
+  const origin = y + (screenY - y) * center * center * (3 - 2 * center);
+  const dy = -figureMiddle * figureCentering + layer.dy / k;
+  let inkLeft = Infinity;
+  let inkRight = -Infinity;
+  let inkTop = Infinity;
+  let inkBottom = -Infinity;
+  const includeInk = (x: number, y: number, width: number, height: number) => {
+    inkLeft = Math.min(inkLeft, x);
+    inkRight = Math.max(inkRight, x + width);
+    inkTop = Math.min(inkTop, y + dy);
+    inkBottom = Math.max(inkBottom, y + dy + height);
+  };
+  function place() {
+    // First steer the whole ink box away from the controls and cutout. Reduce
+    // growth only if the visible ink physically cannot fit at its chosen size.
+    const pad = (Math.ceil(wantedOutline) + 1) / density;
+    const minX = timerArea.left + pad;
+    const minY = timerArea.top + pad;
+    const maxX = Math.max(minX + 1, timerArea.left + timerArea.width - pad);
+    const maxY = Math.max(minY + 1, timerArea.top + timerArea.height - pad);
+    const scale = Math.min(wantedScale, (maxX - minX) / (inkRight - inkLeft), (maxY - minY) / (inkBottom - inkTop));
+    const x = Math.max(minX - inkLeft * scale, Math.min(frame.x, maxX - inkRight * scale));
+    const y = Math.max(minY - inkTop * scale, Math.min(origin, maxY - inkBottom * scale));
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.scale(scale, scale);
+    canvas.translate(0, dy);
+    return { toScreen: density * scale, outline: wantedOutline * scale / wantedScale };
+  }
   // Disjoint, opaque glyphs can be drawn directly. This also uses the same
   // GPU program on the resting timer before its first countdown digit.
-  if (!liveFlip && digitInk && opacity === 1 && outline <= 2) {
+  if (!liveFlip && digitInk && opacity === 1 && wantedOutline <= 2) {
     const glyphs: { sprite: Sprite; x: number }[] = [];
-    const margin = Math.ceil(outline) / toScreen;
+    const preparedMargin = Math.ceil(wantedOutline) / (density * wantedScale);
     let x = slotStart;
     let previousRight = -Infinity;
     for (let i = 0; i < slots.length; i++) {
       const sprite = prepared[`${slots[i].to}|${weight}`];
-      if (!sprite || x + sprite.ink.x - margin < previousRight) break;
+      if (!sprite || x + sprite.ink.x - preparedMargin < previousRight) break;
       glyphs.push({ sprite, x });
-      previousRight = x + sprite.ink.x + sprite.ink.width + margin;
+      previousRight = x + sprite.ink.x + sprite.ink.width + preparedMargin;
       x += rooms[i].room;
     }
     if (glyphs.length === slots.length) {
+      for (const { sprite, x } of glyphs) includeInk(x + sprite.ink.x, top + sprite.ink.y, sprite.ink.width, sprite.ink.height);
+      const { toScreen, outline } = place();
+      const margin = Math.ceil(outline) / toScreen;
       for (const { sprite, x } of glyphs) {
         const bounds = Skia.XYWHRect(x + sprite.ink.x - margin, top + sprite.ink.y - margin,
           sprite.ink.width + 2 * margin, sprite.ink.height + 2 * margin);
@@ -504,8 +534,8 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
   }
   // Flipping glyphs can overlap, so outline their combined alpha mask.
   const inkWidth = singleDigit ? rooms[0].room + gSize * 0.4 : total + gSize;
-  const inkLeft = singleDigit ? slotStart - gSize * 0.2 : -inkWidth / 2 - steer;
-  const inkRect = Skia.XYWHRect(inkLeft, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
+  const layerLeft = singleDigit ? slotStart - gSize * 0.2 : -inkWidth / 2 - steer;
+  const inkRect = Skia.XYWHRect(layerLeft, top - gSize * 0.4, inkWidth, gLine + gSize * 0.8);
   const glyphs: DrawnGlyph[] = [];
   let x = slotStart;
   slots.forEach((slot, i) => {
@@ -524,7 +554,11 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
         { translateX: -ox },
         { translateY: -originY },
       ]));
-      glyphs.push({ char, left, advance, alpha, image, transform });
+      const box = image?.ink ?? Skia.XYWHRect(-SPRITE_PAD, 0, advance + 2 * SPRITE_PAD, gLine);
+      const bounds = glyphInkBounds({ left, transform }, box, top);
+      const extent = bounds ?? inkRect;
+      includeInk(extent.x, extent.y, extent.width, extent.height);
+      glyphs.push({ char, left, advance, alpha, image, transform, bounds });
     };
     if (!slot.changed) {
       add(slot.to, room.to, 0, 1);
@@ -538,10 +572,8 @@ function drawDigits(canvas: SkCanvas, layer: Layer, screenY: number, density: nu
     }
     x += room.room;
   });
-  if (glyphs.length === 0) {
-    canvas.restore();
-    return;
-  }
+  if (glyphs.length === 0) return;
+  const { toScreen, outline } = place();
   if (digitInk && opacity === 1 && outline <= 2
     && paintFlippingDigitInk(canvas, glyphs, digitInk, top, look.color, 1 / toScreen, outline)) {
     canvas.restore();
@@ -606,6 +638,7 @@ export default function RunTimeCanvas({
   front,
   width,
   height,
+  timerArea,
   centerX,
   glyphPixels,
   fontSource,
@@ -614,6 +647,7 @@ export default function RunTimeCanvas({
   front: Readonly<SharedValue<boolean>>;
   width: number;
   height: number;
+  timerArea: Rect;
   centerX: number;
   glyphPixels: number;
   fontSource: DataModule;
@@ -676,23 +710,21 @@ export default function RunTimeCanvas({
   }, { width: ringWidth, height }));
   const digits = useDerivedValue(() => createPicture((canvas) => {
     if (!fonts) return;
+    const viewport = { screenY: height / 2, density, timerArea };
     const ghost = d.ghost.value;
     if (ghost) {
-      const phase = d.ghostT.value;
-      const t = RECEDE(phase);
-      const elapsed = phase * TIME_RECEDE_MS;
-      const flip = ghost.zeroSlots && elapsed < ZERO_FLIP_MS ? { slots: ghost.zeroSlots, elapsed } : null;
+      const t = RECEDE(d.ghostT.value);
       drawDigits(canvas, {
-        frame: ghost.frame, lift: ghost.lift, text: ghost.text, flip, closing: 1, look: ghost.look,
+        frame: ghost.frame, lift: ghost.lift, text: ghost.text, flip: d.ghostFlip.value, closing: ghost.closing ?? 1, look: ghost.look,
         opacity: 1 - t, dy: 0, scale: 1 - 0.3 * t,
-      }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels, digitInk);
+      }, viewport, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels, digitInk);
     }
     if (d.shown.value) {
       const a = GLIDE(d.appear.value);
       drawDigits(canvas, {
         frame: d.frame.value, lift: d.lift.value, text: d.text.value, flip: d.flip.value, closing: d.closing.value,
         look: d.look.value, opacity: a, dy: 14 * (1 - a), scale: 0.94 + 0.06 * a,
-      }, height / 2, density, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels, digitInk);
+      }, viewport, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels, digitInk);
     }
   }, { width, height }));
 

@@ -559,7 +559,7 @@ describe('RunScreen', () => {
       });
       const onCompletion = jest.fn(() => completionFinished);
       const onVoiceRunStop = jest.fn();
-      setup({ onCompletion, onVoiceRunStart: jest.fn(), onVoiceRunStop });
+      setup({ onCompletion, onVoiceRunStart: async () => ({ kind: 'ready' }), onVoiceRunStop });
       await flush();
 
       fireEvent.press(screen.getByTestId('manual-next'));
@@ -575,40 +575,6 @@ describe('RunScreen', () => {
       await act(async () => {
         resolveCompletion();
         await completionFinished;
-      });
-      await flush();
-
-      expect(onVoiceRunStop).toHaveBeenCalledTimes(1);
-    });
-
-    it('waits for pending listening-service startup before stopping it on completion', async () => {
-      let resolveNotification!: () => void;
-      const notificationStarted = new Promise<void>((resolve) => {
-        resolveNotification = resolve;
-      });
-      const onCompletion = jest.fn();
-      const onVoiceRunStop = jest.fn();
-      setup({
-        initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } },
-        onCompletion,
-        onVoiceRunStart: jest.fn(() => notificationStarted),
-        onVoiceRunStop,
-      });
-      await flush();
-
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-      fireEvent.press(screen.getByTestId('manual-next'));
-      await flush();
-
-      expect(onCompletion).toHaveBeenCalledTimes(1);
-      expect(onVoiceRunStop).not.toHaveBeenCalled();
-
-      await act(async () => {
-        resolveNotification();
-        await notificationStarted;
       });
       await flush();
 
@@ -775,7 +741,7 @@ describe('RunScreen', () => {
       });
       const { recognition } = setup({
         initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } },
-        onVoiceRunStart: jest.fn(() => notificationStarted),
+        onVoiceRunStart: jest.fn(() => notificationStarted.then(() => ({ kind: 'ready' as const }))),
       });
       await flush();
 
@@ -791,22 +757,22 @@ describe('RunScreen', () => {
       expect(recognition.isListening()).toBe(true);
     });
 
-    it('stops the Android listening notification if startup finishes after exit', async () => {
+    it('leaving during Listening startup requests shutdown before opening the microphone', async () => {
       let resolveNotification!: () => void;
       const notificationStarted = new Promise<void>((resolve) => {
         resolveNotification = resolve;
       });
       const onVoiceRunStop = jest.fn();
-      const { unmount } = setup({
+      const { unmount, recognition } = setup({
         initialAvailability: { spokenPlaybackAvailable: false, listeningAccess: { kind: 'available' } },
-        onVoiceRunStart: jest.fn(() => notificationStarted),
+        onVoiceRunStart: jest.fn(() => notificationStarted.then(() => ({ kind: 'ready' as const }))),
         onVoiceRunStop,
       });
       await flush();
 
       unmount();
       await flush();
-      expect(onVoiceRunStop).not.toHaveBeenCalled();
+      expect(onVoiceRunStop).toHaveBeenCalledTimes(1);
 
       await act(async () => {
         resolveNotification();
@@ -815,6 +781,7 @@ describe('RunScreen', () => {
       await flush();
 
       expect(onVoiceRunStop).toHaveBeenCalledTimes(1);
+      expect(recognition.startCount).toBe(0);
     });
 
     it('marks voice unavailable when the Android listening notification cannot start', async () => {

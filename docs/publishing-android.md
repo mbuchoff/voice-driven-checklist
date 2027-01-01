@@ -237,6 +237,13 @@ Once your Play account is verified, in [Play Console](https://play.google.com/co
    it as a run artifact, and uploads it to Internal testing.
 3. Confirm the release in **Play Console → Testing → Internal testing**.
 
+On the internal build, start and finish a routine with Listening Off, then
+explicitly opt in and check the permission and notification flow. Leave an
+existing Off choice in place when upgrading. If a rollback is needed after a
+database upgrade, ship a higher-version build that can open the upgraded
+database and read the saved Listening choice. Downgrading to an older schema
+can prevent the app from opening the library.
+
 Do not create a second local build with a separately chosen `versionCode`.
 That would compete with the workflow's run-number sequence and can make later
 CI uploads unusable.

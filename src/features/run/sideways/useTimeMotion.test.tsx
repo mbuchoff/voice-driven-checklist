@@ -80,10 +80,10 @@ function advance(ms: number) {
   });
 }
 
-function renderTimeMotion(from: number | null, to: number | null) {
+function renderTimeMotion(from: number | null, to: number | null, ...following: (number | null)[]) {
   const clock: RunClock = { elapsed: motionValue(0), pauseElapsed: motionValue(0), now: motionValue(0), paused: motionValue(false) };
   const unit = { width: 600, height: 320 };
-  const steps = [from, to].map((timerSeconds, index) => ({
+  const steps = [from, to, ...following].map((timerSeconds, index) => ({
     id: String(index), order: index, text: `Step ${index + 1}`, timerSeconds, targetReps: null,
   }));
   const scenes = steps.map((_, stepIndex) => computeScene({ unit, steps, stepIndex, widths: {}, repsEmHeight: null }));
@@ -101,6 +101,7 @@ function renderTimeMotion(from: number | null, to: number | null) {
     totalSeconds: seconds, remainingSeconds: Math.ceil(sampledMs / 1000), arrival, remainingNow, subscribe,
   };
   let countdown = countdownFor(from, 0);
+  let arrival = 0;
   let paused = false;
   const stage = { left: 0, top: 0 };
   const shownIndex = { current: 0 };
@@ -118,16 +119,17 @@ function renderTimeMotion(from: number | null, to: number | null) {
     hook.rerender({ paused, countdown });
   }
   function startNext(expiry?: StepMove['expiry'], restart = false) {
-    const index = restart ? 0 : 1;
+    const index = shownIndex.current + (restart ? 0 : 1);
     act(() => {
       const { start, prepare } = hook.result.current;
       start(prepare(steps[index], scenes[index], expiry, restart));
     });
+    shownIndex.current = index;
     sampledMs = (steps[index].timerSeconds ?? 0) * 1000;
-    countdown = countdownFor(steps[index].timerSeconds, 1);
+    countdown = countdownFor(steps[index].timerSeconds, ++arrival);
     hook.rerender({ paused, countdown });
   }
-  return { result: hook.result, startNext, setPaused, sample, clock };
+  return { result: hook.result, startNext, setPaused, sample, clock, lift };
 }
 
 function arrival(from: number | null, to: number) {
@@ -283,7 +285,7 @@ it('turns 1 to 0 as the timer recedes on expiry into a step without a timer', ()
   expect(result.current.drawing.shown.value).toBe(false);
   const outgoing = result.current.drawing.ghost.value;
   expect(outgoing?.text).toBe('0');
-  expect(outgoing?.zeroSlots?.at(-1)).toMatchObject({ from: '1', to: '0' });
+  expect(result.current.drawing.ghostFlip.value?.slots.at(-1)).toMatchObject({ from: '1', to: '0' });
   advance(400);
   expect(result.current.drawing.ghost.value).toBeNull();
 });
@@ -303,4 +305,65 @@ it.each([
   if (expiry) expect(result.current.drawing.flip.value?.slots.at(-1)).toMatchObject({ from: '1', to: '5' });
   advance(250);
   expect(result.current.focus.value.scale).toBeGreaterThan(1);
+});
+
+it('Next starts the new countdown while the visible 0:10 finishes turning to 9', () => {
+  const { result, startNext } = renderTimeMotion(12, 5);
+  advance(2_000);
+  advance(1_000);
+  advance(26);
+  const before = result.current.drawing.flip.value!;
+  expect(before.slots.map(({ from }) => from).join('')).toBe('0:10');
+  startNext();
+  expect(result.current.drawing.text.value).toBe('5');
+  expect(result.current.drawing.flip.value).toEqual(before);
+  advance(50);
+  expect(result.current.drawing.flip.value?.elapsed).toBeCloseTo(76);
+  advance(180);
+  expect(result.current.drawing.flip.value?.slots.at(-1)).toMatchObject({ from: '9', to: '5' });
+});
+
+it.each([{ next: 3, label: 'a timed step' }, { next: null, label: 'a step without a timer' }])(
+  'a second Next carries the in-progress digit turn into $label', ({ next }) => {
+    const { result, startNext } = renderTimeMotion(12, 5, next);
+    startNext();
+    advance(120);
+    const before = result.current.drawing.flip.value;
+    expect(before?.elapsed).toBeCloseTo(120);
+    startNext();
+    const drawing = result.current.drawing;
+    const after = next == null ? drawing.ghostFlip.value : drawing.flip.value;
+    expect(after).toEqual(before);
+  },
+);
+
+it('Pause holds the countdown at its current height while the reps move and Resume eases to the new height', () => {
+  const { result, setPaused, lift } = arrival(12, 5);
+  act(() => { lift.value = -12; });
+  setPaused(true, 5_000);
+  act(() => { lift.value = -30; });
+  advance(600);
+  expect(result.current.drawing.lift.value).toBe(-12);
+  setPaused(false, 5_000);
+  expect(result.current.drawing.lift.value).toBe(-12);
+  advance(200);
+  expect(result.current.drawing.lift.value).toBeLessThan(-12);
+  expect(result.current.drawing.lift.value).toBeGreaterThan(-30);
+  advance(300);
+  expect(result.current.drawing.lift.value).toBe(-30);
+});
+
+it('two quick Next presses preserve the fading countdown and background shade through an untimed step', () => {
+  const { result, startNext } = renderTimeMotion(12, null, 5);
+  advance(11_000);
+  startNext();
+  advance(100);
+  const before = result.current.focus.value;
+  expect(before.darkness).toBeGreaterThan(0);
+  expect(result.current.drawing.ghost.value).not.toBeNull();
+  startNext();
+  expect(result.current.focus.value).toEqual(before);
+  expect(result.current.drawing.ghost.value).not.toBeNull();
+  advance(400);
+  expect(result.current.drawing.ghost.value).toBeNull();
 });

@@ -237,6 +237,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           front={time.front}
           width={width}
           height={height}
+          timerArea={stage}
           centerX={stage.left + stage.width / 2}
           glyphPixels={time.glyphPixels}
         />

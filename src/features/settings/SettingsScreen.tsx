@@ -28,11 +28,11 @@ import {
 import type { SpeechRecognitionAdapter } from '@/src/services/speech/adapters';
 import {
   checkListening,
-  LISTENING_ISSUE_TEXT,
   openListeningSettings,
   requestListening,
   type ListeningRecovery,
 } from '@/src/services/speech/listening';
+import { canRestoreListeningPermission, LISTENING_ISSUE_TEXT } from '@/src/services/speech/listeningIssue';
 import { useTheme } from '@/src/theme/useTheme';
 
 import { useDevicePreferences } from './DevicePreferencesProvider';
@@ -379,6 +379,7 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
         <ChoiceCard
           label="Off"
           detail="Buttons only; no microphone"
+          strongDetail
           icon="mic"
           selected={!listening}
           disabled={disabled || changing}
@@ -387,6 +388,7 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
         <ChoiceCard
           label="On"
           detail={'Say "next", "previous", "repeat"'}
+          strongDetail
           icon="mic"
           selected={listening}
           disabled={disabled || changing || listening}
@@ -410,7 +412,7 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
             void openListeningSettings(issue).catch(() => setError('Couldn’t open Android settings.'));
           }}
         />
-      ) : listening && issue && issue !== 'recognizer' ? (
+      ) : listening && canRestoreListeningPermission(issue) ? (
         <ActionButton label="Allow" icon="mic" disabled={disabled || changing} onPress={() => void choose(true)} />
       ) : null}
     </SettingsCard>
@@ -451,6 +453,7 @@ function ChoiceCard({
   detail,
   icon,
   iconTestID,
+  strongDetail = false,
   selected,
   disabled,
   onPress,
@@ -459,6 +462,7 @@ function ChoiceCard({
   detail: string;
   icon: IconName;
   iconTestID?: string;
+  strongDetail?: boolean;
   selected: boolean;
   disabled: boolean;
   onPress: () => void;
@@ -486,7 +490,7 @@ function ChoiceCard({
     >
       <Icon name={icon} color={theme.primary} size={21} testID={iconTestID} />
       <Text style={{ color: theme.text, fontWeight: '700', fontSize: 11 }}>{label}</Text>
-      <Text style={{ color: theme.textMuted, fontSize: 9, textAlign: 'center' }}>{detail}</Text>
+      <Text style={{ color: strongDetail ? theme.text : theme.textMuted, fontSize: 9, textAlign: 'center' }}>{detail}</Text>
     </Pressable>
   );
 }

@@ -1,6 +1,5 @@
 import { act, fireEvent, screen } from '@testing-library/react-native';
 
-import { ListeningNotificationUnavailable } from '@/src/services/speech/foregroundService';
 import type { ListeningIssue } from '@/src/services/speech/listening';
 
 import { flushRunEffects as flush, setupRunScreen as setup } from './RunScreen.testSupport';
@@ -13,7 +12,7 @@ import {
 describe('RunScreen speech start-up', () => {
   it('explains that the Listening notification is blocked when Android refuses it during run startup', async () => {
     const { recognition } = setup({
-      onVoiceRunStart: async () => { throw new ListeningNotificationUnavailable('listening-channel'); },
+      onVoiceRunStart: async () => ({ kind: 'unavailable', issue: 'listening-channel' }),
     });
     await flush();
     fireEvent.press(screen.getByTestId('run-mic'));
@@ -28,7 +27,7 @@ describe('RunScreen speech start-up', () => {
     let reportIssue!: (issue: ListeningIssue) => void;
     const stopService = jest.fn();
     const { playback, recognition } = setup({
-      onVoiceRunStart: async () => {},
+      onVoiceRunStart: async () => ({ kind: 'ready' }),
       onVoiceRunStop: stopService,
       watchVoiceAccess: (report) => { reportIssue = report; return () => {}; },
     });
@@ -47,6 +46,30 @@ describe('RunScreen speech start-up', () => {
     expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
   });
 
+  it('stops the Listening service after completion even if access is lost on the final Next', async () => {
+    let reportIssue!: (issue: ListeningIssue) => void;
+    let finishCue!: () => void;
+    const cue = new Promise<void>((resolve) => { finishCue = resolve; });
+    const stopService = jest.fn();
+    setup({
+      onVoiceRunStart: async () => ({ kind: 'ready' }),
+      onVoiceRunStop: stopService,
+      onCompletion: () => cue,
+      watchVoiceAccess: (report) => { reportIssue = report; return () => {}; },
+    });
+    await flush();
+    fireEvent.press(screen.getByTestId('manual-next'));
+    fireEvent.press(screen.getByTestId('manual-next'));
+    await act(async () => {
+      reportIssue('listening-channel');
+      fireEvent.press(screen.getByTestId('manual-next'));
+    });
+    expect(screen.getByTestId('completion-screen')).toBeOnTheScreen();
+    expect(stopService).not.toHaveBeenCalled();
+    await act(async () => finishCue());
+    expect(stopService).toHaveBeenCalledTimes(1);
+  });
+
   it('begins playback of the first item when playback is available', async () => {
     const { playback } = setup();
     await flush();
@@ -59,7 +82,7 @@ describe('RunScreen speech start-up', () => {
       resolveStartup = resolve;
     });
     const { playback, recognition } = setup({
-      onVoiceRunStart: jest.fn(() => startupFinished),
+      onVoiceRunStart: jest.fn(() => startupFinished.then(() => ({ kind: 'ready' as const }))),
     });
     await flush();
 

@@ -1,6 +1,6 @@
 # Privacy Policy — Voice Checklist
 
-_Last updated: 2026-07-30_
+_Last updated: 2027-01-01_
 
 Voice Checklist ("the app") is a voice-driven checklist application. This
 policy explains what information is processed, what remains on your device,
@@ -77,19 +77,22 @@ does not delete the Cognito account.
 
 ## Microphone and speech recognition
 
-Listening is off by default. If you turn it on in Settings, the app can listen
-for "next," "repeat," and "previous" during a checklist run so you can move
-through items hands-free. The setting stays on your device.
+In versions with a Listening setting, Listening is off by default. If you turn
+it on, the app can listen for "next," "repeat," and "previous" during a
+checklist run. The setting stays on your device. Older Android versions of the
+app without that setting can request microphone access when you start a run.
 
 The app uses your device's built-in speech recognition service. On Android,
 this is typically Google's speech recognition service. The service processes
 microphone audio and returns recognized text to the app.
 
-Voice Checklist does not record, store, or retain audio. Captured audio is
-passed directly to the operating system's speech recognition service and is
-discarded immediately. Depending on your device settings and Android version,
-the operating system service may transmit audio to Google for processing. The
-developer has no access to the audio or returned transcriptions.
+Voice Checklist does not record or retain audio files. During a run, the
+platform speech recognition service processes the audio for voice commands.
+Depending on your device settings and platform, that service may send audio to
+its provider for processing. On the web, Settings may briefly open a microphone
+stream to obtain permission. The app promptly closes that stream and does not
+send it to speech recognition. The developer has no access to the audio or
+returned transcriptions.
 
 ## Other collection and sharing
 
@@ -102,13 +105,16 @@ The app does not:
 
 ## Permissions
 
-The app asks for these permissions in Settings when you turn Listening on or
-choose to restore access:
+Versions with a Listening setting request microphone access when you turn
+Listening on or choose to restore it in Settings. The web version does so when
+the browser supports a silent permission check. Earlier Android builds without
+the setting can request access at run entry.
 
-- **Microphone (`RECORD_AUDIO`)** — used only while a checklist is running, to
-  capture audio for the platform speech recognition service.
-- **Notifications (`POST_NOTIFICATIONS`)** — used for the ongoing Android
-  notification while voice listening is active.
+- **Microphone** — used for voice commands during a run and for the brief
+  permission request on the web described above.
+- **Android notifications** — Android 13 and later can ask for notification
+  permission. Listening uses an ongoing notification while its Android service
+  is active.
 
 On-screen checklist controls remain usable if you decline either permission,
 turn Listening off, or lose access later.

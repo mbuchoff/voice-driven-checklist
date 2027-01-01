@@ -7,6 +7,8 @@ import notifee, {
 } from '@notifee/react-native';
 import { Platform } from 'react-native';
 
+import type { ListeningNotificationIssue } from './listeningIssue';
+
 const LISTENING_NOTIFICATION_ID = 'voice-checklist-listening';
 const LISTENING_CHANNEL_ID = 'voice-checklist-listening';
 const STOP_ACTION_ID = 'stop';
@@ -37,11 +39,9 @@ export function registerListeningService(): void {
 export function setListeningNotificationStopHandler(handler: StopHandler): () => void {
   stopHandler = handler;
   return () => {
-    stopHandler = null;
+    if (stopHandler === handler) stopHandler = null;
   };
 }
-
-export type ListeningNotificationIssue = 'notifications' | 'listening-channel';
 
 export class ListeningNotificationUnavailable extends Error {
   constructor(readonly issue: ListeningNotificationIssue) {

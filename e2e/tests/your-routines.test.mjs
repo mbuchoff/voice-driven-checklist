@@ -360,11 +360,11 @@ after(async () => {
   }
 });
 
-function scenario(name, options, run) {
+function scenario(name, { artifactId = name.split(':')[0], ...options }, run) {
   test(name, { concurrency: false, ...options }, async (context) => {
     context.after(async () => {
       try {
-        await capture(driver, `${name.split(':')[0]}-final-state`);
+        await capture(driver, `${artifactId}-final-state`);
       } catch {
         // A disconnected device must not prevent cleanup attempts.
       }
@@ -759,7 +759,7 @@ scenario('editor-settings-backup: preserves a keyboard edit through settings and
   await returnFromSettings();
 });
 
-scenario('timers: a timed routine with Listening Off advances while the app is in front', { timeout: 4 * 60_000 }, async () => {
+scenario('timers: a timed routine with Listening Off advances while the app is in front', { artifactId: 'timers-foreground', timeout: 4 * 60_000 }, async () => {
   await importFreshLibrary({ path: timedFixturePath, titles: ['E2E Timed Routine'] });
   await tapLabel(driver, 'Start E2E Timed Routine');
   await waitForDisplayed(byId(driver, 'run-header'), 45_000);
@@ -768,18 +768,46 @@ scenario('timers: a timed routine with Listening Off advances while the app is i
   await waitForDisplayed(byId(driver, 'library-safe-area'));
 });
 
-scenario('timers: a timed routine with Listening On advances while the app is in the background', { timeout: 4 * 60_000 }, async () => {
+scenario('timers: a timed routine with Listening On advances while the app is in the background', { artifactId: 'timers-background', timeout: 4 * 60_000 }, async () => {
   await importFreshLibrary({ path: timedFixturePath, titles: ['E2E Timed Routine'] });
   grantRunPermissions();
   await openSettings();
   await selectLabeledOption('On. Say "next", "previous", "repeat"');
   await returnFromSettings();
   await tapLabel(driver, 'Start E2E Timed Routine');
-  await waitForDisplayed(byId(driver, 'run-header'), 45_000);
-  // If the first expiry only catches up on return, the final 15 s step
-  // cannot finish inside the 5 s foreground allowance.
-  await driver.background(42);
+  const firstStep = byId(driver, 'run-step-0');
+  await waitForDisplayed(firstStep, 45_000);
+  const shell = (args) => adb(args, { capture: true, timeout: 5_000 });
+  const service = () => shell(['shell', 'dumpsys', 'activity', 'services', APP_PACKAGE])
+    .split('\n').find((line) => line.includes('isForeground=true') && line.includes('channel=voice-checklist-listening'))?.trim();
+  await driver.waitUntil(() => Boolean(service()), { timeout: 5_000, timeoutMsg: 'Listening service did not start on the first timed step' });
+  await capture(driver, 'timers-background-first-step');
+  assert.ok(await firstStep.isDisplayed(), 'The first timer must still be active before going Home');
+  const pid = shell(['shell', 'pidof', APP_PACKAGE]).trim().split(/\s+/)[0];
+  assert.match(pid, /^\d+$/);
+  const activeService = service();
+  assert.ok(activeService, 'Listening service must be active when leaving the first timed step');
+  const completionLogs = () => shell(['logcat', '-d', '--pid', pid, '-s', 'ReactNativeJS:I'])
+    .split('\n').filter((line) => line.includes('[cue] complete requested'));
+  const before = completionLogs().length;
+
+  // Go Home without an automatic reactivation. The cue is requested only on completion.
+  adb(['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
+  let completedWhileAway;
+  await driver.waitUntil(async () => {
+    const state = await driver.queryAppState(APP_PACKAGE);
+    if ((state !== 2 && state !== 3) || service()) return false;
+    const completed = completionLogs().slice(before);
+    if (completed.length === 0) return false;
+    completedWhileAway = { state, completed };
+    return true;
+  }, { interval: 1_000, timeout: 45_000, timeoutMsg: 'No completion cue and service stop while the app was in the background' });
+  await writeFile(resolve(process.env.E2E_ARTIFACT_DIR, 'timers-background-completion.json'), JSON.stringify({
+    pid, firstStep: 'Breathe in', activeService, completedWhileAway,
+  }, null, 2));
+
   const resumedAt = performance.now();
+  await driver.activateApp(APP_PACKAGE);
   await waitForDisplayed(byId(driver, 'completion-screen'), 5_000);
   assert.ok(performance.now() - resumedAt < 15_000, 'A slow query could have observed foreground catch-up');
   await tapAfterRotation('LANDSCAPE', () => waitForDisplayed(byId(driver, 'completion-return')));

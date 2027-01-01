@@ -67,17 +67,37 @@ describe('browser microphone permission', () => {
   function browserMicrophone(state: PermissionState) {
     setPlatform('web');
     const stop = jest.fn();
+    const query = jest.fn<Promise<{ state: PermissionState }>, []>().mockResolvedValue({ state });
     const getUserMedia = jest.fn(async () => ({ getTracks: () => [{ stop }] }));
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
-      permissions: { query: jest.fn(async () => ({ state })) },
+      permissions: { query },
       mediaDevices: { getUserMedia },
     } });
-    return { getUserMedia, stop };
+    return { getUserMedia, stop, query };
   }
 
   it('releases the microphone as soon as the browser grants access', async () => {
-    const { getUserMedia, stop } = browserMicrophone('prompt');
+    const { getUserMedia, stop, query } = browserMicrophone('granted');
+    query.mockResolvedValueOnce({ state: 'prompt' });
     await expect(new ExpoRecognitionAdapter().requestPermissionsIfNeeded()).resolves.toBe('granted');
+    expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['missing', 'rejected'] as const)('leaves browser Listening unavailable when the check without prompting is %s', async (failure) => {
+    const { getUserMedia, query } = browserMicrophone('prompt');
+    if (failure === 'missing') Reflect.deleteProperty(navigator, 'permissions');
+    else query.mockRejectedValue(new Error('Microphone permission cannot be queried'));
+    const adapter = new ExpoRecognitionAdapter();
+    await expect(adapter.requestPermissionsIfNeeded()).resolves.toBe('unavailable');
+    await expect(adapter.checkPermission()).resolves.toBe('unavailable');
+    expect(getUserMedia).not.toHaveBeenCalled();
+  });
+
+  it('closes the microphone and keeps Listening unavailable if its permission cannot be checked after the user grants it', async () => {
+    const { getUserMedia, stop, query } = browserMicrophone('prompt');
+    query.mockRejectedValue(new Error('No microphone permission query')).mockResolvedValueOnce({ state: 'prompt' });
+    await expect(new ExpoRecognitionAdapter().requestPermissionsIfNeeded()).resolves.toBe('unavailable');
     expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
     expect(stop).toHaveBeenCalledTimes(1);
   });
@@ -236,5 +256,21 @@ describe('ExpoRecognitionAdapter.startListening', () => {
     emit('end', null);
     expect(onResult).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
+  });
+
+  it('stopping an old recognizer does not interrupt the new run’s commands', async () => {
+    const first = new ExpoRecognitionAdapter();
+    const next = new ExpoRecognitionAdapter();
+    const oldResult = jest.fn();
+    const newResult = jest.fn();
+    const options = { locale: 'en-US', onReady: jest.fn(), onError: jest.fn() };
+    await first.startListening({ ...options, onResult: oldResult });
+    await next.startListening({ ...options, onResult: newResult });
+    await first.stopListening();
+    expect(Module.stop).not.toHaveBeenCalled();
+    emit('result', { isFinal: true, results: [{ transcript: 'next' }] });
+    expect(oldResult).not.toHaveBeenCalled();
+    expect(newResult).toHaveBeenCalledWith({ isFinal: true, transcript: 'next' });
+    await next.stopListening();
   });
 });

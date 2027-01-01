@@ -6,23 +6,20 @@ import {
   openListeningNotificationSettings,
   requestListeningNotification,
   subscribeToListeningNotificationIssues,
-  type ListeningNotificationIssue,
 } from './foregroundService';
+import type { ListeningIssue, ListeningPermissionIssue } from './listeningIssue';
 
-export type ListeningIssue = 'microphone' | 'recognizer' | ListeningNotificationIssue;
+export type { ListeningIssue } from './listeningIssue';
 
-export const LISTENING_ISSUE_TEXT: Record<ListeningIssue, string> = {
-  microphone: 'Allow the microphone to use listening.',
-  notifications: 'Allow notifications to use listening.',
-  'listening-channel': 'Turn on the Voice checklist listening notification to use listening.',
-  recognizer: 'Speech recognition isn’t available on this phone right now.',
-};
+function unavailableMicrophone() {
+  return Platform.OS === 'web' ? 'browser-microphone' : 'recognizer';
+}
 
 /** Runs and Settings' status check only read permissions. */
 export async function checkListening(recognition: SpeechRecognitionAdapter): Promise<ListeningIssue | null> {
   if (!await recognition.isAvailable()) return 'recognizer';
   const mic = await recognition.checkPermission();
-  if (mic === 'unavailable') return 'recognizer';
+  if (mic === 'unavailable') return unavailableMicrophone();
   if (mic !== 'granted') return 'microphone';
   return checkListeningNotification();
 }
@@ -48,13 +45,13 @@ export function watchListeningAccess(recognition: SpeechRecognitionAdapter, onIs
 }
 
 export type ListeningRecovery =
-  | { issue: Exclude<ListeningIssue, 'recognizer'>; offerAndroidSettings: boolean }
-  | { issue: 'recognizer' | null; offerAndroidSettings: false };
+  | { issue: ListeningPermissionIssue; offerAndroidSettings: boolean }
+  | { issue: Exclude<ListeningIssue, ListeningPermissionIssue> | null; offerAndroidSettings: false };
 
 export async function requestListening(recognition: SpeechRecognitionAdapter): Promise<ListeningRecovery> {
   if (!await recognition.isAvailable()) return { issue: 'recognizer', offerAndroidSettings: false };
   const mic = await observePermissionRequest(() => recognition.requestPermissionsIfNeeded());
-  if (mic.result === 'unavailable') return { issue: 'recognizer', offerAndroidSettings: false };
+  if (mic.result === 'unavailable') return { issue: unavailableMicrophone(), offerAndroidSettings: false };
   if (mic.result !== 'granted') {
     return { issue: 'microphone', offerAndroidSettings: Platform.OS === 'android' && !mic.showedDialog };
   }
@@ -63,7 +60,7 @@ export async function requestListening(recognition: SpeechRecognitionAdapter): P
   return { issue: notifications.result, offerAndroidSettings: !notifications.showedDialog };
 }
 
-export async function openListeningSettings(issue: Exclude<ListeningIssue, 'recognizer'>): Promise<void> {
+export async function openListeningSettings(issue: ListeningPermissionIssue): Promise<void> {
   if (issue === 'microphone') await Linking.openSettings();
   else await openListeningNotificationSettings(issue);
 }

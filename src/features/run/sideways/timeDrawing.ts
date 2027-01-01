@@ -1,8 +1,6 @@
-import type { SharedValue } from 'react-native-reanimated';
-
 import type { DigitSlot } from './runningOut';
 
-type Readable<T> = Readonly<SharedValue<T>>;
+type Readable<T> = { readonly value: T };
 
 export const TIME_RECEDE_MS = 400;
 
@@ -34,7 +32,7 @@ export type DigitFlip = {
 
 export type GhostState = {
   text: string;
-  zeroSlots?: DigitSlot[] | null;
+  closing?: number;
   fraction: number;
   frame: TimeFrame;
   look: TimeLook;
@@ -58,5 +56,6 @@ export type TimeDrawing = {
   appear: Readable<number>;
   /** The previous time receding as the next step appears. */
   ghost: Readable<GhostState | null>;
+  ghostFlip: Readable<DigitFlip | null>;
   ghostT: Readable<number>;
 };

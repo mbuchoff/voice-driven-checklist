@@ -1,13 +1,15 @@
 import notifee, { AuthorizationStatus } from '@notifee/react-native';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import RunRoute from '@/app/run/[id]';
+import { confirmAction } from '@/src/components/confirm';
 import { runMigrations } from '@/src/db/migrations';
 import { createRoutine } from '@/src/features/routines/repository';
 import { MemoryDevicePreferenceStore } from '@/src/features/settings/preferences';
 import { createSpeechAdapters } from '@/src/services/speech/createSpeechAdapters';
 import { FakeSpeechPlaybackAdapter, FakeSpeechRecognitionAdapter } from '@/src/services/speech/fakes';
+import { createRunListeningSession } from '@/src/services/speech/runListeningSession';
 import { createTestDatabase } from '@/src/test/createTestDatabase';
 import { renderWithDatabase } from '@/src/test/renderWithDatabase';
 
@@ -21,6 +23,10 @@ jest.mock('expo-router', () => ({
 }));
 jest.mock('@/src/services/speech/createSpeechAdapters', () => ({
   createSpeechAdapters: jest.fn(),
+}));
+jest.mock('@/src/components/confirm', () => ({
+  ...jest.requireActual('@/src/components/confirm'),
+  confirmAction: jest.fn(async () => true),
 }));
 
 async function openRun({ playbackAvailable, listening = false, micGranted = true }: {
@@ -55,6 +61,7 @@ describe('starting a run', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockResolvedValue(false);
     jest.mocked(notifee.getNotificationSettings).mockResolvedValue({ authorizationStatus: AuthorizationStatus.AUTHORIZED } as Awaited<ReturnType<typeof notifee.getNotificationSettings>>);
   });
   afterEach(() => Object.defineProperty(Platform, 'OS', originalOS));
@@ -123,5 +130,68 @@ describe('starting a run', () => {
     expect(screen.getByTestId('voice-unavailable')).toHaveTextContent(/allow the microphone.*Settings → Listening/i);
     expect(requestPermission).not.toHaveBeenCalled();
     expect(recognition.startCount).toBe(0);
+  });
+
+  it('Stop during notification startup removes the Listening notification before returning to the library', async () => {
+    jest.mocked(AccessibilityInfo.isScreenReaderEnabled).mockResolvedValue(true);
+    let finishPosting!: (id: string) => void;
+    const posted = new Promise<string>((resolve) => { finishPosting = resolve; });
+    jest.mocked(notifee.displayNotification).mockReturnValueOnce(posted);
+    try {
+      const { recognition, unmount } = await openRun({ listening: true, playbackAvailable: true });
+      await waitFor(() => expect(notifee.displayNotification).toHaveBeenCalled());
+      await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Stop run' })));
+      expect(confirmAction).toHaveBeenCalled();
+      expect(mockReplace).not.toHaveBeenCalled();
+      expect(notifee.cancelNotification).not.toHaveBeenCalled();
+
+      await act(async () => finishPosting('voice-checklist-listening'));
+      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/'));
+      expect(notifee.cancelNotification).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(notifee.cancelNotification).mock.invocationCallOrder[0]).toBeLessThan(mockReplace.mock.invocationCallOrder[0]);
+      expect(recognition.startCount).toBe(0);
+      unmount();
+    } finally {
+      finishPosting('voice-checklist-listening');
+    }
+  });
+
+  it('finishing the run during notification startup removes the notification after it arrives', async () => {
+    let finishPosting!: (id: string) => void;
+    const posted = new Promise<string>((resolve) => { finishPosting = resolve; });
+    jest.mocked(notifee.displayNotification).mockReturnValueOnce(posted);
+    let unmount: (() => void) | undefined;
+    try {
+      const run = await openRun({ listening: true, playbackAvailable: false });
+      unmount = run.unmount;
+      await waitFor(() => expect(notifee.displayNotification).toHaveBeenCalledTimes(1));
+      fireEvent.press(screen.getByTestId('manual-next'));
+      fireEvent.press(screen.getByTestId('manual-next'));
+      expect(await screen.findByTestId('completion-screen')).toBeOnTheScreen();
+      expect(notifee.cancelNotification).not.toHaveBeenCalled();
+      await act(async () => finishPosting('voice-checklist-listening'));
+      await waitFor(() => expect(notifee.cancelNotification).toHaveBeenCalledTimes(1));
+      expect(run.recognition.startCount).toBe(0);
+    } finally {
+      finishPosting('voice-checklist-listening');
+      unmount?.();
+    }
+  });
+
+  it('stopping an earlier run after the next one starts leaves the new Listening notification in place', async () => {
+    const first = createRunListeningSession(new FakeSpeechRecognitionAdapter());
+    const next = createRunListeningSession(new FakeSpeechRecognitionAdapter());
+    const onStop = jest.fn();
+    try {
+      await expect(first.start('Earlier routine', onStop)).resolves.toEqual({ kind: 'ready' });
+      await expect(next.start('Next routine', onStop)).resolves.toEqual({ kind: 'ready' });
+      expect(notifee.cancelNotification).toHaveBeenCalledTimes(1);
+      await first.stop();
+      await first.stop();
+      expect(notifee.cancelNotification).toHaveBeenCalledTimes(1);
+      expect(notifee.displayNotification).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Listening - Next routine' }));
+    } finally {
+      await Promise.all([first.stop(), next.stop()]);
+    }
   });
 });

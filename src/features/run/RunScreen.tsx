@@ -13,8 +13,8 @@ import {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import type { PreparedTick } from '@/src/services/audio/cues';
-import { ListeningNotificationUnavailable } from '@/src/services/speech/foregroundService';
-import type { ListeningIssue } from '@/src/services/speech/listening';
+import type { ListeningIssue } from '@/src/services/speech/listeningIssue';
+import type { ListeningStartup } from '@/src/services/speech/runListeningSession';
 import type {
   SpeechPlaybackAdapter,
   SpeechRecognitionAdapter,
@@ -77,15 +77,10 @@ export type RunScreenProps = {
   confirmLeave?: () => Promise<boolean>;
   onCue?: (action: RunCommand) => boolean | void | Promise<boolean | void>;
   prepareTick?: () => PreparedTick | null;
-  onVoiceRunStart?: () => void | Promise<void>;
+  onVoiceRunStart?: () => Promise<ListeningStartup>;
   onVoiceRunStop?: () => void | Promise<void>;
   watchVoiceAccess?: (onIssue: (issue: ListeningIssue) => void) => () => void;
   screenReaderEnabled?: boolean;
-};
-
-type VoiceRunStartup = {
-  token: number;
-  startup: Promise<void>;
 };
 
 export function RunScreen({
@@ -117,9 +112,7 @@ export function RunScreen({
     screenReaderEnabled ?? true,
   );
   const [holdingStop, setHoldingStop] = useState(false);
-  const voiceRunStartupRef = useRef<VoiceRunStartup | null>(null);
-  const voiceRunStartupTokenRef = useRef(0);
-  const voiceRunStopRef = useRef<Promise<void>>(Promise.resolve());
+  const listeningStartupRequested = useRef(false);
   const cueStartedRef = useRef<Promise<boolean> | null>(null);
   const stopHoldGenerationRef = useRef(0);
   const activeStopHoldRef = useRef<number | null>(null);
@@ -136,21 +129,6 @@ export function RunScreen({
     lostVoiceAccess.current = true;
     dispatch({ type: 'VOICE_UNAVAILABLE', issue });
   }, []);
-
-  const stopVoiceRun = useCallback(() => {
-    const stop = voiceRunStopRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        try {
-          await onVoiceRunStop?.();
-        } catch {
-          // Stopping is best effort; the route-level resource cleanup can converge
-          // with other lifecycle paths.
-        }
-      });
-    voiceRunStopRef.current = stop;
-    return stop;
-  }, [onVoiceRunStop]);
 
   useEffect(() => {
     if (screenReaderEnabled !== undefined) {
@@ -483,79 +461,46 @@ export function RunScreen({
   }, [state.arrival]);
 
   useEffect(() => {
-    setVoiceServiceReady(!onVoiceRunStart);
-    if (!voiceRunActive) return;
+    if (!voiceRunActive || !onVoiceRunStart) return;
+    setVoiceServiceReady(false);
     let cancelled = false;
-    const token = voiceRunStartupTokenRef.current + 1;
-    voiceRunStartupTokenRef.current = token;
-    const startup = voiceRunStopRef.current
-      .catch(() => undefined)
-      .then(() => {
-        if (cancelled || voiceRunStartupRef.current?.token !== token) return;
-        return onVoiceRunStart?.();
-      });
-    voiceRunStartupRef.current = { token, startup };
-    startup.then(
-      () => {
-        if (cancelled || voiceRunStartupRef.current?.token !== token) return;
-        setVoiceServiceReady(true);
-      },
-      (error: unknown) => {
-        if (!cancelled && voiceRunStartupRef.current?.token === token) {
-          onVoiceIssue(error instanceof ListeningNotificationUnavailable ? error.issue : 'recognizer');
-        }
-      },
-    );
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      listeningStartupRequested.current = true;
+      return onVoiceRunStart();
+    }).then((startup) => {
+      if (cancelled || startup?.kind === 'closed') return;
+      if (startup?.kind === 'unavailable') onVoiceIssue(startup.issue);
+      else setVoiceServiceReady(true);
+    }).catch(() => {
+      if (!cancelled) onVoiceIssue('recognizer');
+    });
     return () => {
       cancelled = true;
-      // On completing, the completion effect stops the service after the chime has started.
-      if (stateRef.current.status === 'completed') return;
-      void startup
-        .catch(() => undefined)
-        .then(() => {
-          if (voiceRunStartupRef.current?.token !== token) return;
-          voiceRunStartupRef.current = null;
-          return stopVoiceRun();
-        });
+      // Completion keeps the service alive long enough for the completion sound.
+      if (stateRef.current.status !== 'completed') void onVoiceRunStop?.();
     };
-  }, [voiceRunActive, onVoiceIssue, onVoiceRunStart, stopVoiceRun]);
+  }, [voiceRunActive, onVoiceIssue, onVoiceRunStart, onVoiceRunStop]);
 
   useEffect(() => {
     if (voiceRunActive) return watchVoiceAccess?.(onVoiceIssue);
   }, [onVoiceIssue, voiceRunActive, watchVoiceAccess]);
 
-  // Stop recognition on completion, then stop the Android foreground service
-  // after the completion sound callback has had a chance to start playback.
   useEffect(() => {
     if (state.status !== 'completed') return;
-    let cancelled = false;
-    const startup = voiceRunStartupRef.current;
-    if (startup) void recognition.stopListening();
+    const requested = listeningStartupRequested.current;
+    if (voiceAvailable || requested) void recognition.stopListening();
     void Promise.resolve()
       .then(() => onCompletion?.())
       .catch(() => undefined)
-      .then(() => startup?.startup)
-      .catch(() => undefined)
-      .then(() => {
-        if (cancelled || !startup) return;
-        if (voiceRunStartupRef.current?.token === startup.token) {
-          voiceRunStartupRef.current = null;
-        }
-        return stopVoiceRun();
-      })
+      .then(() => requested ? onVoiceRunStop?.() : undefined)
       .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [state.status, recognition, onCompletion, stopVoiceRun]);
+  }, [state.status, recognition, onCompletion, onVoiceRunStop, voiceAvailable]);
 
-  // Tear down adapters when the screen unmounts.
-  useEffect(() => {
-    return () => {
-      playback.dispose();
-      if (listening) recognition.dispose();
-    };
-  }, [listening, playback, recognition]);
+  useEffect(() => () => {
+    void playback.dispose();
+    if (listening && !onVoiceRunStop) void recognition.dispose();
+  }, [listening, onVoiceRunStop, playback, recognition]);
 
   // Stable handlers, so the run screen's parts aren't rebuilt on every tick.
   const onNext = useCallback(() => runAction('next'), [runAction]);
