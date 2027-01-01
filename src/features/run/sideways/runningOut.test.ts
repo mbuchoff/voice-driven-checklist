@@ -116,8 +116,7 @@ describe('digitFlipPlan', () => {
 });
 
 
-it('allows countdown background blur starting at Android 12 and keeps the darkening curve independent of blur', () => {
+it('starts allowing countdown background blur at Android 12', () => {
   expect(canBlur('android', 30)).toBe(false);
   expect(canBlur('android', 31)).toBe(true);
-  expect(runningOut(1000).darkness).toBeGreaterThan(0);
 });

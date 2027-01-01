@@ -337,7 +337,12 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
       const version = ++revision.current;
       const current = await checkListening(recognition).catch(() => 'recognizer' as const);
       if (version !== revision.current) return;
-      setRecovery((previous) => previous.issue === current ? previous : { issue: current, offerAndroidSettings: false });
+      setRecovery((previous) => {
+        // A silent check that still needs a grant only repeats what the explicit
+        // browser request already reported. A new grant can clear that result.
+        const stillUnconfirmed = previous.issue === 'browser-microphone' && current === 'microphone';
+        return previous.issue === current || stillUnconfirmed ? previous : { issue: current, offerAndroidSettings: false };
+      });
     };
     void refresh();
     const app = AppState.addEventListener('change', (state) => {

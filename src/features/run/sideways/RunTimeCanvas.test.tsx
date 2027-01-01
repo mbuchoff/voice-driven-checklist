@@ -132,6 +132,7 @@ describe('Android countdown digits', () => {
       glowColor: value('#e64639'),
       steadyGlow: value(false),
       appear: value(1),
+      arrivalOpacity: value(1),
       ghost: value<GhostState | null>(null),
       ghostFlip: value(recedeAt === undefined ? null : flip),
       ghostT: value((recedeAt ?? 0) / TIME_RECEDE_MS),

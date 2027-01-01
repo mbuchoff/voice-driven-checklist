@@ -166,6 +166,23 @@ describe('SettingsContent', () => {
     await expect(store.load()).resolves.toMatchObject({ listening: false });
   });
 
+  it('keeps Listening Off and explains unconfirmed browser microphone access after selecting On', async () => {
+    const os = Object.getOwnPropertyDescriptor(Platform, 'OS')!;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+    const recognition = new FakeSpeechRecognitionAdapter();
+    recognition.setPermissionResult('denied');
+    jest.spyOn(recognition, 'requestPermissionsIfNeeded').mockResolvedValue('unavailable');
+    try {
+      const { store } = await renderSettings({ recognition });
+      await act(async () => fireEvent.press(screen.getByRole('button', { name: /^on\./i })));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(/couldn’t confirm microphone access in this browser/i);
+      await expect(store.load()).resolves.toMatchObject({ listening: false });
+    } finally {
+      Object.defineProperty(Platform, 'OS', os);
+    }
+  });
+
   it('clears the Android settings link on return after notifications are restored while Listening stays Off', async () => {
     const android = mockAndroidListeningPermissions();
     android.notifications(AuthorizationStatus.DENIED);

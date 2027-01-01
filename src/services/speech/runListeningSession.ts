@@ -1,6 +1,7 @@
 import type { SpeechRecognitionAdapter } from './adapters';
 import {
   ListeningNotificationUnavailable,
+  serializeListeningNotification,
   setListeningNotificationStopHandler,
   startListeningNotification,
   stopListeningNotification,
@@ -13,13 +14,6 @@ export type ListeningStartup =
   | { kind: 'unavailable'; issue: ListeningIssue };
 
 let releaseOwner: (() => Promise<void>) | null = null;
-let pending = Promise.resolve();
-
-function serialize<T>(work: () => Promise<T>): Promise<T> {
-  const result = pending.then(work);
-  pending = result.then(() => undefined, () => undefined);
-  return result;
-}
 
 /** Android has one listening notification and service across all runs. */
 export function createRunListeningSession(recognition: SpeechRecognitionAdapter) {
@@ -42,7 +36,7 @@ export function createRunListeningSession(recognition: SpeechRecognitionAdapter)
   return {
     start(title: string, onStop: () => Promise<void>): Promise<ListeningStartup> {
       if (closed) return Promise.resolve({ kind: 'closed' });
-      return startup ??= serialize(async () => {
+      return startup ??= serializeListeningNotification(async () => {
         if (closed) return { kind: 'closed' };
         await releaseOwner?.();
         if (closed) return { kind: 'closed' };
@@ -59,7 +53,7 @@ export function createRunListeningSession(recognition: SpeechRecognitionAdapter)
     },
     stop(): Promise<void> {
       closed = true;
-      return shutdown ??= startup ? serialize(release) : Promise.resolve();
+      return shutdown ??= startup ? serializeListeningNotification(release) : Promise.resolve();
     },
   };
 }

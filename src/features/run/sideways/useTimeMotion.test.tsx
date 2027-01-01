@@ -210,6 +210,86 @@ it('Pause during a change between timed steps lets the digits settle within 250 
   expect(drawing.flip.value).toBeNull();
 });
 
+it.each([
+  { when: 'Next carries a turning digit into the new timer', expiry: undefined, wait: 100 },
+  { when: 'the old timer is turning to zero at expiry', expiry: 'on-time', wait: 12 },
+] as const)('Pause lets the current countdown flip finish without starting the queued flip when $when', ({ expiry, wait }) => {
+  const { result, startNext, setPaused } = renderTimeMotion(12, 5);
+  const { drawing } = result.current;
+  if (expiry) {
+    advance(11_990);
+    advance(10);
+  } else {
+    advance(2_000);
+    advance(1_000);
+    advance(26);
+  }
+  startNext(expiry);
+  advance(wait);
+  const visible = drawing.flip.value;
+  expect(visible?.slots.at(-1)?.to).toBe(expiry ? '0' : '9');
+
+  setPaused(true, 5_000 - wait);
+  expect(drawing.flip.value).toEqual(visible);
+  advance(12);
+  expect(drawing.flip.value?.elapsed).toBeGreaterThan(visible!.elapsed);
+  for (const ms of [3, 15, 30, 65, 125]) {
+    advance(ms);
+    const turning = drawing.flip.value;
+    if (turning) expect(turning.slots).toEqual(visible?.slots);
+  }
+  expect(drawing.flip.value).toBeNull();
+  expect(drawing.text.value).toBe('5');
+
+  setPaused(false, 5_000 - wait);
+  advance(100);
+  expect(drawing.flip.value).toBeNull();
+  expect(drawing.text.value).toBe('5');
+});
+
+it.each([
+  { when: 'its digit was already upright', turning: false },
+  { when: 'its digit was still turning', turning: true },
+])('Pause fades out the previous digits and ring after two quick Next presses through an untimed step, even when $when', ({ turning }) => {
+  const { result, startNext, setPaused } = renderTimeMotion(12, 5, null, 3);
+  advance(1_000);
+  startNext();
+  advance(turning ? 120 : 920);
+  startNext();
+  advance(100);
+  startNext();
+  advance(60);
+
+  const { drawing, focus } = result.current;
+  expect(drawing.ghost.value).not.toBeNull();
+  if (turning) expect(drawing.ghostFlip.value).not.toBeNull();
+  else expect(drawing.ghostFlip.value).toBeNull();
+  const departing = drawing.ghostFlip.value;
+  const recession = drawing.ghostT.value;
+  const frame = drawing.frame.value;
+  const fraction = drawing.fraction.value;
+  const darkness = focus.value.darkness;
+  const geometry = drawing.appear.value;
+  setPaused(true, 2_940);
+  advance(125);
+  expect(drawing.ghostT.value).toBeGreaterThan(recession);
+  if (drawing.ghostFlip.value) expect(drawing.ghostFlip.value.slots).toEqual(departing?.slots);
+  advance(125);
+  expect(drawing.ghost.value).toBeNull();
+  expect(drawing.ghostFlip.value).toBeNull();
+  expect(drawing.text.value).toBe('3');
+  expect(drawing.arrivalOpacity.value).toBe(1);
+  expect(drawing.appear.value).toBe(geometry);
+  expect(drawing.frame.value).toEqual(frame);
+  expect(drawing.fraction.value).toBe(fraction);
+  expect(focus.value.darkness).toBe(darkness);
+
+  setPaused(false, 2_940);
+  advance(80);
+  expect(drawing.ghost.value).toBeNull();
+  expect(drawing.arrivalOpacity.value).toBe(1);
+});
+
 it.each([[8, 12, 1, 0], [12, 5, 0, 1]])('eases the space before the rightmost digit from a %i-second step to a %i-second step', (from, to, first, last) => {
   const { result } = arrival(from, to);
   expect(result.current.drawing.flip.value?.prefixReserve).toBe(first);
@@ -369,17 +449,27 @@ it.each([{ next: 3, label: 'a timed step' }, { next: null, label: 'a step withou
   },
 );
 
-it('Pause holds the countdown in place when its vertical offset changes and Resume eases to the new position', () => {
+it.each([
+  { when: 'the reps layout changes after Pause', moving: false },
+  { when: 'the reps layout was already moving at Pause', moving: true },
+])('Pause holds the countdown at its current vertical offset and Resume eases to the pending offset when $when', ({ moving }) => {
   const { result, setPaused, lift } = arrival(12, 5);
   act(() => { lift.value = -12; });
-  setPaused(true, 5_000);
-  act(() => { lift.value = -30; });
+  if (moving) {
+    act(() => { lift.value = animation.withTiming(-30, { duration: 500 }); });
+    advance(150);
+  }
+  const held = result.current.drawing.lift.value;
+  const left = moving ? 4_850 : 5_000;
+  setPaused(true, left);
+  if (!moving) act(() => { lift.value = -30; });
   advance(600);
-  expect(result.current.drawing.lift.value).toBe(-12);
-  setPaused(false, 5_000);
-  expect(result.current.drawing.lift.value).toBe(-12);
+  expect(result.current.drawing.lift.value).toBe(held);
+
+  setPaused(false, left);
+  expect(result.current.drawing.lift.value).toBe(held);
   advance(200);
-  expect(result.current.drawing.lift.value).toBeLessThan(-12);
+  expect(result.current.drawing.lift.value).toBeLessThan(held);
   expect(result.current.drawing.lift.value).toBeGreaterThan(-30);
   advance(300);
   expect(result.current.drawing.lift.value).toBe(-30);

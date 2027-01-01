@@ -188,6 +188,83 @@ describe('foreground speech service', () => {
     expect(onStop).toHaveBeenCalledTimes(1);
   });
 
+  it('a notification Stop arriving during one run’s shutdown leaves the next run’s notification in place', async () => {
+    const { registerListeningService } = loadService();
+    const { createRunListeningSession } = jest.requireActual<typeof import('./runListeningSession')>('./runListeningSession');
+    const { FakeSpeechRecognitionAdapter } = jest.requireActual<typeof import('./fakes')>('./fakes');
+    registerListeningService();
+    const first = createRunListeningSession(new FakeSpeechRecognitionAdapter());
+    const next = createRunListeningSession(new FakeSpeechRecognitionAdapter());
+    const stopFirst = jest.fn(async () => {});
+    const stopNext = jest.fn(async () => {});
+    await first.start('First routine', stopFirst);
+
+    let finishShutdown!: () => void;
+    const started = new Promise<void>((resolve) => {
+      mockNotifee.stopForegroundService.mockImplementationOnce(() => new Promise<undefined>((finish) => {
+        finishShutdown = () => finish(undefined);
+        resolve();
+      }));
+    });
+    const closing = first.stop();
+    await started;
+    let finishLateStop = () => {};
+    mockNotifee.stopForegroundService.mockImplementationOnce(() => new Promise<undefined>((finish) => {
+      finishLateStop = () => finish(undefined);
+    }));
+    const starting = next.start('Next routine', stopNext);
+    const stopEvent = { type: 1, detail: { pressAction: { id: 'stop' } } };
+    const lateStop = mockBackgroundObserver?.(stopEvent);
+    try {
+      finishShutdown();
+      await closing;
+      await expect(starting).resolves.toEqual({ kind: 'ready' });
+      finishLateStop();
+      await lateStop;
+      expect(mockNotifee.displayNotification).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Listening - Next routine' }));
+      expect(mockNotifee.cancelNotification).toHaveBeenCalledTimes(1);
+      expect(stopFirst).not.toHaveBeenCalled();
+      expect(stopNext).not.toHaveBeenCalled();
+
+      await mockBackgroundObserver?.(stopEvent);
+      expect(stopNext).toHaveBeenCalledTimes(1);
+    } finally {
+      // If the late event skipped native cleanup, restore the mock for the new owner's shutdown.
+      mockNotifee.stopForegroundService.mockReset().mockResolvedValue(undefined);
+      await next.stop();
+    }
+  });
+
+  it('a Stop received with no run leaves the new run’s notification alone if that run starts before cleanup', async () => {
+    const { registerListeningService } = loadService();
+    const { createRunListeningSession } = jest.requireActual<typeof import('./runListeningSession')>('./runListeningSession');
+    const { FakeSpeechRecognitionAdapter } = jest.requireActual<typeof import('./fakes')>('./fakes');
+    registerListeningService();
+    const next = createRunListeningSession(new FakeSpeechRecognitionAdapter());
+    const onStop = jest.fn(async () => {});
+
+    const starting = next.start('Next routine', onStop);
+    const orphanStop = mockBackgroundObserver?.({ type: 1, detail: { pressAction: { id: 'stop' } } });
+    try {
+      await expect(starting).resolves.toEqual({ kind: 'ready' });
+      await orphanStop;
+      expect(mockNotifee.cancelNotification).not.toHaveBeenCalled();
+      expect(onStop).not.toHaveBeenCalled();
+    } finally {
+      await next.stop();
+    }
+  });
+
+  it('Stop dismisses a Listening notification left over when no run is active', async () => {
+    const { registerListeningService } = loadService();
+    registerListeningService();
+
+    await mockBackgroundObserver?.({ type: 1, detail: { pressAction: { id: 'stop' } } });
+
+    expect(mockNotifee.stopForegroundService).toHaveBeenCalledTimes(1);
+    expect(mockNotifee.cancelNotification).toHaveBeenCalledWith('voice-checklist-listening');
+  });
+
   it('routes the notification Stop action from background events', async () => {
     const { registerListeningService, setListeningNotificationStopHandler } =
       await loadService();

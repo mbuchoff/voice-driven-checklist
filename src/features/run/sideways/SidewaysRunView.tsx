@@ -113,6 +113,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const stepMotion = useStepMotion({ scenes, reps: props.reps, index });
   const time = useTimeMotion({ colors, clock, countdown, paused, scenes, stage, shownIndex, lift: stepMotion.lift });
   const { focus, controlsDarkening } = time;
+  const wordMotion = useMemo(() => ({ ...stepMotion.state, lift: time.drawing.lift }), [stepMotion.state, time.drawing.lift]);
   const web = Platform.OS === 'web';
   const android = Platform.OS === 'android';
   // Allocate the Android filter layers while the timer is still at rest.
@@ -228,7 +229,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           <RunBackground width={window.width} height={height} colors={colors} />
           <View style={stageBox}>
             {steps.map((s, k) => (
-              <StepLine key={k} step={k} text={wordSets[k].join(' ')} blur={lineIn(scene, k)?.blur ?? 0} state={stepMotion.state} color={colors.text} />
+              <StepLine key={k} step={k} text={wordSets[k].join(' ')} blur={lineIn(scene, k)?.blur ?? 0} state={wordMotion} color={colors.text} />
             ))}
           </View>
         </Animated.View>
@@ -263,7 +264,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
                   words={wordSets[k]}
                   rects={scenes[k].words}
                   wave={s.timerSeconds ? 0.2 : 1}
-                  state={stepMotion.state}
+                  state={wordMotion}
                   clock={clock}
                   color={colors.text}
                 />

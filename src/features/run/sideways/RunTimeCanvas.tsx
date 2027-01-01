@@ -699,7 +699,7 @@ export default function RunTimeCanvas({
       drawArc(canvas, ghost.frame, ghost.lift, ghost.fraction, d.ring, null, null, 1 - t, 1 - 0.3 * t);
     }
     if (d.shown.value) {
-      const a = GLIDE(d.appear.value);
+      const a = d.arrivalOpacity.value;
       const steady = d.steadyGlow.value;
       // The first visible ring can initialize the GPU program transparently.
       const halo = ringHalo && (steady || !ringCache.value.haloDrawn)
@@ -723,7 +723,7 @@ export default function RunTimeCanvas({
       const a = GLIDE(d.appear.value);
       drawDigits(canvas, {
         frame: d.frame.value, lift: d.lift.value, text: d.text.value, flip: d.flip.value, closing: d.closing.value,
-        look: d.look.value, opacity: a, dy: 14 * (1 - a), scale: 0.94 + 0.06 * a,
+        look: d.look.value, opacity: d.arrivalOpacity.value, dy: 14 * (1 - a), scale: 0.94 + 0.06 * a,
       }, viewport, fonts, cache.value, spriteCache.value, prepared.value, glyphPixels, digitInk);
     }
   }, { width, height }));

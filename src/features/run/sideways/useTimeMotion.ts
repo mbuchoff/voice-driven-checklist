@@ -74,13 +74,33 @@ type Handoff = {
   slots: ReturnType<typeof digitFlipPlan>;
   toReserve: number;
 } & OpeningTurns;
-type Ghost = { state: GhostState } & OpeningTurns;
+type SettlingTurn = { frame: ActiveTurn; prefixTo?: number };
+type Ghost = {
+  state: GhostState;
+  settling?: { turn: SettlingTurn; fromMs: number; endMs: number };
+} & OpeningTurns;
 type TickFlip = { start: number; duration: number; slots: ReturnType<typeof countdownFlipPlan> };
-type PauseTurn = { move: Handoff; elapsed: number } | { frame: ActiveTurn };
 
 function openingDuration(turns: OpeningTurns) {
   'worklet';
   return (turns.continuing?.duration ?? 0) + (turns.zeroSlots ? ZERO_FLIP_MS : 0);
+}
+
+function openingTurnEnd(turns: OpeningTurns, elapsed: number) {
+  'worklet';
+  const continuingEnd = turns.continuing?.duration ?? 0;
+  return elapsed < continuingEnd ? continuingEnd : openingDuration(turns);
+}
+
+function finishTurn({ frame, prefixTo }: SettlingTurn, phase: number): ActiveTurn {
+  'worklet';
+  return {
+    ...frame,
+    elapsed: lerp(frame.elapsed, frame.duration, phase),
+    prefixReserve: frame.prefixReserve === undefined || prefixTo === undefined
+      ? frame.prefixReserve
+      : lerp(frame.prefixReserve, prefixTo, GLIDE(phase)),
+  };
 }
 
 function openingTurn(turns: OpeningTurns, elapsed: number): ActiveTurn | null {
@@ -152,13 +172,14 @@ export function useTimeMotion({
   const tickFlip = useSharedValue<TickFlip | null>(null);
   const handoff = useSharedValue<Handoff | null>(null);
   const handoffT = useSharedValue(1);
-  const pauseTurn = useSharedValue<PauseTurn | null>(null);
+  const pauseTurn = useSharedValue<SettlingTurn | null>(null);
   const pauseTurnT = useSharedValue(1);
   const ringFrom = useSharedValue(1);
   const closing = useSharedValue(1);
   const appear = useSharedValue(1);
   const ghostFrom = useSharedValue<Ghost | null>(null);
   const ghostT = useSharedValue(1);
+  const pauseGhostFrom = useSharedValue<number | null>(null);
   const focusFrom = useSharedValue<Focus | null>(null);
   const focusT = useSharedValue(1);
   const restingFrom = useSharedValue(0);
@@ -177,7 +198,19 @@ export function useTimeMotion({
   const ghost = useDerivedValue(() => ghostT.value < 1 ? ghostFrom.value?.state ?? null : null);
   const ghostFlip = useDerivedValue(() => {
     const plan = ghostFrom.value;
-    return plan && ghostT.value < 1 ? openingTurn(plan, ghostT.value * TIME_RECEDE_MS) : null;
+    if (!plan || ghostT.value >= 1) return null;
+    const elapsed = ghostT.value * TIME_RECEDE_MS;
+    const settling = plan.settling;
+    return settling
+      ? finishTurn(settling.turn, clamp01((elapsed - settling.fromMs) / (settling.endMs - settling.fromMs)))
+      : openingTurn(plan, elapsed);
+  });
+  const arrivalOpacity = useDerivedValue(() => {
+    const a = GLIDE(appear.value);
+    const from = pauseGhostFrom.value;
+    // Bring the current number fully into view as the departing one fades.
+    // The frozen entrance position still comes from appear.
+    return from === null ? a : lerp(a, 1, clamp01((ghostT.value - from) / (1 - from)));
   });
   const timeLift = useDerivedValue(() => {
     const phase = liftT.value;
@@ -248,11 +281,7 @@ export function useTimeMotion({
   const flip = useDerivedValue<ActiveTurn | null>(() => {
     const settling = pauseTurn.value;
     const phase = pauseTurnT.value;
-    if (settling && phase < 1) {
-      if ('move' in settling) return handoffTurn(settling.move, lerp(settling.elapsed, FLIP_MS, phase));
-      const { frame } = settling;
-      return { ...frame, elapsed: lerp(frame.elapsed, frame.duration, phase) };
-    }
+    if (settling && phase < 1) return finishTurn(settling, phase);
     const move = handoff.value;
     if (move && handoffT.value < 1) return handoffTurn(move, handoffT.value * FLIP_MS);
     const tick = tickFlip.value;
@@ -288,8 +317,8 @@ export function useTimeMotion({
   }, [scenes]);
 
   const drawing = useMemo<TimeDrawing>(
-    () => ({ shown, frame, lift: timeLift, text, flip, closing, fraction, look, ring: colors.ring, glow, glowColor, steadyGlow, appear, ghost, ghostFlip, ghostT }),
-    [appear, closing, colors.ring, flip, fraction, frame, ghost, ghostFlip, ghostT, glow, glowColor, look, shown, steadyGlow, text, timeLift],
+    () => ({ shown, frame, lift: timeLift, text, flip, closing, fraction, look, ring: colors.ring, glow, glowColor, steadyGlow, appear, arrivalOpacity, ghost, ghostFlip, ghostT }),
+    [appear, arrivalOpacity, closing, colors.ring, flip, fraction, frame, ghost, ghostFlip, ghostT, glow, glowColor, look, shown, steadyGlow, text, timeLift],
   );
 
   useLayoutEffect(() => {
@@ -345,6 +374,7 @@ export function useTimeMotion({
     tickFlip.value = null;
     pauseTurn.value = null;
     pauseTurnT.value = 1;
+    pauseGhostFrom.value = null;
     if (!keepGhost) ghostFrom.value = null;
     handoff.value = null;
     for (const [name, [phase]] of Object.entries(phases)) {
@@ -407,7 +437,7 @@ export function useTimeMotion({
     runPhase(phases.focus, paused && !restartingPaused, true);
   }, [
     clockPaused, closing, colors.accent, flip, focus, focusFrom, fraction, frame, frameFrom, frameScale, frameSize,
-    frameX, frameY, ghost, ghostFrom, handoff, look, pauseTurn, pauseTurnT, phases, remaining, resting, restingFrom, ringFrom, shown, text, tickFlip, timeLift, total,
+    frameX, frameY, ghost, ghostFrom, handoff, look, pauseGhostFrom, pauseTurn, pauseTurnT, phases, remaining, resting, restingFrom, ringFrom, shown, text, tickFlip, timeLift, total,
   ]);
 
   const arrival = countdown?.arrival;
@@ -418,23 +448,47 @@ export function useTimeMotion({
     const alreadyPaused = clockPaused.value;
     if (alreadyPaused !== paused) {
       if (paused && pauseTurnT.value >= 1) {
-        // The ring keeps the handoff's paused phase. Only its digits keep moving.
+        // Finish only the visible turn. A queued opening or handoff turn must
+        // not run on Pause, and the ring keeps its original handoff phase.
         const move = handoff.value;
         const elapsed = handoffT.value * FLIP_MS;
         const active = flip.value;
         if (active) {
-          const handingOff = move && elapsed < FLIP_MS;
-          const left = handingOff ? FLIP_MS - elapsed : active.duration - active.elapsed;
-          pauseTurn.value = handingOff ? { move, elapsed } : { frame: active };
+          const opening = move && elapsed < openingDuration(move);
+          const left = move
+            ? (opening ? openingTurnEnd(move, elapsed) : FLIP_MS) - elapsed
+            : active.duration - active.elapsed;
+          pauseTurn.value = { frame: active, prefixTo: move ? (opening ? move.fromReserve : move.toReserve) : active.prefixReserve };
           handoff.value = null;
           tickFlip.value = null;
           pauseTurnT.value = 0;
           pauseTurnT.value = withTiming(1, { duration: Math.min(left, PAUSE_TURN_MS), ...LINEAR });
         }
       }
+      const departing = ghostFrom.value;
+      const recession = ghostT.value;
+      if (paused && shown.value && departing && recession < 1 && pauseGhostFrom.value === null) {
+        const fromMs = recession * TIME_RECEDE_MS;
+        const frame = openingTurn(departing, fromMs);
+        if (frame) {
+          ghostFrom.value = {
+            ...departing,
+            settling: {
+              turn: { frame, prefixTo: departing.fromReserve },
+              fromMs,
+              endMs: openingTurnEnd(departing, fromMs),
+            },
+          };
+        }
+        pauseGhostFrom.value = recession;
+        cancelAnimation(ghostT);
+        ghostT.value = withTiming(1, { duration: Math.min(TIME_RECEDE_MS - fromMs, PAUSE_TURN_MS), ...LINEAR });
+      }
       clockPaused.value = paused;
       controlsDarkening.value = withTiming(paused ? 0 : 1, { duration: 250, ...LINEAR });
-      for (const phase of Object.values(phases)) runPhase(phase, paused);
+      for (const [name, phase] of Object.entries(phases)) {
+        if (name !== 'ghost' || pauseGhostFrom.value === null) runPhase(phase, paused);
+      }
       if (paused) {
         heldLift.value = timeLift.value;
         liftT.value = 0;
@@ -459,8 +513,8 @@ export function useTimeMotion({
     remaining.value = ms;
     remaining.value = withTiming(0, { duration: ms, ...LINEAR });
   }, [
-    clockPaused, controlsDarkening, flip, focusFrom, handoff, handoffT, heldLift, liftT,
-    pauseTurn, pauseTurnT, phases, remaining, restingFrom, tickFlip, timeLift,
+    clockPaused, controlsDarkening, flip, focusFrom, ghostFrom, ghostT, handoff, handoffT, heldLift, liftT,
+    pauseGhostFrom, pauseTurn, pauseTurnT, phases, remaining, restingFrom, shown, tickFlip, timeLift,
   ]);
   useLayoutEffect(() => {
     scheduleOnUI(syncClock, remainingNow?.(), paused, false, true);

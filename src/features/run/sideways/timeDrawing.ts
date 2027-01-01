@@ -54,6 +54,8 @@ export type TimeDrawing = {
   steadyGlow: Readable<boolean>;
   /** The time arriving from an untimed step. */
   appear: Readable<number>;
+  /** The active timer can reach full opacity while its entrance position is held. */
+  arrivalOpacity: Readable<number>;
   /** The previous time receding as the next step appears. */
   ghost: Readable<GhostState | null>;
   ghostFlip: Readable<DigitFlip | null>;

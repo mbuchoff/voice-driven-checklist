@@ -67,18 +67,22 @@ describe('RunScreen countdowns', () => {
     [10, [1, 2, 3, 4, 5, 6, 7, 8, 9]],
     [5, [1, 2, 3, 4]],
     [1, []],
-  ])('a %i-second step plays tick sounds at elapsed seconds %j and plays the Next sound at zero', async (seconds, expected) => {
+  ])('a %i-second step requests tick sounds at elapsed seconds %j and the Next sound at zero', async (seconds, expected) => {
     const snapshot = { ...timed, steps: [{ ...timed.steps[0], timerSeconds: seconds }, timed.steps[1]] };
     const heard: number[] = [];
     const startedAt = performance.now();
-    const onCue = jest.fn();
+    const cueTimes: number[] = [];
+    const onCue = jest.fn(() => { cueTimes.push((performance.now() - startedAt) / 1000); });
     const prepareTick = () => ({ play: () => heard.push((performance.now() - startedAt) / 1000), cancel: () => {} });
     setupRunScreen({ snapshot, onCue, prepareTick });
     await advance(0);
 
-    await advance(seconds * 1000);
+    await advance(seconds * 1000 - 1);
+    expect(onCue).not.toHaveBeenCalled();
+    await advance(1);
     expect(heard).toEqual(expected);
     expect(onCue.mock.calls).toEqual([['next']]);
+    expect(cueTimes).toEqual([seconds]);
   });
 
   it('pausing between ticks keeps the step quiet until the countdown reaches its next second after Resume', async () => {
@@ -101,7 +105,7 @@ describe('RunScreen countdowns', () => {
   it.each([
     { when: 'started in front and moved to the background', opensInBackground: false },
     { when: 'started in the background', opensInBackground: true },
-  ])('with Listening Off, the countdown is silent in the background and advances once on return after expiry when the run $when', async ({ opensInBackground }) => {
+  ])('with Listening Off, the countdown requests no sounds in the background and advances one step on return after expiry when the run $when', async ({ opensInBackground }) => {
     const listeners = new Set<(state: 'active' | 'background') => void>();
     const original = Object.getOwnPropertyDescriptor(AppState, 'addEventListener')!;
     const originalState = AppState.currentState;
@@ -131,9 +135,11 @@ describe('RunScreen countdowns', () => {
       await advance(7000);
       expect(play).not.toHaveBeenCalled();
       expect(onCue).not.toHaveBeenCalled();
+      expect(screen.getByTestId('run-step-0')).toBeOnTheScreen();
       changeTo('active');
       await advance(0);
       expect(onCue.mock.calls).toEqual([['next']]);
+      expect(screen.getByTestId('run-step-1')).toBeOnTheScreen();
       expect(play).not.toHaveBeenCalled();
     } finally {
       unmount();
