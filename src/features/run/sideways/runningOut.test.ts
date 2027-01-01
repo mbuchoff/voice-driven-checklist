@@ -49,7 +49,7 @@ describe('runningOut', () => {
     expect(runningOut(7500).center).toBe(1);
   });
 
-  it('allocates each rounded font weight for its largest drawn digit size', () => {
+  it('rounding the font weight to the nearest ten still allows the largest digit scale at that weight', () => {
     const weightStep = 10;
     for (let ms = 0; ms <= 10_000; ms += 50) {
       const { scale, weight } = runningOut(ms);
@@ -62,7 +62,7 @@ describe('runningOut', () => {
   });
 });
 
-it('Next, Previous, Pause and Stop slow their dimming and hold steady with about three seconds left on the countdown', () => {
+it('the countdown dimming curve for buttons slows to a steady level at about three seconds left', () => {
   const brightnessAt = (ms: number) => runButtonBrightness(runningOut(ms).darkness, 1);
   const hold = 1 - runningOut(3_000).darkness;
 
@@ -116,7 +116,7 @@ describe('digitFlipPlan', () => {
 });
 
 
-it('darkens the countdown background without blurring on Android versions below 12', () => {
+it('allows countdown background blur starting at Android 12 and keeps the darkening curve independent of blur', () => {
   expect(canBlur('android', 30)).toBe(false);
   expect(canBlur('android', 31)).toBe(true);
   expect(runningOut(1000).darkness).toBeGreaterThan(0);

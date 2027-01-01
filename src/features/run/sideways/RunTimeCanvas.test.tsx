@@ -93,17 +93,6 @@ describe('Android countdown digits', () => {
     const fontData = mockSkia.Data.fromBytes(readFileSync(join(__dirname, '../../../../assets/fonts/RobotoFlexTime.ttf')));
     const typeface = mockSkia.Typeface.MakeFreeTypeFaceFromData(fontData)!;
     mockFonts.registerFont(typeface, 'RobotoFlexTime');
-    // CanvasKit cannot run a native runtime image filter. Accept that filter at
-    // recording time so its saveLayer call still reaches the assertion below.
-    jest.spyOn(mockSkia, 'RuntimeShaderBuilder').mockReturnValue({
-      __typename__: 'RuntimeShaderBuilder',
-      setUniform: jest.fn(),
-      dispose: jest.fn(),
-      [Symbol.dispose]: jest.fn(),
-    });
-    jest.spyOn(mockSkia.ImageFilter, 'MakeRuntimeShaderWithChildren').mockImplementation(
-      () => mockSkia.ImageFilter.MakeDilate(1, 1, null),
-    );
     const worklets = jest.requireMock<typeof import('react-native-worklets')>('react-native-worklets');
     jest.spyOn(worklets, 'scheduleOnRuntime').mockImplementation((_, worklet, ...args) => worklet(...args));
     jest.spyOn(worklets, 'scheduleOnRN').mockImplementation((callback, ...args) => callback(...args));
@@ -161,7 +150,7 @@ describe('Android countdown digits', () => {
   it.each([
     { from: '9', to: '8', elapsed: 120, remaining: 7900, draws: 1 },
     { from: '0:10', to: '9', elapsed: 26, remaining: 8974, draws: 4 },
-  ])('draws $from → $to directly while the digits turn', ({ from, to, elapsed, remaining, draws }) => {
+  ])('draws the digit flip from $from to $to without an offscreen layer', ({ from, to, elapsed, remaining, draws }) => {
     renderDigits(to, { slots: countdownFlipPlan(from, to, countdownFlipMs(Number(to))), elapsed }, remaining);
 
     expect(mockPictures).toHaveLength(2);
@@ -171,7 +160,7 @@ describe('Android countdown digits', () => {
   it.each([
     { state: 'before 0:10 flips', text: '0:10', flip: null, remaining: 10_000 },
     { state: 'as 0:10 flips to 9', text: '9', flip: { slots: countdownFlipPlan('0:10', '9', countdownFlipMs(9)), elapsed: 26 }, remaining: 8974 },
-  ])('aligns the colon vertically with the digits $state', ({ text, flip, remaining }) => {
+  ])('centres the colon at the height of its neighbouring digits $state', ({ text, flip, remaining }) => {
     mockInk = [];
     try {
       renderDigits(text, flip, remaining);
@@ -196,7 +185,7 @@ describe('Android countdown digits', () => {
     }
   });
 
-  it.each(['a timed step', 'a step without a timer'])('renders the turn from 1 to 0 while expiry brings in %s', (destination) => {
+  it.each(['a timed step', 'a step without a timer'])('the expiry flip has visible digits before and after its blank midpoint when the next step is %s', (destination) => {
     const slots = countdownFlipPlan('1', '0', ZERO_FLIP_MS);
     const alphas = [12, 25, 38].map((elapsed) => {
       mockInk = [];
@@ -212,7 +201,7 @@ describe('Android countdown digits', () => {
     expect(alphas[2]).toBeGreaterThan(100);
   });
 
-  it.each(['left', 'right'] as const)('keeps the growing two-second countdown clear of the controls and the %s cutout', (side) => {
+  it.each(['left', 'right'] as const)('keeps the growing countdown on a two-second first step clear of the controls and the %s cutout', (side) => {
     const screen = { width: 740, height: 360 };
     const { unit, buttons } = screenFrame(screen.width, screen.height, true, { [side]: 40 });
     const { time } = computeScene({ unit, steps: [{ text: 'Go', timerSeconds: 2, targetReps: null }], stepIndex: 0, widths: {}, repsEmHeight: null });

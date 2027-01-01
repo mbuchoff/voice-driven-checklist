@@ -61,7 +61,7 @@ describe('countdown tick audio', () => {
     expect(20 * Math.log10(level / 0.85)).toBeCloseTo(-reductionDb, 2);
   });
 
-  it('matches all three ticks within 1 dB by band RMS over their first 100 ms at equal peak levels', () => {
+  it('the three ticks’ RMS levels stay within 1 dB in the 400 Hz to 4 kHz band over the first 100 ms at equal peak levels', () => {
     const levels = families.map(({ family }) => {
       const { sampleRate, samples } = readTick(family);
       const frames = Math.round(sampleRate / 10);

@@ -8,7 +8,7 @@ It does not define implementation architecture, framework choice, or remote serv
 ## Product Overview
 The product is a local-first, single-user checklist app.
 Users manage their own checklists on-device, then run a checklist in a voice-guided mode.
-When a checklist is running, the app reads each item aloud and, when listening is on, listens for a small set of spoken commands to control progress.
+When a checklist is running, the app reads each item aloud and, when Listening is On, listens for a small set of spoken commands to control progress.
 
 ## Core Requirements
 
@@ -33,7 +33,7 @@ When a checklist is running, the app reads each item aloud and, when listening i
 - An active checklist run uses a snapshot of the checklist captured when the run starts.
 - Editing or deleting a checklist while it is running does not change the active run in progress.
 - When a checklist starts, the app immediately reads the first item aloud.
-- After the current item is read, when listening is on, the app waits for a spoken command.
+- After the current item is read, when Listening is On, the app waits for a spoken command.
 - Countdown ticks for Soft Chime, Wooden Tap, and Bright Ping should sound about as loud as spoken playback, with similar perceived loudness across the three families. Bright Ping's tick peaks 2 dB below the other two. Each family has its own brief tone with a smooth onset and fade, and every tick ends well before the next second.
 - Spoken commands are processed only while the app is waiting for a command.
 - Speech detected while the app is reading an item aloud does not trigger command handling in v1.
@@ -52,18 +52,20 @@ When a checklist is running, the app reads each item aloud and, when listening i
 - On the first item, a spoken `previous` that would go back leaves the item as it is.
 
 ### Non-Command Speech
+
+**Open product gap.** The run keeps the latest recognized phrase in memory. Displaying the live transcript required below remains outstanding.
+
 - If recognized speech is not one of the supported commands, it is treated as non-command speech.
 - Non-command speech must not change checklist progress.
 - The latest recognized phrase must be shown on screen so the user can tell the app is actively listening.
 - The displayed phrase is updated for any recognized speech, including supported commands, while the app is waiting for a command.
-- The displayed phrase is cleared when a new item begins playback, when the run ends, or when voice control becomes unavailable.
+- The displayed phrase is cleared when a new item begins playback, when the run ends, or when Listening becomes unavailable.
 
-### Voice Availability
-- Listening is a setting on each device, Off by default, including on devices that allowed the microphone before the setting existed. With listening off, runs never use the microphone and are controlled with the buttons.
+### Listening Availability
+- Listening is a setting on each device, Off by default, including on devices that allowed the microphone before the setting existed. With Listening Off, runs never use the microphone, hide the microphone button and use the manual controls.
 - Turning Listening On in Settings asks for microphone access first, then for notifications on Android. If required access is refused or speech recognition is unavailable, Listening stays Off and Settings says why.
 - If a saved On setting loses access, Settings keeps the choice and offers Allow to restore it. If Android shows no permission dialog and access is still missing, Settings offers Open Android settings. A blocked Voice checklist listening notification counts as missing access. Runs show why listening is unavailable and continue with manual controls.
-- When voice control is unavailable, the user must still be able to complete the checklist using manual controls.
-- If voice control becomes unavailable during an active run, the app must keep the current checklist item active, show that voice control is unavailable, and allow the run to continue with manual controls.
+- If Listening becomes unavailable during an active run, the app keeps the current step active, explains why in the voice-command card and allows the run to continue with manual controls.
 - If spoken playback is unavailable, the app keeps the current item visible and allows manual controls. It shows a playback warning while Listening is On.
 
 ### Manual Controls
@@ -122,7 +124,7 @@ A checklist run state must include enough information to represent:
 - the checklist snapshot being used for the active run
 - the current item index
 - whether the app is idle, speaking, waiting for a command, or completed
-- whether voice control is available for the current run
+- whether Listening is Off, available, or unavailable for the current run, with a reason when unavailable
 - the latest recognized phrase shown to the user
 - `idle` represents the non-running state before a checklist begins or after a run has been exited.
 
@@ -141,7 +143,7 @@ A checklist run state must include enough information to represent:
 12. Saying `previous` on an untimed item or within 5 unpaused seconds of first listening on a timed item goes back one item and reads it aloud, or leaves the first item as it is. Later on a timed item, it restarts the timer and reads the same item aloud. The Previous button uses the first 2 seconds of the countdown for its go-back window.
 13. Any recognized speech while the app is waiting for a command, including supported commands and unrelated words, updates the displayed latest recognized phrase, and that phrase is cleared when the app stops waiting for a command.
 14. If Listening is On and required access or speech recognition is unavailable, the app explains why and the checklist remains usable through manual controls.
-15. If voice control becomes unavailable during a run, the current checklist item remains active and the run can continue through manual controls.
+15. If Listening becomes unavailable during a run, the current step remains active and the run can continue through manual controls.
 16. If spoken playback is unavailable, the current item text remains visible and the run can continue through manual controls. The run shows a playback warning while Listening is On.
 17. The playback screen includes manual controls for Previous, Repeat, Next, and Stop or Exit.
 18. Manual controls are available throughout an active run and interrupt current spoken playback when used during audio playback.

@@ -309,7 +309,10 @@ describe('SettingsContent', () => {
     });
   });
 
-  it.each([true, false])('preserves the device settings on backup import (device Listening On: %s)', async (listening) => {
+  it.each([
+    { saved: 'On', inBackup: 'Off', listening: true },
+    { saved: 'Off', inBackup: 'On', listening: false },
+  ])('keeps the device settings and Listening $saved when an imported backup says Listening $inBackup', async ({ listening }) => {
     const database = createTestDatabase();
     await runMigrations(database);
     const store = new SqliteDevicePreferenceStore(database);

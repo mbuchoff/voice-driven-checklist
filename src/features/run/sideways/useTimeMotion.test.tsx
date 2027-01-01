@@ -259,7 +259,7 @@ it.each([[9, '9'], [12, '2']] as const)(
   },
 );
 
-it('grows the countdown from normal size on a short first step', () => {
+it('grows the countdown from normal size on a five-second first step', () => {
   const { result } = renderTimeMotion(5, 5);
   expect(result.current.focus.value).toMatchObject({ scale: 1, darkness: 0, blur: 0 });
   advance(250);
@@ -369,7 +369,7 @@ it.each([{ next: 3, label: 'a timed step' }, { next: null, label: 'a step withou
   },
 );
 
-it('Pause holds the countdown at its current height while the reps move and Resume eases to the new height', () => {
+it('Pause holds the countdown in place when its vertical offset changes and Resume eases to the new position', () => {
   const { result, setPaused, lift } = arrival(12, 5);
   act(() => { lift.value = -12; });
   setPaused(true, 5_000);

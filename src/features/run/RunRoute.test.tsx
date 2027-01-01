@@ -74,7 +74,7 @@ describe('starting a run', () => {
     expect(mockReplace).toHaveBeenCalledWith('/');
   }
 
-  it('with Listening Off, Android reads aloud and returns to the library without checking permissions or opening the microphone', async () => {
+  it('with Listening Off, Android reads the step aloud and lets you finish and return to the library without checking permissions or opening the microphone', async () => {
     const { checkRecognizer, checkPermission, requestPermission, stopListening, playback, recognition, unmount } = await openRun({ playbackAvailable: true });
 
     expect(playback.spoken).toEqual(['Put the kettle on']);

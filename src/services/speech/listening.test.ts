@@ -72,7 +72,7 @@ it('a refused microphone request with no dialog offers Android settings', async 
   });
 });
 
-it('turning Listening On names a notification refusal and offers Android settings if no dialog appeared', async () => {
+it('when Android refuses notifications without a dialog, turning Listening On reports the refusal and offers Android settings', async () => {
   notificationPermission(AuthorizationStatus.DENIED);
 
   await expect(requestListening(new FakeSpeechRecognitionAdapter())).resolves.toEqual({
@@ -97,7 +97,7 @@ it('reports that the listening notification is blocked even when the app’s oth
   expect(requestNotifications).not.toHaveBeenCalled();
 });
 
-it('detects blocked notifications when a run returns to the foreground', async () => {
+it('detects that the app’s notifications were blocked when a run returns to the foreground', async () => {
   let change: (state: string) => void = () => {};
   const remove = jest.fn();
   Object.defineProperty(AppState, 'addEventListener', {

@@ -46,7 +46,7 @@ describe('RunScreen speech start-up', () => {
     expect(screen.getByLabelText('Item two')).toBeOnTheScreen();
   });
 
-  it('stops the Listening service after completion even if access is lost on the final Next', async () => {
+  it('stops the Listening service after completion when its notification is blocked just before the final Next', async () => {
     let reportIssue!: (issue: ListeningIssue) => void;
     let finishCue!: () => void;
     const cue = new Promise<void>((resolve) => { finishCue = resolve; });

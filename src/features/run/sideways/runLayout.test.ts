@@ -17,7 +17,7 @@ describe('screenFrame', () => {
     });
   });
 
-  it('with Listening Off, Next starts level with Stop and Previous reaches the bottom edge', () => {
+  it('with Listening Off, the side-button column starts level with the top bar and reaches the bottom of the screen', () => {
     const height = 412;
     const frame = screenFrame(915, height, false);
     expect(frame.buttons.top).toBe(frame.top.top);

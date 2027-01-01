@@ -67,7 +67,7 @@ describe('RunScreen countdowns', () => {
     [10, [1, 2, 3, 4, 5, 6, 7, 8, 9]],
     [5, [1, 2, 3, 4]],
     [1, []],
-  ])('a %i-second step ticks %j seconds after it starts and plays the Next sound at zero', async (seconds, expected) => {
+  ])('a %i-second step plays tick sounds at elapsed seconds %j and plays the Next sound at zero', async (seconds, expected) => {
     const snapshot = { ...timed, steps: [{ ...timed.steps[0], timerSeconds: seconds }, timed.steps[1]] };
     const heard: number[] = [];
     const startedAt = performance.now();
@@ -99,21 +99,24 @@ describe('RunScreen countdowns', () => {
   });
 
   it.each([
-    { when: 'starts in front', opensInBackground: false },
-    { when: 'starts in the background', opensInBackground: true },
-  ])('with Listening Off, an expired timer advances once on return without background ticks when the run $when', async ({ opensInBackground }) => {
-    const listeners: ((state: 'active' | 'background') => void)[] = [];
+    { when: 'started in front and moved to the background', opensInBackground: false },
+    { when: 'started in the background', opensInBackground: true },
+  ])('with Listening Off, the countdown is silent in the background and advances once on return after expiry when the run $when', async ({ opensInBackground }) => {
+    const listeners = new Set<(state: 'active' | 'background') => void>();
     const original = Object.getOwnPropertyDescriptor(AppState, 'addEventListener')!;
     const originalState = AppState.currentState;
     AppState.currentState = opensInBackground ? 'background' : 'active';
     Object.defineProperty(AppState, 'addEventListener', {
       configurable: true,
       value: (event: string, listener: (state: 'active' | 'background') => void) => {
-        if (event === 'change') listeners.push(listener);
-        return { remove: () => listeners.splice(listeners.indexOf(listener), 1) };
+        if (event === 'change') listeners.add(listener);
+        return { remove: () => { listeners.delete(listener); } };
       },
     });
-    const changeTo = (state: 'active' | 'background') => act(() => listeners.forEach((listener) => listener(state)));
+    const changeTo = (state: 'active' | 'background') => act(() => {
+      AppState.currentState = state;
+      for (const listener of [...listeners]) listener(state);
+    });
     const play = jest.fn();
     const onCue = jest.fn();
     const unmount = setupRunScreen({
@@ -333,7 +336,7 @@ describe('RunScreen countdowns', () => {
       return { playback, recognition, say };
     }
 
-    it('goes back when you say Previous 4.7 seconds after the microphone is ready, even after a failed first attempt', async () => {
+    it('goes back when you say Previous 4.7 seconds after listening starts, even if recognition failed to start at first', async () => {
       const { playback, recognition, say } = await listenOnSecondStep(true);
       await act(async () => recognition.emitError('busy'));
       await advance(500);

@@ -103,7 +103,7 @@ describe('useStepCountdown', () => {
     expect(onExpire).toHaveBeenCalledTimes(1);
   });
 
-  it('with Listening On, plays ticks in the background and reports that the timer expired while away', () => {
+  it('a countdown allowed to run in the background keeps ticking and calls its expiry callback while away', () => {
     const appState = AppState.currentState;
     AppState.currentState = 'background';
     const play = jest.fn();

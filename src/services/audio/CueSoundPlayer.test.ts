@@ -54,7 +54,7 @@ describe('CueSoundPlayer', () => {
     mockedCreateAudioPlayer.mockImplementation(() => audioPlayer() as never);
   });
 
-  it.each(['finish', 'cancel', 'timeout', 'failure', 'exit'] as const)('removes and releases the Android countdown tick player once on %s', (ending) => {
+  it.each(['finish', 'cancel', 'timeout', 'failure', 'exit'] as const)('asks Expo to remove and release the Android tick player exactly once on %s', (ending) => {
     const originalOS = Platform.OS;
     Platform.OS = 'android';
     jest.useFakeTimers();
@@ -95,7 +95,7 @@ describe('CueSoundPlayer', () => {
     expect(createdPlayers()[0].play).toHaveBeenCalledTimes(1);
   });
 
-  it('plays every cue on a new player, so none is left over from before the phone locked', async () => {
+  it('releases the silent Android warm-up player and uses a new player for each cue', async () => {
     const cues = newCues();
     cues.setFamily('chime');
     const originalOS = Platform.OS;

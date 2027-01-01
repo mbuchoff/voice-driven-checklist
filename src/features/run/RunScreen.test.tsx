@@ -757,7 +757,7 @@ describe('RunScreen', () => {
       expect(recognition.isListening()).toBe(true);
     });
 
-    it('leaving during Listening startup requests shutdown before opening the microphone', async () => {
+    it('leaving the run during Listening startup requests shutdown and keeps the microphone closed', async () => {
       let resolveNotification!: () => void;
       const notificationStarted = new Promise<void>((resolve) => {
         resolveNotification = resolve;

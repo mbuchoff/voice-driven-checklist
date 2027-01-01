@@ -457,10 +457,9 @@ describe('database migrations', () => {
     });
   });
 
-  describe('version five: target reps', () => {
-    // The schema migrations 1 to 4 produced, frozen as it shipped (version 4
-    // reached the Play internal track on 2026-11-12), with a small library.
-    const VERSION_FOUR_LIBRARY = `
+  // The schema migrations 1 to 4 produced, frozen as it shipped (version 4
+  // reached the Play internal track on 2026-11-12), with a small library.
+  const VERSION_FOUR_LIBRARY = `
       CREATE TABLE account_preferences (
         id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
         mode TEXT NOT NULL CHECK (mode IN ('unselected', 'local', 'google')),
@@ -514,59 +513,77 @@ describe('database migrations', () => {
       PRAGMA user_version = 4;
     `;
 
-    it('after updating the app, the saved routine and settings remain and Listening starts Off', async () => {
-      const folder = mkdtempSync(join(tmpdir(), 'listening-preference-'));
-      const filename = join(folder, 'library.sqlite');
-      let db = createTestDatabase(filename);
+  describe('upgrading an existing library to add Listening', () => {
+    const savedPreferences = { theme: 'dark', sound: 'wood', routineReorderHintDismissed: true };
+    let folder: string;
+    let filename: string;
+    let db: Database;
+
+    async function reopenLibrary() {
+      await db.closeAsync();
+      db = createTestDatabase(filename);
+      await runMigrations(db);
+    }
+
+    beforeEach(async () => {
+      folder = mkdtempSync(join(tmpdir(), 'listening-preference-'));
+      filename = join(folder, 'library.sqlite');
+      db = createTestDatabase(filename);
+      await db.execAsync(VERSION_FOUR_LIBRARY);
+      await db.execAsync(`
+        ALTER TABLE steps ADD COLUMN reps_target INTEGER
+          CHECK (reps_target IS NULL OR reps_target BETWEEN 0 AND 999);
+        UPDATE device_preferences SET theme = 'dark', sound = 'wood', routine_reorder_hint_dismissed = 1;
+        UPDATE steps SET reps_target = 12 WHERE id = 's3';
+        PRAGMA user_version = 5;
+      `);
+      await reopenLibrary();
+    });
+
+    afterEach(async () => {
       try {
-        await db.execAsync(VERSION_FOUR_LIBRARY);
-        await db.execAsync(`
-          ALTER TABLE steps ADD COLUMN reps_target INTEGER
-            CHECK (reps_target IS NULL OR reps_target BETWEEN 0 AND 999);
-          UPDATE device_preferences SET theme = 'dark', sound = 'wood', routine_reorder_hint_dismissed = 1;
-          UPDATE steps SET reps_target = 12 WHERE id = 's3';
-          PRAGMA user_version = 5;
-        `);
         await db.closeAsync();
-        db = createTestDatabase(filename);
-        await runMigrations(db);
-
-        await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
-          theme: 'dark', sound: 'wood', routineReorderHintDismissed: true, listening: false,
-        });
-        await expect(db.getAllAsync('SELECT id, title, created_at, updated_at, library_position, color FROM routines ORDER BY library_position')).resolves.toEqual([
-          { id: 'morning', title: 'Morning reset', created_at: 1, updated_at: 2, library_position: 0, color: 'orange-1' },
-        ]);
-        await expect(db.getAllAsync('SELECT id, routine_id, position, text, timer_seconds, reps_target FROM steps ORDER BY position')).resolves.toEqual([
-          { id: 's1', routine_id: 'morning', position: 0, text: 'Stretch while you wake up', timer_seconds: 90, reps_target: null },
-          { id: 's2', routine_id: 'morning', position: 1, text: 'Fill the kettle', timer_seconds: null, reps_target: null },
-          { id: 's3', routine_id: 'morning', position: 2, text: 'Squats', timer_seconds: 45, reps_target: 12 },
-        ]);
-        await expect(db.execAsync('UPDATE device_preferences SET listening = 2')).rejects.toHaveProperty('code', 'SQLITE_CONSTRAINT_CHECK');
-        await expect(db.execAsync('UPDATE device_preferences SET listening = NULL')).rejects.toHaveProperty('code', 'SQLITE_CONSTRAINT_NOTNULL');
-
-        await new SqliteDevicePreferenceStore(db).saveListening(true);
-        for (let reopen = 0; reopen < 2; reopen++) {
-          await db.closeAsync();
-          db = createTestDatabase(filename);
-          await runMigrations(db);
-          await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
-            theme: 'dark', sound: 'wood', routineReorderHintDismissed: true, listening: true,
-          });
-        }
-        await new SqliteDevicePreferenceStore(db).saveListening(false);
-        await db.closeAsync();
-        db = createTestDatabase(filename);
-        await runMigrations(db);
-        await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
-          theme: 'dark', sound: 'wood', routineReorderHintDismissed: true, listening: false,
-        });
       } finally {
-        await db.closeAsync();
         rmSync(folder, { recursive: true, force: true });
       }
     });
 
+    it('preserves the saved routine and existing settings on upgrade and starts Listening Off', async () => {
+      await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
+        ...savedPreferences, listening: false,
+      });
+      await expect(db.getAllAsync('SELECT id, title, created_at, updated_at, library_position, color FROM routines ORDER BY library_position')).resolves.toEqual([
+        { id: 'morning', title: 'Morning reset', created_at: 1, updated_at: 2, library_position: 0, color: 'orange-1' },
+      ]);
+      await expect(db.getAllAsync('SELECT id, routine_id, position, text, timer_seconds, reps_target FROM steps ORDER BY position')).resolves.toEqual([
+        { id: 's1', routine_id: 'morning', position: 0, text: 'Stretch while you wake up', timer_seconds: 90, reps_target: null },
+        { id: 's2', routine_id: 'morning', position: 1, text: 'Fill the kettle', timer_seconds: null, reps_target: null },
+        { id: 's3', routine_id: 'morning', position: 2, text: 'Squats', timer_seconds: 45, reps_target: 12 },
+      ]);
+    });
+
+    it('the upgraded database rejects writes of Listening values other than On or Off', async () => {
+      await expect(db.execAsync('UPDATE device_preferences SET listening = 2')).rejects.toHaveProperty('code', 'SQLITE_CONSTRAINT_CHECK');
+      await expect(db.execAsync('UPDATE device_preferences SET listening = NULL')).rejects.toHaveProperty('code', 'SQLITE_CONSTRAINT_NOTNULL');
+    });
+
+    it('remembers Listening On across library reopens and remembers Off after turning it off', async () => {
+      await new SqliteDevicePreferenceStore(db).saveListening(true);
+      for (let reopen = 0; reopen < 2; reopen++) {
+        await reopenLibrary();
+        await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
+          ...savedPreferences, listening: true,
+        });
+      }
+      await new SqliteDevicePreferenceStore(db).saveListening(false);
+      await reopenLibrary();
+      await expect(new SqliteDevicePreferenceStore(db).load()).resolves.toEqual({
+        ...savedPreferences, listening: false,
+      });
+    });
+  });
+
+  describe('version five: target reps', () => {
     it('gives every step of a version-four library an empty reps target and keeps its timer', async () => {
       const db = createTestDatabase();
       await db.execAsync(VERSION_FOUR_LIBRARY);

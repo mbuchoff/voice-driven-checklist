@@ -24,7 +24,7 @@ afterEach(() => {
   Object.defineProperty(AppState, 'currentState', originalState);
 });
 
-it('the display can sleep while paused, in the background or after leaving the run, and stays awake on return or Resume', async () => {
+it('requests a screen wake lock for an unpaused run in the foreground and releases it on Pause, backgrounding or leaving the run', async () => {
   let changeState: (state: AppStateStatus) => void = () => undefined;
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, handler) => {
     changeState = handler as typeof changeState;
