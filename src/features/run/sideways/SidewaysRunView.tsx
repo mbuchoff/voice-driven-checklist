@@ -15,6 +15,7 @@ import { MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome'
 import { runFilter, RUN_BLUR_SUPPORTED } from './runBlur';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
+import { runButtonBrightness } from './runningOut';
 import { CornerCard, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure } from './runScene';
 import { screenFrame } from './runLayout';
@@ -145,6 +146,10 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const chromeFilter = useAnimatedStyle<ViewStyle>(() => ({
     filter: runFilter(web, 0, chromeBrightness.value),
   }));
+  const buttonFilter = useAnimatedStyle<ViewStyle>(() => {
+    const brightness = runButtonBrightness(focus.value.darkness, controlsDarkening.value);
+    return { filter: runFilter(web, 0, android ? Math.round(brightness * 255) / 255 : brightness) };
+  });
   const buttons = useButtonMotion(timed);
 
   // ---- Where each corner card's label sits (measured by the card), for the
@@ -349,6 +354,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
           {...props.stopControl}
           anchor={frame.top}
           bounds={stopBounds}
+          buttonFilter={buttonFilter}
           chromeFilter={chromeFilter}
           colors={colors}
           holdingStop={props.holdingStop}
@@ -358,7 +364,7 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 5 }]}>
           <SideButtons
             rect={frame.buttons}
-            style={chromeFilter}
+            style={buttonFilter}
             renderToHardwareTextureAndroid={keepFilterLayers}
             colors={colors}
             motion={buttons.motion}

@@ -6,6 +6,7 @@ import {
   formatClock,
   largestTimeScaleForWeight,
   mixColor,
+  runButtonBrightness,
   runningOut,
 } from './runningOut';
 
@@ -59,6 +60,21 @@ describe('runningOut', () => {
     expect(largestTimeScaleForWeight(320, weightStep)).toBeCloseTo(1.63);
     expect(largestTimeScaleForWeight(420, weightStep)).toBeCloseTo(1.03);
   });
+});
+
+it('Next, Previous, Pause and Stop slow their dimming and hold steady with about three seconds left on the countdown', () => {
+  const brightnessAt = (ms: number) => runButtonBrightness(runningOut(ms).darkness, 1);
+  const hold = 1 - runningOut(3_000).darkness;
+
+  expect(brightnessAt(3_500)).toBe(1 - runningOut(3_500).darkness);
+  expect(brightnessAt(3_000)).toBeLessThan(hold + 0.01);
+  expect(brightnessAt(2_500)).toBe(hold);
+  expect(brightnessAt(0)).toBe(hold);
+  // Brightness keeps falling as it approaches the hold, but more slowly.
+  const dropBeforeHold = brightnessAt(2_850) - brightnessAt(2_800);
+  expect(dropBeforeHold).toBeGreaterThan(0);
+  expect(dropBeforeHold).toBeLessThan(brightnessAt(3_250) - brightnessAt(3_200));
+  expect(brightnessAt(2_750) - brightnessAt(2_700)).toBeLessThan(dropBeforeHold);
 });
 
 it('with nine seconds left, the "0:1" prefix flips away while the ones digit turns from 0 to 9', () => {

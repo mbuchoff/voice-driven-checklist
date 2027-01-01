@@ -53,6 +53,22 @@ export function runningOut(remainingMs: number, totalMs = RUNNING_OUT_MS) {
   };
 }
 
+const BUTTON_DARKNESS_LIMIT = runningOut(3_000).darkness;
+const BUTTON_DARKNESS_EASE = BUTTON_DARKNESS_LIMIT - runningOut(3_250).darkness;
+
+export function runButtonBrightness(darkness: number, controlsDarkening: number) {
+  'worklet';
+  const start = BUTTON_DARKNESS_LIMIT - BUTTON_DARKNESS_EASE;
+  const end = BUTTON_DARKNESS_LIMIT + BUTTON_DARKNESS_EASE;
+  if (darkness <= start) return 1 - darkness * controlsDarkening;
+  if (darkness >= end) return 1 - BUTTON_DARKNESS_LIMIT * controlsDarkening;
+
+  // Keep the slope where easing begins and bring it to zero at the hold.
+  const t = (darkness - start) / (end - start);
+  const dim = darkness - BUTTON_DARKNESS_EASE * t * t;
+  return 1 - dim * controlsDarkening;
+}
+
 export function countdownText(seconds: number): string {
   'worklet';
   return seconds < RUNNING_OUT_SECONDS ? String(seconds) : formatClock(seconds);

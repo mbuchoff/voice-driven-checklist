@@ -82,6 +82,7 @@ export type StopHold = {
 export function StopRunControl({
   anchor,
   bounds,
+  buttonFilter,
   chromeFilter,
   colors,
   renderToHardwareTextureAndroid,
@@ -95,6 +96,7 @@ export function StopRunControl({
   anchor: Pick<Rect, 'left' | 'top'>;
   /** The visible screen in the gesture target's coordinates. */
   bounds: Rect;
+  buttonFilter: AnimatedStyle<ViewStyle>;
   chromeFilter: AnimatedStyle<ViewStyle>;
   /** The run screen's colours. */
   colors: RunColors;
@@ -206,7 +208,7 @@ export function StopRunControl({
           {/* This moving filter needs room for the ring that extends beyond the circle. */}
           <Animated.View
             renderToHardwareTextureAndroid={renderToHardwareTextureAndroid}
-            style={[{ padding: STOP_CONTROL_RING_PAD, margin: -STOP_CONTROL_RING_PAD }, chromeFilter]}
+            style={[{ padding: STOP_CONTROL_RING_PAD, margin: -STOP_CONTROL_RING_PAD }, buttonFilter]}
           >
             <Animated.View
               testID="stop-hold-control"
