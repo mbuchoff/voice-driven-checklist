@@ -4,7 +4,7 @@ import type { DerivedValue, SharedValue } from 'react-native-reanimated';
 
 import { RUN_COLORS } from './runColors';
 import { computeScene } from './runScene';
-import { runningOut } from './runningOut';
+import { countdownFlipMs, runningOut, ZERO_FLIP_MS } from './runningOut';
 import type { StepMove } from '../types';
 import type { RunClock } from './useRunClock';
 import type { StepCountdown } from '../useStepCountdown';
@@ -118,8 +118,7 @@ function renderTimeMotion(from: number | null, to: number | null, ...following: 
     sampledMs = ms;
     hook.rerender({ paused, countdown });
   }
-  function startNext(expiry?: StepMove['expiry'], restart = false) {
-    const index = shownIndex.current + (restart ? 0 : 1);
+  function moveTo(index: number, expiry?: StepMove['expiry'], restart = false) {
     act(() => {
       const { start, prepare } = hook.result.current;
       start(prepare(steps[index], scenes[index], expiry, restart));
@@ -129,7 +128,10 @@ function renderTimeMotion(from: number | null, to: number | null, ...following: 
     countdown = countdownFor(steps[index].timerSeconds, ++arrival);
     hook.rerender({ paused, countdown });
   }
-  return { result: hook.result, startNext, setPaused, sample, clock, lift };
+  const startNext = (expiry?: StepMove['expiry'], restart = false) =>
+    moveTo(shownIndex.current + (restart ? 0 : 1), expiry, restart);
+  const startPrevious = () => moveTo(shownIndex.current - 1);
+  return { result: hook.result, startNext, startPrevious, setPaused, sample, clock, lift };
 }
 
 function arrival(from: number | null, to: number) {
@@ -137,6 +139,248 @@ function arrival(from: number | null, to: number) {
   run.startNext();
   return run;
 }
+
+type MotionRun = ReturnType<typeof renderTimeMotion>;
+type PauseCase = {
+  transition: string;
+  span: number;
+  measure: (ms: number) => { run: MotionRun; left: number; turning: boolean; departing?: boolean; restarting?: boolean };
+};
+
+function ticking(first: number, elapsedBeforeTick = 1_000) {
+  const run = renderTimeMotion(first, null);
+  advance(0);
+  for (let elapsed = 0; elapsed < elapsedBeforeTick; elapsed += 1_000) {
+    advance(Math.min(1_000, elapsedBeforeTick - elapsed));
+  }
+  return run;
+}
+
+function nextDuringTick() {
+  const run = renderTimeMotion(12, 5);
+  advance(0);
+  advance(2_000);
+  advance(1_000);
+  advance(26);
+  run.startNext();
+  return run;
+}
+
+function previousDuringTick() {
+  const run = arrival(9, 5);
+  advance(0);
+  advance(1_000);
+  advance(25);
+  // Previous is still enabled during the first two seconds of the arriving step.
+  run.startPrevious();
+  return run;
+}
+
+function atExpiry(expiry: StepMove['expiry']) {
+  const run = renderTimeMotion(12, 5);
+  advance(11_990);
+  advance(10);
+  run.startNext(expiry);
+  return run;
+}
+
+function restartWhilePaused() {
+  const run = ticking(5);
+  advance(25);
+  run.setPaused(true, 3_975);
+  run.startNext(undefined, true);
+  return run;
+}
+
+const handoffMs = 900;
+const appearanceMs = 400;
+const outgoingMs = 400;
+const nextOpeningMs = countdownFlipMs(9) - 26;
+const previousOpeningMs = countdownFlipMs(4) - 25;
+const departingOpeningMs = countdownFlipMs(7) - 26;
+
+const timedArrivals = [
+  { transition: 'the handoff to a longer timer', begin: () => arrival(5, 9), seconds: 9, span: handoffMs, turnsUntil: handoffMs },
+  { transition: 'the handoff to a shorter timer', begin: () => arrival(12, 5), seconds: 5, span: handoffMs, turnsUntil: handoffMs },
+  { transition: 'the countdown entrance from an untimed step', begin: () => arrival(null, 5), seconds: 5, span: appearanceMs, turnsUntil: 0 },
+  { transition: 'the 0:10 to 9 flip carried into the next step', begin: nextDuringTick, seconds: 5, span: nextOpeningMs, turnsUntil: handoffMs },
+  { transition: 'the 5 to 4 flip carried into the previous step', begin: previousDuringTick, seconds: 9, span: previousOpeningMs, turnsUntil: handoffMs },
+  { transition: 'the flip to zero on expiry', begin: () => atExpiry('on-time'), seconds: 5, span: ZERO_FLIP_MS, turnsUntil: handoffMs },
+  { transition: 'the timed handoff on return after expiry while away', begin: () => atExpiry('while-away'), seconds: 5, span: handoffMs, turnsUntil: handoffMs },
+  { transition: 'the already paused Restart transition', begin: restartWhilePaused, seconds: 5, span: 500, turnsUntil: 0, restarting: true },
+];
+
+const untimedPasses = [
+  { transition: 'the upright digit’s recession into an untimed step', turningUntil: 0, span: outgoingMs },
+  { transition: 'the outgoing digit’s flip as it recedes into an untimed step', turningUntil: departingOpeningMs, span: departingOpeningMs },
+];
+
+function reenterAfterUntimed(when: typeof untimedPasses[number], ms: number) {
+  const run = renderTimeMotion(8, null, 3);
+  advance(0);
+  if (when.turningUntil) {
+    advance(1_000);
+    advance(26);
+  } else {
+    advance(500);
+  }
+  run.startNext();
+  advance(ms);
+  const { drawing } = run.result.current;
+  // The untimed step has no Pause control. Inspect its receding layer here,
+  // then press Pause on the new timed step while that layer can still be seen.
+  expect(drawing.shown.value).toBe(false);
+  expect(drawing.ghost.value !== null).toBe(ms < outgoingMs);
+  expect(drawing.ghostFlip.value !== null).toBe(ms < when.turningUntil);
+  run.startNext();
+  advance(0);
+  return run;
+}
+
+function tickCase(transition: string, begin: () => MotionRun, seconds: number): PauseCase {
+  return {
+    transition,
+    span: countdownFlipMs(seconds - 1),
+    measure(ms) {
+      const run = begin();
+      advance(0);
+      advance(ms);
+      return { run, left: (seconds - 1) * 1_000 - ms, turning: ms < countdownFlipMs(seconds - 1) };
+    },
+  };
+}
+
+const pauseCases: PauseCase[] = [
+  tickCase('the first step’s ordinary 5 to 4 flip', () => ticking(5), 5),
+  tickCase('the first step’s 0:10 to 9 flip', () => ticking(12, 3_000), 10),
+  ...timedArrivals.map(({ transition, span, begin, seconds, turnsUntil, restarting }) => ({
+    transition, span,
+    measure(ms: number) {
+      const run = begin();
+      advance(0);
+      advance(ms);
+      return { run, left: seconds * 1_000 - (restarting ? 0 : ms), turning: ms < turnsUntil, restarting };
+    },
+  })),
+  ...timedArrivals.filter(({ span, turnsUntil }) => span < turnsUntil).map(({ transition, span, turnsUntil, begin, seconds }) => {
+    const afterOpening = Math.ceil(span);
+    return {
+      transition: `the rest of the handoff after ${transition}`,
+      span: turnsUntil - afterOpening,
+      measure(ms: number) {
+        const run = begin();
+        advance(0);
+        const elapsed = afterOpening + ms;
+        advance(elapsed);
+        return { run, left: seconds * 1_000 - elapsed, turning: elapsed < turnsUntil };
+      },
+    };
+  }),
+  ...untimedPasses.map((when) => ({
+    transition: `${when.transition} before timed re-entry`,
+    span: when.span,
+    measure(ms: number) {
+      return { run: reenterAfterUntimed(when, ms), left: 3_000, turning: false, departing: ms < when.turningUntil };
+    },
+  })),
+  ...timedArrivals.map(({ transition, begin, seconds, restarting }) => tickCase(`the first ordinary flip after ${transition}`, () => {
+    const run = begin();
+    advance(0);
+    if (restarting) {
+      advance(500);
+      run.setPaused(false, seconds * 1_000);
+    }
+    advance(1_000);
+    return run;
+  }, seconds)),
+  ...untimedPasses.map((when) => tickCase(`the first ordinary flip after ${when.transition}`, () => {
+    const run = reenterAfterUntimed(when, 100);
+    advance(1_000);
+    return run;
+  }, 3)),
+];
+
+const moments = [
+  { at: 'At the start of', offset: () => 0 },
+  { at: 'Halfway through', offset: (span: number) => Math.floor(span / 2) },
+  { at: 'Just before the end of', offset: (span: number) => Math.ceil(span) - 4 },
+  { at: 'Just after', offset: (span: number) => Math.ceil(span) + 16 },
+];
+
+it.each(pauseCases.flatMap((scenario) => moments.map((moment) => ({ ...scenario, ...moment }))))(
+  '$at $transition, Pause holds the current step’s time in one readable display and Resume does not replay a flip',
+  ({ span, measure, offset }) => {
+    const { run, left, turning, departing = false, restarting = false } = measure(offset(span));
+    const { drawing, focus } = run.result.current;
+    const before = drawing.flip.value;
+    const outgoing = drawing.ghostFlip.value;
+    const frame = drawing.frame.value;
+    const fraction = drawing.fraction.value;
+    const depth = drawing.appear.value;
+    const initialOpacity = drawing.arrivalOpacity.value;
+    const recession = drawing.ghostT.value;
+    const light = focus.value;
+    const seconds = Math.ceil(left / 1_000);
+    const held = seconds < 10 ? String(seconds) : `0:${seconds}`;
+    expect(before !== null).toBe(turning);
+    expect(outgoing !== null).toBe(departing);
+
+    run.setPaused(true, left);
+    expect(drawing.flip.value).toEqual(before);
+    expect(drawing.ghostFlip.value).toEqual(outgoing);
+    expect(drawing.ghostT.value).toBe(recession);
+    expect(drawing.arrivalOpacity.value).toBe(initialOpacity);
+    expect(drawing.frame.value).toEqual(frame);
+    expect(drawing.fraction.value).toBe(fraction);
+
+    // Compare renderer inputs at successive frames. A continuing flip may
+    // finish faster to meet the cap, but should never change its slots.
+    const turnLeft = before && 'duration' in before && typeof before.duration === 'number'
+      ? before.duration - before.elapsed
+      : 0;
+    expect(turnLeft > 0).toBe(turning);
+    const duration = Math.min(250, turnLeft);
+    let oldElapsed = outgoing?.elapsed ?? 0;
+    for (let ms = 0; ms < 250;) {
+      const step = Math.min(8, 250 - ms);
+      advance(step);
+      ms += step;
+      if (before && ms < duration) {
+        expect(drawing.flip.value?.slots).toEqual(before.slots);
+        const elapsed = before.elapsed + turnLeft * ms / duration;
+        expect(drawing.flip.value?.elapsed).toBeCloseTo(elapsed);
+      } else {
+        expect(drawing.flip.value).toBeNull();
+      }
+      const ghostFlip = drawing.ghostFlip.value;
+      if (ghostFlip) {
+        expect(ghostFlip.slots).toEqual(outgoing?.slots);
+        expect(ghostFlip.elapsed).toBeGreaterThanOrEqual(oldElapsed);
+        oldElapsed = ghostFlip.elapsed;
+      }
+    }
+    expect(drawing.ghost.value).toBeNull();
+    expect(drawing.shown.value).toBe(true);
+    expect(drawing.text.value).toBe(held);
+    expect(drawing.arrivalOpacity.value).toBe(1);
+    expect(drawing.frame.value).toEqual(frame);
+    expect(drawing.fraction.value).toBe(fraction);
+    expect(drawing.appear.value).toBe(depth);
+    if (!restarting) expect(focus.value).toEqual(light);
+
+    const opacity = drawing.arrivalOpacity.value;
+    run.setPaused(false, left);
+    expect(drawing.frame.value).toEqual(frame);
+    expect(drawing.fraction.value).toBe(fraction);
+    expect(drawing.arrivalOpacity.value).toBe(opacity);
+    // Stay before the next real second boundary. Any flip here would be a replay.
+    advance(16);
+    advance(16);
+    expect(drawing.flip.value).toBeNull();
+    expect(drawing.ghost.value).toBeNull();
+    expect(drawing.text.value).toBe(held);
+  },
+);
 
 it('pausing as a countdown appears freezes it and leaves the remaining animation time for Resume', () => {
   const { result, setPaused, sample } = arrival(null, 5);
@@ -183,6 +427,30 @@ it('Pause lets a turning countdown digit settle and holds the time until Resume'
   advance(100);
   expect(drawing.flip.value).toBeNull();
   expect(drawing.fraction.value).toBeLessThan(fraction);
+});
+
+it('Pause during the first digit flip after a completed step handoff lets that flip finish', () => {
+  const { result, setPaused } = arrival(12, 5);
+  const { drawing } = result.current;
+  advance(0);
+  advance(1_000);
+  advance(25);
+  const turning = drawing.flip.value;
+  expect(turning?.slots.at(-1)).toMatchObject({ from: '5', to: '4' });
+
+  setPaused(true, 3_975);
+  expect(drawing.flip.value).toEqual(turning);
+  advance(16);
+  expect(drawing.flip.value?.slots).toEqual(turning?.slots);
+  expect(drawing.flip.value?.elapsed).toBeGreaterThan(turning!.elapsed);
+  advance(234);
+  expect(drawing.flip.value).toBeNull();
+  expect(drawing.text.value).toBe('4');
+
+  setPaused(false, 3_975);
+  advance(120);
+  expect(drawing.flip.value).toBeNull();
+  expect(drawing.text.value).toBe('4');
 });
 
 it('Pause during a change between timed steps lets the digits settle within 250 ms while the ring and digits stay in place', () => {

@@ -183,6 +183,48 @@ describe('SettingsContent', () => {
     }
   });
 
+  it('saved Listening On can retry Allow after a failed browser microphone request and clears the warning on success', async () => {
+    const os = Object.getOwnPropertyDescriptor(Platform, 'OS')!;
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'web' });
+    let onAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    const appState = Object.getOwnPropertyDescriptor(AppState, 'addEventListener')!;
+    const listen: typeof AppState.addEventListener = (event, listener) => {
+      if (event === 'change') onAppStateChange = listener;
+      return { remove: () => { onAppStateChange = undefined; } };
+    };
+    Object.defineProperty(AppState, 'addEventListener', { configurable: true, value: listen });
+    const returnToSettings = () => act(async () => { onAppStateChange?.('active'); });
+    const store = new MemoryDevicePreferenceStore();
+    await store.saveListening(true);
+    const recognition = new FakeSpeechRecognitionAdapter();
+    recognition.setPermissionResult('denied');
+    const request = jest.spyOn(recognition, 'requestPermissionsIfNeeded').mockResolvedValueOnce('unavailable');
+    try {
+      await renderSettings({ recognition, store });
+      await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Allow' })));
+      expect(screen.getByRole('alert')).toHaveTextContent(/couldn’t confirm microphone access in this browser/i);
+      await returnToSettings();
+      expect(screen.getByRole('button', { name: 'Allow' })).toBeOnTheScreen();
+
+      recognition.setPermissionResult('unavailable');
+      await returnToSettings();
+      expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+      recognition.setPermissionResult('denied');
+      await returnToSettings();
+      const retry = screen.getByRole('button', { name: 'Allow' });
+      expect(request).toHaveBeenCalledTimes(1);
+
+      recognition.setPermissionResult('granted');
+      await act(async () => fireEvent.press(retry));
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).toBeNull();
+      await expect(store.load()).resolves.toMatchObject({ listening: true });
+    } finally {
+      Object.defineProperty(AppState, 'addEventListener', appState);
+      Object.defineProperty(Platform, 'OS', os);
+    }
+  });
+
   it('clears the Android settings link on return after notifications are restored while Listening stays Off', async () => {
     const android = mockAndroidListeningPermissions();
     android.notifications(AuthorizationStatus.DENIED);

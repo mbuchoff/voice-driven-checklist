@@ -322,8 +322,10 @@ export function SettingsContent({
 function ListeningCard({ recognition, disabled }: { recognition: SpeechRecognitionAdapter; disabled: boolean }) {
   const theme = useTheme();
   const { preferences: { listening }, setListening } = useDevicePreferences();
-  const [recovery, setRecovery] = useState<ListeningRecovery>({ issue: null, offerAndroidSettings: false });
-  const { issue, offerAndroidSettings } = recovery;
+  const [recovery, setRecovery] = useState<ListeningRecovery & { retryBrowserMicrophone?: boolean }>({
+    issue: null, offerAndroidSettings: false,
+  });
+  const { issue, offerAndroidSettings, retryBrowserMicrophone } = recovery;
   const checksAccess = listening || issue !== null;
   const [error, setError] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
@@ -338,10 +340,13 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
       const current = await checkListening(recognition).catch(() => 'recognizer' as const);
       if (version !== revision.current) return;
       setRecovery((previous) => {
-        // A silent check that still needs a grant only repeats what the explicit
-        // browser request already reported. A new grant can clear that result.
-        const stillUnconfirmed = previous.issue === 'browser-microphone' && current === 'microphone';
-        return previous.issue === current || stillUnconfirmed ? previous : { issue: current, offerAndroidSettings: false };
+        // Keep the explicit browser warning. A supported check that still needs
+        // permission permits another Allow without prompting on its own.
+        if (previous.issue === 'browser-microphone' && (current === 'microphone' || current === 'browser-microphone')) {
+          const retryBrowserMicrophone = current === 'microphone';
+          return previous.retryBrowserMicrophone === retryBrowserMicrophone ? previous : { ...previous, retryBrowserMicrophone };
+        }
+        return previous.issue === current ? previous : { issue: current, offerAndroidSettings: false };
       });
     };
     void refresh();
@@ -367,7 +372,9 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
         return;
       }
       const result = await requestListening(recognition);
-      setRecovery(result);
+      const retryBrowserMicrophone = result.issue === 'browser-microphone' &&
+        await checkListening(recognition).catch(() => null) === 'microphone';
+      setRecovery({ ...result, retryBrowserMicrophone });
       if (!result.issue && !listening) await setListening(true);
     } catch {
       setError('Listening couldn’t be changed. Try again.');
@@ -417,7 +424,7 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
             void openListeningSettings(issue).catch(() => setError('Couldn’t open Android settings.'));
           }}
         />
-      ) : listening && canRestoreListeningPermission(issue) ? (
+      ) : listening && (canRestoreListeningPermission(issue) || retryBrowserMicrophone) ? (
         <ActionButton label="Allow" icon="mic" disabled={disabled || changing} onPress={() => void choose(true)} />
       ) : null}
     </SettingsCard>
