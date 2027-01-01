@@ -50,40 +50,16 @@ export type ListeningRecovery =
 
 export async function requestListening(recognition: SpeechRecognitionAdapter): Promise<ListeningRecovery> {
   if (!await recognition.isAvailable()) return { issue: 'recognizer', offerAndroidSettings: false };
-  const mic = await observePermissionRequest(() => recognition.requestPermissionsIfNeeded());
-  if (mic.result === 'unavailable') return { issue: unavailableMicrophone(), offerAndroidSettings: false };
-  if (mic.result !== 'granted') {
-    return { issue: 'microphone', offerAndroidSettings: Platform.OS === 'android' && !mic.showedDialog };
+  const mic = await recognition.requestPermissionsIfNeeded();
+  if (mic === 'unavailable') return { issue: unavailableMicrophone(), offerAndroidSettings: false };
+  if (mic !== 'granted') {
+    return { issue: 'microphone', offerAndroidSettings: Platform.OS === 'android' };
   }
-  const notifications = await observePermissionRequest(requestListeningNotification);
-  if (notifications.result === null) return { issue: null, offerAndroidSettings: false };
-  // Only Android's channel settings can unblock an individual notification channel.
-  return {
-    issue: notifications.result,
-    offerAndroidSettings: notifications.result === 'listening-channel' || !notifications.showedDialog,
-  };
+  const issue = await requestListeningNotification();
+  return issue ? { issue, offerAndroidSettings: true } : { issue: null, offerAndroidSettings: false };
 }
 
 export async function openListeningSettings(issue: ListeningPermissionIssue): Promise<void> {
   if (issue === 'microphone') await Linking.openSettings();
   else await openListeningNotificationSettings(issue);
-}
-
-// Android reports focus loss for a permission dialog even when the activity
-// stays active. A denied response alone also occurs when Android skips the
-// dialog, and the recognizer's canAskAgain can be stale after Back or a reset.
-async function observePermissionRequest<T>(request: () => Promise<T>): Promise<{ result: T; showedDialog: boolean }> {
-  if (Platform.OS !== 'android') return { result: await request(), showedDialog: false };
-  let showedDialog = false;
-  const blur = AppState.addEventListener('blur', () => { showedDialog = true; });
-  const state = AppState.addEventListener('change', (next) => {
-    if (next !== 'active') showedDialog = true;
-  });
-  try {
-    const result = await request();
-    return { result, showedDialog };
-  } finally {
-    blur.remove();
-    state.remove();
-  }
 }

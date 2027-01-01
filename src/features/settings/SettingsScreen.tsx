@@ -346,7 +346,9 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
           const retryBrowserMicrophone = current === 'microphone';
           return previous.retryBrowserMicrophone === retryBrowserMicrophone ? previous : { ...previous, retryBrowserMicrophone };
         }
-        return previous.issue === current ? previous : { issue: current, offerAndroidSettings: false };
+        if (previous.issue === current) return previous;
+        if (current === 'listening-channel') return { issue: current, offerAndroidSettings: true };
+        return { issue: current, offerAndroidSettings: false };
       });
     };
     void refresh();
@@ -424,7 +426,8 @@ function ListeningCard({ recognition, disabled }: { recognition: SpeechRecogniti
             void openListeningSettings(issue).catch(() => setError('Couldn’t open Android settings.'));
           }}
         />
-      ) : listening && (canRestoreListeningPermission(issue) || retryBrowserMicrophone) ? (
+      ) : null}
+      {listening && issue !== 'listening-channel' && (canRestoreListeningPermission(issue) || retryBrowserMicrophone) ? (
         <ActionButton label="Allow" icon="mic" disabled={disabled || changing} onPress={() => void choose(true)} />
       ) : null}
     </SettingsCard>

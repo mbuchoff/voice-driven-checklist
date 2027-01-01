@@ -39,11 +39,16 @@ function mockAndroidListeningPermissions() {
   const platform = Object.getOwnPropertyDescriptors(Platform);
   Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
   Object.defineProperty(Platform, 'Version', { configurable: true, value: 33 });
-  const listeners = new Set<(state: AppStateStatus) => void>();
+  const changes = new Set<(state: AppStateStatus) => void>();
+  const blurs = new Set<(state: AppStateStatus) => void>();
   const appState = Object.getOwnPropertyDescriptor(AppState, 'addEventListener')!;
   const listen: typeof AppState.addEventListener = (event, listener) => {
-    if (event === 'change') listeners.add(listener);
-    return { remove: () => { listeners.delete(listener); } };
+    if (event === 'change') changes.add(listener);
+    if (event === 'blur') blurs.add(listener);
+    return { remove: () => {
+      changes.delete(listener);
+      blurs.delete(listener);
+    } };
   };
   Object.defineProperty(AppState, 'addEventListener', { configurable: true, value: listen });
   const settings = jest.mocked(notifee.getNotificationSettings);
@@ -54,10 +59,16 @@ function mockAndroidListeningPermissions() {
     request.mockResolvedValue(result);
     return result;
   };
+  const regainFocus = () => { for (const listener of changes) listener('active'); };
   return {
     request,
     notifications,
-    returnFromSettings: () => act(async () => { for (const listener of listeners) listener('active'); }),
+    lossOfFocus: () => {
+      for (const listener of blurs) listener('background');
+      for (const listener of changes) listener('background');
+    },
+    regainFocus,
+    returnFromSettings: () => act(async () => { regainFocus(); }),
     restore: () => {
       Object.defineProperty(AppState, 'addEventListener', appState);
       Object.defineProperties(Platform, { OS: platform.OS, Version: platform.Version });
@@ -156,6 +167,88 @@ describe('SettingsContent', () => {
     await expect(store.load()).resolves.toMatchObject({ listening: true });
   });
 
+  it('offers Android settings alongside On after a first notification refusal', async () => {
+    const android = mockAndroidListeningPermissions();
+    const denied = android.notifications(AuthorizationStatus.DENIED);
+    android.request.mockImplementationOnce(async () => {
+      android.lossOfFocus();
+      return denied;
+    });
+    try {
+      const { store } = await renderSettings();
+      const on = screen.getByRole('button', { name: /^on\./i });
+      await act(async () => fireEvent.press(on));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(/allow notifications/i);
+      expect(screen.getByRole('button', { name: 'Open Android settings' })).toBeOnTheScreen();
+      expect(screen.getByRole('button', { name: /^on\./i, disabled: false })).toBeOnTheScreen();
+      expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+      await expect(store.load()).resolves.toMatchObject({ listening: false });
+    } finally {
+      android.restore();
+    }
+  });
+
+  it('offers Allow and Android settings after closing the microphone dialog with Back', async () => {
+    const android = mockAndroidListeningPermissions();
+    android.notifications(AuthorizationStatus.AUTHORIZED);
+    const recognition = new FakeSpeechRecognitionAdapter();
+    recognition.setPermissionResult('denied');
+    const request = jest.spyOn(recognition, 'requestPermissionsIfNeeded').mockImplementationOnce(async () => {
+      android.lossOfFocus();
+      android.regainFocus();
+      return 'denied';
+    });
+    const store = new MemoryDevicePreferenceStore();
+    await store.saveListening(true);
+    try {
+      await renderSettings({ recognition, store });
+      await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Allow' })));
+
+      expect(screen.getByRole('alert')).toHaveTextContent(/allow the microphone/i);
+      expect(screen.getByRole('button', { name: 'Open Android settings' })).toBeOnTheScreen();
+      recognition.setPermissionResult('granted');
+      await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Allow' })));
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).toBeNull();
+    } finally {
+      android.restore();
+    }
+  });
+
+  it('offers a way to restore permanently refused notifications found on arrival', async () => {
+    const android = mockAndroidListeningPermissions();
+    const denied = android.notifications(AuthorizationStatus.DENIED);
+    android.request.mockImplementationOnce(async () => {
+      android.lossOfFocus();
+      return denied;
+    });
+    const store = new MemoryDevicePreferenceStore();
+    await store.saveListening(true);
+    try {
+      await renderSettings({ store });
+      const allow = await screen.findByRole('button', { name: 'Allow' });
+      expect(android.request).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: 'Open Android settings' })).toBeNull();
+
+      await act(async () => fireEvent.press(allow));
+      const settings = screen.getByRole('button', { name: 'Open Android settings' });
+      expect(screen.getByRole('button', { name: 'Allow' })).toBeOnTheScreen();
+      await act(async () => fireEvent.press(settings));
+      expect(notifee.openNotificationSettings).toHaveBeenCalledWith(undefined);
+
+      android.notifications(AuthorizationStatus.AUTHORIZED);
+      await android.returnFromSettings();
+      expect(screen.queryByRole('button', { name: 'Open Android settings' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(android.request).toHaveBeenCalledTimes(1);
+      await expect(store.load()).resolves.toMatchObject({ listening: true });
+    } finally {
+      android.restore();
+    }
+  });
+
   it('selecting On leaves Listening Off when speech recognition is unavailable', async () => {
     const recognition = new FakeSpeechRecognitionAdapter();
     recognition.setAvailable(false);
@@ -247,7 +340,7 @@ describe('SettingsContent', () => {
     }
   });
 
-  it('opens the blocked listening channel’s settings after Allow while keeping Listening On', async () => {
+  it('offers only Android settings for a blocked listening channel while keeping Listening On', async () => {
     const android = mockAndroidListeningPermissions();
     android.notifications(AuthorizationStatus.AUTHORIZED);
     const channel = jest.mocked(notifee.getChannel);
@@ -256,8 +349,8 @@ describe('SettingsContent', () => {
     await store.saveListening(true);
     try {
       await renderSettings({ store });
-      await act(async () => fireEvent.press(await screen.findByRole('button', { name: 'Allow' })));
       const settings = await screen.findByRole('button', { name: 'Open Android settings' });
+      expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
       await act(async () => fireEvent.press(settings));
       expect(notifee.openNotificationSettings).toHaveBeenCalledWith('voice-checklist-listening');
       expect(android.request).not.toHaveBeenCalled();

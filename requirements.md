@@ -64,7 +64,7 @@ When a checklist is running, the app reads each item aloud and, when Listening i
 ### Listening Availability
 - Listening is a setting on each device, Off by default, including on devices that allowed the microphone before the setting existed. With Listening Off, runs never use the microphone, hide the microphone button and use the manual controls.
 - Turning Listening On in Settings asks for microphone access first, then for notifications on Android. If required access is refused or speech recognition is unavailable, Listening stays Off and Settings says why.
-- If a saved On setting loses access, Settings keeps the choice and offers Allow to restore it. If Android shows no permission dialog and access is still missing, Settings offers Open Android settings. A blocked Voice checklist listening notification counts as missing access. Runs show why listening is unavailable and continue with manual controls.
+- If a saved On setting loses microphone or notification permission, Settings keeps the choice and offers Allow. After an Android request leaves either permission missing, Settings also offers Open Android settings. With Listening Off, the person can retry by selecting On. A blocked Voice checklist listening notification offers its Android settings link. Runs show why listening is unavailable and continue with manual controls.
 - If Listening becomes unavailable during an active run, the app keeps the current step active, explains why in the voice-command card and allows the run to continue with manual controls.
 - If spoken playback is unavailable, the app keeps the current item visible and allows manual controls. It shows a playback warning while Listening is On.
 

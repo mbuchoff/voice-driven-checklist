@@ -1,5 +1,5 @@
 import notifee, { AuthorizationStatus, type NotificationSettings } from '@notifee/react-native';
-import { AppState, Platform, type AppStateStatus } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { FakeSpeechRecognitionAdapter } from './fakes';
 import { checkListening, requestListening, watchListeningAccess } from './listening';
@@ -52,29 +52,7 @@ it('turning Listening On asks for the microphone before notifications', async ()
   expect(requestMic.mock.invocationCallOrder[0]).toBeLessThan(requestNotifications.mock.invocationCallOrder[0]);
 });
 
-it('denying microphone access in the Android dialog skips the notification prompt and permits another attempt', async () => {
-  let blur: () => void = () => {};
-  Object.defineProperty(AppState, 'addEventListener', {
-    configurable: true,
-    value: (name: string, listener: () => void) => {
-      if (name === 'blur') blur = listener;
-      return { remove() {} };
-    },
-  });
-  const recognition = new FakeSpeechRecognitionAdapter();
-  jest.spyOn(recognition, 'requestPermissionsIfNeeded').mockImplementation(async () => {
-    blur();
-    return 'denied';
-  });
-
-  await expect(requestListening(recognition)).resolves.toEqual({
-    issue: 'microphone',
-    offerAndroidSettings: false,
-  });
-  expect(requestNotifications).not.toHaveBeenCalled();
-});
-
-it('a refused microphone request with no dialog offers Android settings', async () => {
+it('a microphone refusal offers Android settings and skips the notification prompt', async () => {
   const recognition = new FakeSpeechRecognitionAdapter();
   recognition.setPermissionResult('denied');
 
@@ -82,9 +60,10 @@ it('a refused microphone request with no dialog offers Android settings', async 
     issue: 'microphone',
     offerAndroidSettings: true,
   });
+  expect(requestNotifications).not.toHaveBeenCalled();
 });
 
-it('when Android refuses notifications without a dialog, turning Listening On reports the refusal and offers Android settings', async () => {
+it('an app notification refusal offers Android settings', async () => {
   notificationPermission(AuthorizationStatus.DENIED);
 
   await expect(requestListening(new FakeSpeechRecognitionAdapter())).resolves.toEqual({
@@ -108,26 +87,9 @@ it('reports that the listening notification is blocked even when the app’s oth
   expect(requestNotifications).not.toHaveBeenCalled();
 });
 
-it.each([
-  ['when Settings loses focus', true],
-  ['when Settings retains focus', false],
-] as const)('offers Android settings for a blocked channel %s', async (_description, losesFocus) => {
+it('offers Android settings for a blocked channel without requesting granted notifications', async () => {
   android(36);
-  const listeners = new Map<string, (state?: AppStateStatus) => void>();
-  Object.defineProperty(AppState, 'addEventListener', {
-    configurable: true,
-    value: (event: string, listener: (state?: AppStateStatus) => void) => {
-      listeners.set(event, listener);
-      return { remove: () => { listeners.delete(event); } };
-    },
-  });
-  getChannel.mockImplementationOnce(async () => {
-    if (losesFocus) {
-      listeners.get('blur')?.();
-      listeners.get('change')?.('inactive');
-    }
-    return blockedChannel;
-  });
+  getChannel.mockResolvedValueOnce(blockedChannel);
 
   await expect(requestListening(new FakeSpeechRecognitionAdapter())).resolves.toEqual({
     issue: 'listening-channel',
