@@ -162,20 +162,52 @@ it('pausing as a countdown appears freezes it and leaves the remaining animation
   expect(result.current.controlsDarkening.value).toBe(1);
 });
 
-it('pausing between timed steps freezes the digit flip and position until Resume', () => {
-  const { result, setPaused } = arrival(8, 12);
+it('Pause lets a turning countdown digit settle and holds the time until Resume', () => {
+  const { result, setPaused } = renderTimeMotion(5, null);
+  const { drawing } = result.current;
+  advance(3_000);
+  advance(1_025);
+  expect(drawing.flip.value?.slots).toMatchObject([{ from: '2', to: '1' }]);
+  expect(drawing.flip.value?.elapsed).toBeCloseTo(25);
+
+  setPaused(true, 975);
+  const fraction = drawing.fraction.value;
+  advance(25);
+  expect(drawing.flip.value).toBeNull();
+  expect(drawing.text.value).toBe('1');
+  advance(500);
+  expect(drawing.text.value).toBe('1');
+  expect(drawing.fraction.value).toBe(fraction);
+
+  setPaused(false, 975);
   advance(100);
-  const before = result.current.drawing.frame.value;
-  const flip = result.current.drawing.flip.value?.elapsed;
+  expect(drawing.flip.value).toBeNull();
+  expect(drawing.fraction.value).toBeLessThan(fraction);
+});
+
+it('Pause during a change between timed steps lets the digits settle within 250 ms while the ring and digits stay in place', () => {
+  const { result, setPaused } = arrival(8, 12);
+  const { drawing, focus } = result.current;
+  advance(100);
+  const frame = drawing.frame.value;
+  const flip = drawing.flip.value;
+  const fraction = drawing.fraction.value;
+  const darkness = focus.value.darkness;
   setPaused(true, 11_900);
-  advance(600);
-  expect(result.current.drawing.frame.value).toEqual(before);
-  expect(result.current.drawing.flip.value?.elapsed).toBe(flip);
+  expect(drawing.flip.value).toEqual(flip);
+  advance(125);
+  expect(drawing.flip.value?.elapsed).toBeGreaterThan(flip!.elapsed);
+  advance(125);
+  expect(drawing.flip.value).toBeNull();
+  expect(drawing.text.value).toBe('0:12');
+  expect(drawing.frame.value).toEqual(frame);
+  expect(drawing.fraction.value).toBe(fraction);
+  expect(focus.value.darkness).toBe(darkness);
 
   setPaused(false, 11_900);
   advance(100);
-  expect(result.current.drawing.frame.value.x).toBeGreaterThan(before.x);
-  expect(result.current.drawing.flip.value?.elapsed).toBeGreaterThan(flip!);
+  expect(drawing.frame.value.x).toBeGreaterThan(frame.x);
+  expect(drawing.flip.value).toBeNull();
 });
 
 it.each([[8, 12, 1, 0], [12, 5, 0, 1]])('eases the space before the rightmost digit from a %i-second step to a %i-second step', (from, to, first, last) => {
