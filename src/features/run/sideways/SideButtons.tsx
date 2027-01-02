@@ -5,6 +5,7 @@ import Animated, {
   useDerivedValue,
   useSharedValue,
   withTiming,
+  type AnimatedStyle,
   type DerivedValue,
   type SharedValue,
 } from 'react-native-reanimated';
@@ -230,6 +231,8 @@ export function useButtonMotion(timed: boolean) {
  */
 export const SideButtons = memo(function SideButtons({
   rect,
+  style,
+  renderToHardwareTextureAndroid,
   colors,
   motion,
   timed,
@@ -240,6 +243,8 @@ export const SideButtons = memo(function SideButtons({
   onPrevious,
 }: {
   rect: Box;
+  style?: AnimatedStyle<ViewStyle>;
+  renderToHardwareTextureAndroid?: boolean;
   colors: RunColors;
   /** Next's and Pause's looks, moved by the run screen as a step change starts. */
   motion: ButtonMotion;
@@ -293,7 +298,10 @@ export const SideButtons = memo(function SideButtons({
   const rest = buttonSpans(height, target.grow, target.pauseRoom);
 
   return (
-    <View style={{ position: 'absolute', left: rect.left, top: rect.top, width: rect.width, height: rect.height }}>
+    <Animated.View
+      renderToHardwareTextureAndroid={renderToHardwareTextureAndroid}
+      style={[{ position: 'absolute', ...rect }, style]}
+    >
       <SideButtonLook spans={spans} which="next" looks={nextLooks} fade={null} pressed={nextPressed}>
         <View>
           <Animated.View style={nextInk}>
@@ -311,14 +319,13 @@ export const SideButtons = memo(function SideButtons({
         <RunIcon name="left" size={24} color={colors.text} />
       </SideButtonLook>
       <SideButtonTarget testID="manual-next" label="Next" span={rest.next} pressed={nextPressed} onPress={onNext} />
-      <SideButtonTarget
+      {timed ? <SideButtonTarget
         testID="run-pause"
         label={paused ? 'Resume' : 'Pause'}
-        disabled={!timed}
         span={rest.pause}
         pressed={pausePressed}
         onPress={onPause}
-      />
+      /> : null}
       <SideButtonTarget
         testID="manual-previous"
         label={previous === 'restart' ? 'Restart the timer' : 'Previous'}
@@ -327,7 +334,7 @@ export const SideButtons = memo(function SideButtons({
         pressed={previousPressed}
         onPress={onPrevious}
       />
-    </View>
+    </Animated.View>
   );
 });
 

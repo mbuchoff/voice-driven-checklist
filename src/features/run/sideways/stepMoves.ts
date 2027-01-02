@@ -45,7 +45,7 @@ export type MoveState = {
   scenes: SharedValue<Scene[]>;
   move: SharedValue<Move>;
   t: SharedValue<number>;
-  lift: SharedValue<number>;
+  lift: { readonly value: number };
 };
 
 /** Resting on a step (or restarting its timer: nothing moves). */

@@ -1,6 +1,8 @@
 import { computeScene, stepWordStyle, ghostWordStyle, textsToMeasure, type SceneInput } from './runScene';
+import { screenFrame } from './runLayout';
 import { measureKey } from './TextMeasurer';
 
+const { unit } = screenFrame(915, 412);
 const steps = [
   { text: 'Fill the kettle', timerSeconds: null, targetReps: null },
   { text: 'Squats', timerSeconds: 45, targetReps: 15 },
@@ -19,7 +21,7 @@ for (const step of steps) {
 }
 
 const scene = (stepIndex: number, extra: Partial<SceneInput> = {}) =>
-  computeScene({ width: 915, height: 412, steps, stepIndex, widths, repsEmHeight: null, ...extra });
+  computeScene({ unit, steps, stepIndex, widths, repsEmHeight: null, ...extra });
 
 describe('computeScene', () => {
   it('centres the step and its time in the unit, the time 14 under the step', () => {
@@ -75,7 +77,7 @@ describe('computeScene', () => {
     const broken = [{ text: 'Fill\nthe kettle', timerSeconds: null, targetReps: null }];
 
     expect(textsToMeasure(broken).map((t) => t.text)).toEqual(['Fill', 'Fill', 'the', 'the', 'kettle', 'kettle']);
-    const words = computeScene({ width: 915, height: 412, steps: broken, stepIndex: 0, widths, repsEmHeight: null }).words;
+    const words = computeScene({ unit, steps: broken, stepIndex: 0, widths, repsEmHeight: null }).words;
     expect(words.map((w) => w.width)).toEqual([100, 100, 100]);
   });
 });

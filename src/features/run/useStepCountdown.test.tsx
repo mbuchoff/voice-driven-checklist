@@ -31,7 +31,9 @@ function setup(initial: Partial<Props> = {}) {
 }
 
 describe('useStepCountdown', () => {
+  const defaultAppState = AppState.currentState;
   beforeEach(() => {
+    AppState.currentState = 'active';
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-10-22T10:00:00Z'));
     jest.mocked(acquireCountdownWakeLock).mockClear();
@@ -39,6 +41,7 @@ describe('useStepCountdown', () => {
   });
 
   afterEach(() => {
+    AppState.currentState = defaultAppState;
     jest.useRealTimers();
     jest.restoreAllMocks();
   });
@@ -98,6 +101,21 @@ describe('useStepCountdown', () => {
 
     changeTo('active');
     expect(onExpire).toHaveBeenCalledTimes(1);
+  });
+
+  it('a countdown allowed to run in the background keeps ticking and calls its expiry callback while away', () => {
+    const appState = AppState.currentState;
+    AppState.currentState = 'background';
+    const play = jest.fn();
+    const { onExpire, unmount } = setup({ timerSeconds: 5, prepareTick: () => ({ play, cancel: jest.fn() }) });
+    try {
+      act(() => jest.advanceTimersByTime(5_000));
+      expect(play).toHaveBeenCalledTimes(4);
+      expect(onExpire.mock.calls).toEqual([[1, true]]);
+    } finally {
+      unmount();
+      AppState.currentState = appState;
+    }
   });
 
   it('holds a wake lock while a voice run is on a timed step, until the run moves on', () => {
@@ -204,9 +222,16 @@ describe('useStepCountdown', () => {
     });
 
     it('reports the time left in milliseconds for smooth drawing', () => {
-      const { result } = setup({ timerSeconds: 30 });
+      const { result } = setup({ timerSeconds: 30, publishTimeLeft: false });
+      const samples: number[] = [];
+      const stop = result.current?.subscribe((ms) => samples.push(ms));
+      const initial = result.current;
       act(() => jest.advanceTimersByTime(10_250));
-      expect(result.current?.remainingMs).toBe(19_750);
+      expect(samples.at(-1)).toBe(19_750);
+      expect(result.current).toBe(initial);
+      stop?.();
+      act(() => jest.advanceTimersByTime(250));
+      expect(samples.at(-1)).toBe(19_750);
     });
   });
 });

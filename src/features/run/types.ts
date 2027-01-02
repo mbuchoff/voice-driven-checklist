@@ -1,4 +1,5 @@
 import type { Step } from '@/src/features/routines/types';
+import type { ListeningIssue } from '@/src/services/speech/listening';
 
 export type RoutineRunSnapshot = {
   routineId: string;
@@ -14,17 +15,25 @@ export type StepRunReps = { target: number; value: number; confirmed: boolean };
  * goes to (the same one for a timer restart), and whether the leaving step's
  * reps (not confirmed) go to wait in the corner card.
  */
-export type StepMove = { to: number; waits: boolean };
+export type StepMove = { to: number; waits: boolean; expiry?: 'on-time' | 'while-away' };
 
 export type RunStatus = 'speaking' | 'listening' | 'manual' | 'completed';
+
+export type RunListeningAccess =
+  | { kind: 'off' }
+  | { kind: 'available' }
+  | { kind: 'unavailable'; issue: ListeningIssue };
+
+export type RunAvailability = {
+  listeningAccess: RunListeningAccess;
+  spokenPlaybackAvailable: boolean;
+};
 
 export type RoutineRunState = {
   status: RunStatus;
   snapshot: RoutineRunSnapshot;
   currentStepIndex: number;
-  voiceControlAvailable: boolean;
-  /** Voice is off because the microphone was refused (the voice card says to allow it). */
-  microphoneRefused: boolean;
+  listeningAccess: RunListeningAccess;
   spokenPlaybackAvailable: boolean;
   latestRecognizedPhrase: string;
   /**
@@ -51,21 +60,24 @@ export type RoutineRunState = {
   paused: boolean;
 };
 
+export type PreviousTiming =
+  | { source: 'button'; remainingMs: number | null }
+  | { source: 'spoken'; elapsedSinceListeningMs: number };
+
 export type RunAction =
   // Next and previous name the arrival they move on from; one meant for an
   // arrival already left is ignored, so a step is left only once.
   | { type: 'NEXT'; arrival: number }
   | { type: 'REPEAT' }
-  // Previous goes back a step, or restarts a timed step's timer more than
-  // 2 s in (decided from the time left on its countdown right then, null
-  // for an untimed step), or does nothing on the first step.
-  | { type: 'PREVIOUS'; arrival: number; remainingMs: number | null }
+  // Spoken Previous includes the unpaused time elapsed since first listening.
+  // The button uses the time left on the countdown, null for an untimed step.
+  | { type: 'PREVIOUS'; arrival: number; timing: PreviousTiming }
   | { type: 'SET_REPS'; index: number; reps: number }
   | { type: 'CONFIRM_REPS'; index: number }
   | { type: 'REOPEN_REPS'; index: number }
   | { type: 'PAUSE' }
   | { type: 'RESUME' }
   | { type: 'RECOGNIZED_PHRASE'; phrase: string }
-  | { type: 'VOICE_UNAVAILABLE'; microphoneRefused?: boolean }
+  | { type: 'VOICE_UNAVAILABLE'; issue: ListeningIssue }
   | { type: 'PLAYBACK_UNAVAILABLE' }
   | { type: 'PLAYBACK_FINISHED' };

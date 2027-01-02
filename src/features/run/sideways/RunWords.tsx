@@ -1,17 +1,15 @@
 import { memo } from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { EASE_IN_OUT } from './bezier';
 import { FLEX_HEIGHT } from './flexMetrics';
+import { RUN_BLUR_SUPPORTED } from './runBlur';
 import { RUN_FONT } from './runFonts';
 import { GHOST_FONT_SIZE, GHOST_MAX_WIDTH, STEP_LETTER_SPACING, STEP_LINE_HEIGHT } from './runLayout';
 import { GHOST_LINE, GHOST_LINE_HEIGHT, type WordRect } from './runScene';
 import { linePose, wordPose, wordsShown, type MoveState } from './stepMoves';
 import { pingPong, WAVE_MS, type RunClock } from './useRunClock';
-
-/** Android draws a blur filter from version 12; the web always does. */
-const canBlur = Platform.OS === 'web' || (Platform.OS === 'android' && Number(Platform.Version) >= 31);
 
 function Word({
   step,
@@ -34,6 +32,7 @@ function Word({
   color: string;
 }) {
   const { fontSize } = rest;
+  const { elapsed } = clock;
   const lineHeight = STEP_LINE_HEIGHT * fontSize;
   const outer = useAnimatedStyle(() => {
     const pose = wordPose(state.scenes.value, state.move.value, state.t.value, step, index);
@@ -53,7 +52,7 @@ function Word({
   // (only while the word is drawn; otherwise the view is left alone).
   const inner = useAnimatedStyle(() => {
     if (!wordsShown(state.move.value, state.t.value, step)) return { opacity: 1 };
-    const phase = clock.wave.value - (index * 150) / Math.max(100, clock.waveMs.value || WAVE_MS);
+    const phase = (elapsed.value - index * 150) / WAVE_MS;
     const y = pingPong(phase, 2 * wave * 0.3, -6 * wave * 0.3, EASE_IN_OUT);
     const o = pingPong(phase, 1 - wave * 0.2, 1, EASE_IN_OUT);
     return { opacity: o, transform: [{ translateY: y }] };
@@ -174,7 +173,7 @@ export const StepLine = memo(function StepLine({
         style={[
           styles.ghost,
           { fontSize: GHOST_FONT_SIZE, lineHeight: GHOST_FONT_SIZE * GHOST_LINE_HEIGHT, color },
-          canBlur && blur > 0 ? { filter: `blur(${blur}px)` } : null,
+          RUN_BLUR_SUPPORTED && blur > 0 ? { filter: `blur(${blur}px)` } : null,
         ]}
       >
         {text}

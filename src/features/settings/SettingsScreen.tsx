@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Icon, type IconName } from '@/src/components/Icon';
@@ -25,6 +25,14 @@ import {
   SOUND_OPTIONS,
   type CueAction,
 } from '@/src/services/audio/cues';
+import type { SpeechRecognitionAdapter } from '@/src/services/speech/adapters';
+import {
+  checkListening,
+  openListeningSettings,
+  requestListening,
+  type ListeningRecovery,
+} from '@/src/services/speech/listening';
+import { canRestoreListeningPermission, LISTENING_ISSUE_TEXT } from '@/src/services/speech/listeningIssue';
 import { useTheme } from '@/src/theme/useTheme';
 
 import { useDevicePreferences } from './DevicePreferencesProvider';
@@ -36,7 +44,9 @@ export function SettingsScreen({
   onBack,
   onManageAccounts,
   previewSound,
+  recognition,
 }: {
+  recognition: SpeechRecognitionAdapter;
   onBack: () => void;
   onManageAccounts: () => void;
   previewSound?: (sound: AudibleSound, action: Extract<CueAction, 'next'>) => void;
@@ -47,6 +57,7 @@ export function SettingsScreen({
       onBack={onBack}
       onManageAccounts={onManageAccounts}
       previewSound={previewSound}
+      recognition={recognition}
     />
   );
 }
@@ -56,8 +67,10 @@ export function SettingsContent({
   onBack,
   onManageAccounts,
   previewSound = () => undefined,
+  recognition,
 }: {
   account: AccountContextValue;
+  recognition: SpeechRecognitionAdapter;
   onBack: () => void;
   onManageAccounts: () => void;
   previewSound?: (sound: AudibleSound, action: Extract<CueAction, 'next'>) => void;
@@ -226,6 +239,8 @@ export function SettingsContent({
         </View>
       </SettingsCard>
 
+      <ListeningCard recognition={recognition} disabled={busy} />
+
       <SettingsCard>
         <SectionHeading eyebrow="YOUR DATA" title="Backup & restore" />
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -304,6 +319,121 @@ export function SettingsContent({
   );
 }
 
+function ListeningCard({ recognition, disabled }: { recognition: SpeechRecognitionAdapter; disabled: boolean }) {
+  const theme = useTheme();
+  const { preferences: { listening }, setListening } = useDevicePreferences();
+  const [recovery, setRecovery] = useState<ListeningRecovery & { retryBrowserMicrophone?: boolean }>({
+    issue: null, offerAndroidSettings: false,
+  });
+  const { issue, offerAndroidSettings, retryBrowserMicrophone } = recovery;
+  const checksAccess = listening || issue !== null;
+  const [error, setError] = useState<string | null>(null);
+  const [changing, setChanging] = useState(false);
+  const changingRef = useRef(false);
+  const revision = useRef(0);
+
+  useEffect(() => {
+    if (!checksAccess) return;
+    const refresh = async () => {
+      if (changingRef.current) return;
+      const version = ++revision.current;
+      const current = await checkListening(recognition).catch(() => 'recognizer' as const);
+      if (version !== revision.current) return;
+      setRecovery((previous) => {
+        // Keep the explicit browser warning. A supported check that still needs
+        // permission permits another Allow without prompting on its own.
+        if (previous.issue === 'browser-microphone' && (current === 'microphone' || current === 'browser-microphone')) {
+          const retryBrowserMicrophone = current === 'microphone';
+          return previous.retryBrowserMicrophone === retryBrowserMicrophone ? previous : { ...previous, retryBrowserMicrophone };
+        }
+        if (previous.issue === current) return previous;
+        if (current === 'listening-channel') return { issue: current, offerAndroidSettings: true };
+        return { issue: current, offerAndroidSettings: false };
+      });
+    };
+    void refresh();
+    const app = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refresh();
+    });
+    return () => {
+      revision.current += 1;
+      app.remove();
+    };
+  }, [checksAccess, recognition]);
+
+  async function choose(next: boolean) {
+    if (changingRef.current || (!next && !listening)) return;
+    changingRef.current = true;
+    revision.current += 1;
+    setChanging(true);
+    setError(null);
+    try {
+      if (!next) {
+        await setListening(false);
+        setRecovery({ issue: null, offerAndroidSettings: false });
+        return;
+      }
+      const result = await requestListening(recognition);
+      const retryBrowserMicrophone = result.issue === 'browser-microphone' &&
+        await checkListening(recognition).catch(() => null) === 'microphone';
+      setRecovery({ ...result, retryBrowserMicrophone });
+      if (!result.issue && !listening) await setListening(true);
+    } catch {
+      setError('Listening couldn’t be changed. Try again.');
+    } finally {
+      changingRef.current = false;
+      setChanging(false);
+    }
+  }
+
+  return (
+    <SettingsCard>
+      <SectionHeading eyebrow="VOICE" title="Listening" />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <ChoiceCard
+          label="Off"
+          detail="Buttons only; no microphone"
+          strongDetail
+          icon="mic"
+          selected={!listening}
+          disabled={disabled || changing}
+          onPress={() => void choose(false)}
+        />
+        <ChoiceCard
+          label="On"
+          detail={'Say "next", "previous", "repeat"'}
+          strongDetail
+          icon="mic"
+          selected={listening}
+          disabled={disabled || changing || listening}
+          onPress={() => void choose(true)}
+        />
+      </View>
+      <Text style={{ color: theme.textMuted, fontSize: 12 }}>
+        For every routine and step. Voice Checklist asks for the microphone when you turn Listening On or choose Allow to restore access.
+      </Text>
+      {issue || error ? (
+        <Text accessibilityRole="alert" style={{ color: theme.danger }}>
+          {error ?? (issue ? LISTENING_ISSUE_TEXT[issue] : null)}
+        </Text>
+      ) : null}
+      {offerAndroidSettings ? (
+        <ActionButton
+          label="Open Android settings"
+          icon="settings"
+          disabled={disabled || changing}
+          onPress={() => {
+            void openListeningSettings(issue).catch(() => setError('Couldn’t open Android settings.'));
+          }}
+        />
+      ) : null}
+      {listening && issue !== 'listening-channel' && (canRestoreListeningPermission(issue) || retryBrowserMicrophone) ? (
+        <ActionButton label="Allow" icon="mic" disabled={disabled || changing} onPress={() => void choose(true)} />
+      ) : null}
+    </SettingsCard>
+  );
+}
+
 function SectionHeading({
   eyebrow,
   title,
@@ -338,6 +468,7 @@ function ChoiceCard({
   detail,
   icon,
   iconTestID,
+  strongDetail = false,
   selected,
   disabled,
   onPress,
@@ -346,6 +477,7 @@ function ChoiceCard({
   detail: string;
   icon: IconName;
   iconTestID?: string;
+  strongDetail?: boolean;
   selected: boolean;
   disabled: boolean;
   onPress: () => void;
@@ -373,7 +505,7 @@ function ChoiceCard({
     >
       <Icon name={icon} color={theme.primary} size={21} testID={iconTestID} />
       <Text style={{ color: theme.text, fontWeight: '700', fontSize: 11 }}>{label}</Text>
-      <Text style={{ color: theme.textMuted, fontSize: 9, textAlign: 'center' }}>{detail}</Text>
+      <Text style={{ color: strongDetail ? theme.text : theme.textMuted, fontSize: 9, textAlign: 'center' }}>{detail}</Text>
     </Pressable>
   );
 }

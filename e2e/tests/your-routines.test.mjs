@@ -103,22 +103,32 @@ async function returnFromSettings() {
   await waitForDisplayed(byId(driver, 'library-safe-area'));
 }
 
-async function selectDocument(fileName) {
+async function selectBackupFromDownloads(fileName) {
   const downloads = driver.$(
     'android=new UiSelector().resourceId("android:id/title").text("Downloads")',
   );
   const filesInDownloads = byText(driver, 'Files in Downloads');
-  // The system picker may restore Downloads directly or show its drawer.
-  // Let its opening transition settle before deciding which state it is in.
+  const roots = byLabel(driver, 'Show roots');
+  const downloadsVisible = async () => await isDisplayed(filesInDownloads) || await isDisplayed(downloads);
+
   await driver.updateSettings({ waitForIdleTimeout: 500 });
   try {
-    await waitForDisplayed(byLabel(driver, 'Show roots'));
-    if (!(await isDisplayed(downloads)) && !(await isDisplayed(filesInDownloads))) {
-      await tapLabel(driver, 'Show roots');
+    const importButton = await scrollToLabel(driver, 'Import backup');
+    await waitForSettled(driver, importButton);
+    await tapElementAt(driver, importButton);
+
+    // Android can restore the Downloads list directly or open its root picker.
+    await driver.waitUntil(
+      async () => await downloadsVisible() || await isDisplayed(roots),
+      { timeout: 15_000, timeoutMsg: 'Android file picker did not open after tapping Import backup.' },
+    );
+    if (!await downloadsVisible()) {
+      await roots.click();
+      await driver.waitUntil(downloadsVisible, { timeout: 15_000, timeoutMsg: 'Android file picker did not show Downloads.' });
     }
     if (await isDisplayed(downloads)) {
       await downloads.click();
-      // The file list is already exposed while the drawer is still closing.
+      // Wait for the drawer to close before tapping a file.
       await downloads.waitForDisplayed({ reverse: true });
     }
     await waitForDisplayed(filesInDownloads);
@@ -173,6 +183,22 @@ async function openEditor(title) {
   const card = await scrollToLabel(driver, `Edit ${title}`);
   await card.click();
   await waitForDisplayed(byId(driver, 'editor-safe-area'));
+}
+
+async function tapAfterRotation(orientation, locate) {
+  // The destination can appear in the accessibility tree before it accepts touches.
+  await driver.updateSettings({ waitForIdleTimeout: 500 });
+  try {
+    await driver.waitUntil(async () => {
+      if (await driver.getOrientation() !== orientation) return false;
+      const { width, height } = await driver.getWindowRect();
+      return orientation === 'PORTRAIT' ? height > width : width > height;
+    }, { timeout: 5_000, timeoutMsg: `Display did not settle in ${orientation}` });
+    const target = await locate();
+    await (await waitForSettled(driver, target)).click();
+  } finally {
+    await driver.updateSettings({ waitForIdleTimeout: 0 });
+  }
 }
 
 async function selectLabeledOption(label) {
@@ -257,7 +283,7 @@ async function exportBackup(label) {
   const exportPath = `/sdcard/Download/${exportName}`;
   createdDocuments.add(exportPath);
   const exportButton = await scrollToLabel(driver, 'Export backup');
-  await exportButton.click();
+  await (await waitForSettled(driver, exportButton)).click();
   await finishAndroidSaveDialog(exportName);
   await waitForDisplayed(byId(driver, 'settings-safe-area'), 30_000);
   const exportedFiles = adb(['shell', 'find', '/sdcard/Download', '-maxdepth', '1', '-name', exportName], { capture: true }).trim();
@@ -283,14 +309,10 @@ async function tapShownText(text) {
 async function holdToStopRun() {
   const stop = await waitForDisplayed(byId(driver, 'stop-hold-control'));
   const { x, y, width, height } = await elementRect(driver, stop);
-  await driver
-    .action('pointer', { parameters: { pointerType: 'touch' } })
-    .move({ x: Math.round(x + width / 2), y: Math.round(y + height / 2) })
-    .down()
-    .pause(2_000)
-    .up()
-    .perform();
-  await driver.releaseActions();
+  const center = `${Math.round(x + width / 2)} ${Math.round(y + height / 2)}`;
+  // With Edit clicked 2.1 s after portrait on Pixel 11 Pro, native Stop holds
+  // opened the editor in both trials. The W3C hold opened it in one of two.
+  adb(['shell', `input touchscreen motionevent DOWN ${center} && sleep 1.24 && input touchscreen motionevent UP ${center}`], { capture: true });
 }
 
 /** A step's badge as TalkBack reads it, in the open editor. */
@@ -338,11 +360,11 @@ after(async () => {
   }
 });
 
-function scenario(name, options, run) {
+function scenario(name, { artifactId = name.split(':')[0], ...options }, run) {
   test(name, { concurrency: false, ...options }, async (context) => {
     context.after(async () => {
       try {
-        await capture(driver, `${name.split(':')[0]}-final-state`);
+        await capture(driver, `${artifactId}-final-state`);
       } catch {
         // A disconnected device must not prevent cleanup attempts.
       }
@@ -364,9 +386,7 @@ async function importFreshLibrary({ path = fixturePath, titles = expectedTitles 
   await tapText(driver, 'Use on this device');
   await waitForDisplayed(byId(driver, 'library-empty-state'));
   await openSettings();
-  const importButton = await scrollToLabel(driver, 'Import backup');
-  await importButton.click();
-  await selectDocument(backupName);
+  await selectBackupFromDownloads(backupName);
   await waitForDisplayed(byText(driver, 'Import complete'), 30_000);
   await tapOkUntilClosed(driver, 'Import complete');
   await returnFromSettings();
@@ -634,9 +654,10 @@ scenario('counted-run: a finished run\'s confirmed reps become the step\'s targe
   await waitForDisplayed(byId(driver, 'completion-screen'), 30_000);
   await byId(driver, 'completion-return').click();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
-  assert.equal(await driver.getOrientation(), 'PORTRAIT');
 
-  await openEditor(repsTitle);
+  // Pixel 7 native Edit taps passed 15/15 at target delays of 0.15–2 s after Library appeared.
+  await tapAfterRotation('PORTRAIT', () => scrollToLabel(driver, `Edit ${repsTitle}`));
+  await waitForDisplayed(byId(driver, 'editor-safe-area'));
   assert.equal(await badgeLabel(1), 'Reps for step 2: 17 reps');
   await driver.back();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
@@ -655,7 +676,8 @@ scenario('stopped-run: a run stopped part way leaves the targets as they were', 
   await holdToStopRun();
   await waitForDisplayed(byId(driver, 'library-safe-area'), 30_000);
 
-  await openEditor(repsTitle);
+  await tapAfterRotation('PORTRAIT', () => scrollToLabel(driver, `Edit ${repsTitle}`));
+  await waitForDisplayed(byId(driver, 'editor-safe-area'));
   assert.equal(await badgeLabel(1), 'Reps for step 2: 15 reps');
   await driver.back();
   await waitForDisplayed(byId(driver, 'library-safe-area'));
@@ -737,16 +759,58 @@ scenario('editor-settings-backup: preserves a keyboard edit through settings and
   await returnFromSettings();
 });
 
-scenario('timers: a timed routine moves on by itself, also with the app in the background', { timeout: 4 * 60_000 }, async () => {
+scenario('timers: a timed routine with Listening Off advances while the app is in front', { artifactId: 'timers-foreground', timeout: 4 * 60_000 }, async () => {
   await importFreshLibrary({ path: timedFixturePath, titles: ['E2E Timed Routine'] });
-  grantRunPermissions();
   await tapLabel(driver, 'Start E2E Timed Routine');
   await waitForDisplayed(byId(driver, 'run-header'), 45_000);
-  // The first step's 20 s outlasts the run's start-up, so the rest of it and
-  // the 5 s step run out while the app is away; nothing here presses Next.
-  await driver.background(30);
-  await waitForDisplayed(byId(driver, 'completion-screen'), 20_000);
+  await waitForDisplayed(byId(driver, 'completion-screen'), 45_000);
   await byId(driver, 'completion-return').click();
+  await waitForDisplayed(byId(driver, 'library-safe-area'));
+});
+
+scenario('timers: a timed routine with Listening On advances while the app is in the background', { artifactId: 'timers-background', timeout: 4 * 60_000 }, async () => {
+  await importFreshLibrary({ path: timedFixturePath, titles: ['E2E Timed Routine'] });
+  grantRunPermissions();
+  await openSettings();
+  await selectLabeledOption('On. Say "next", "previous", "repeat"');
+  await returnFromSettings();
+  await tapLabel(driver, 'Start E2E Timed Routine');
+  const firstStep = byId(driver, 'run-step-0');
+  await waitForDisplayed(firstStep, 45_000);
+  const shell = (args) => adb(args, { capture: true, timeout: 5_000 });
+  const service = () => shell(['shell', 'dumpsys', 'activity', 'services', APP_PACKAGE])
+    .split('\n').find((line) => line.includes('isForeground=true') && line.includes('channel=voice-checklist-listening'))?.trim();
+  await driver.waitUntil(() => Boolean(service()), { timeout: 5_000, timeoutMsg: 'Listening service did not start on the first timed step' });
+  await capture(driver, 'timers-background-first-step');
+  assert.ok(await firstStep.isDisplayed(), 'The first timer must still be active before going Home');
+  const pid = shell(['shell', 'pidof', APP_PACKAGE]).trim().split(/\s+/)[0];
+  assert.match(pid, /^\d+$/);
+  const activeService = service();
+  assert.ok(activeService, 'Listening service must be active when leaving the first timed step');
+  const completionLogs = () => shell(['logcat', '-d', '--pid', pid, '-s', 'ReactNativeJS:I'])
+    .split('\n').filter((line) => line.includes('[cue] complete requested'));
+  const before = completionLogs().length;
+
+  // Go Home without an automatic reactivation. The cue is requested only on completion.
+  adb(['shell', 'input', 'keyevent', 'KEYCODE_HOME']);
+  let completedWhileAway;
+  await driver.waitUntil(async () => {
+    const state = await driver.queryAppState(APP_PACKAGE);
+    if ((state !== 2 && state !== 3) || service()) return false;
+    const completed = completionLogs().slice(before);
+    if (completed.length === 0) return false;
+    completedWhileAway = { state, completed };
+    return true;
+  }, { interval: 1_000, timeout: 45_000, timeoutMsg: 'No completion cue and service stop while the app was in the background' });
+  await writeFile(resolve(process.env.E2E_ARTIFACT_DIR, 'timers-background-completion.json'), JSON.stringify({
+    pid, firstStep: 'Breathe in', activeService, completedWhileAway,
+  }, null, 2));
+
+  const resumedAt = performance.now();
+  await driver.activateApp(APP_PACKAGE);
+  await waitForDisplayed(byId(driver, 'completion-screen'), 5_000);
+  assert.ok(performance.now() - resumedAt < 15_000, 'A slow query could have observed foreground catch-up');
+  await tapAfterRotation('LANDSCAPE', () => waitForDisplayed(byId(driver, 'completion-return')));
   await waitForDisplayed(byId(driver, 'library-safe-area'));
 });
 

@@ -1,4 +1,5 @@
 import { createAudioPlayer } from 'expo-audio';
+import { Platform } from 'react-native';
 
 import { CueSoundPlayer } from './CueSoundPlayer';
 
@@ -20,6 +21,7 @@ function audioPlayer() {
   return {
     play: jest.fn(),
     release: jest.fn(),
+    remove: jest.fn(),
     addListener: jest.fn((_event: string, listener: StatusListener) => {
       listeners.push(listener);
       return { remove: jest.fn() };
@@ -52,6 +54,35 @@ describe('CueSoundPlayer', () => {
     mockedCreateAudioPlayer.mockImplementation(() => audioPlayer() as never);
   });
 
+  it.each(['finish', 'cancel', 'timeout', 'failure', 'exit'] as const)('asks Expo to remove and release the Android tick player exactly once on %s', (ending) => {
+    const originalOS = Platform.OS;
+    Platform.OS = 'android';
+    jest.useFakeTimers();
+    const cues = newCues();
+    try {
+      cues.setFamily('chime');
+      const tick = cues.prepareTick()!;
+      const [player] = createdPlayers();
+      if (ending === 'failure') player.play.mockImplementationOnce(() => { throw new Error('playback failed'); });
+      if (ending !== 'cancel') tick.play();
+      if (ending === 'finish') player.finish();
+      if (ending === 'cancel') tick.cancel();
+      if (ending === 'timeout') jest.advanceTimersByTime(3_000);
+      if (ending === 'exit') cues.release();
+      expect(player.remove).toHaveBeenCalledTimes(1);
+      expect(player.release).toHaveBeenCalledTimes(1);
+      tick.cancel();
+      player.finish();
+      cues.release();
+      expect(player.remove).toHaveBeenCalledTimes(1);
+      expect(player.release).toHaveBeenCalledTimes(1);
+    } finally {
+      cues.release();
+      jest.useRealTimers();
+      Platform.OS = originalOS;
+    }
+  });
+
   it('plays the requested cue from the chosen family', async () => {
     const cues = newCues();
     cues.setFamily('wood');
@@ -64,15 +95,28 @@ describe('CueSoundPlayer', () => {
     expect(createdPlayers()[0].play).toHaveBeenCalledTimes(1);
   });
 
-  it('plays every cue on a new player, so none is left over from before the phone locked', async () => {
+  it('releases the silent Android warm-up player and uses a new player for each cue', async () => {
     const cues = newCues();
     cues.setFamily('chime');
+    const originalOS = Platform.OS;
+    try {
+      Platform.OS = 'android';
+      cues.warmPlaybackEngine();
+    } finally {
+      Platform.OS = originalOS;
+    }
+
+    const [warmup] = createdPlayers();
+    expect(mockedCreateAudioPlayer).toHaveBeenNthCalledWith(1);
+    expect(warmup.play).not.toHaveBeenCalled();
+    expect(warmup.remove).toHaveBeenCalledTimes(1);
+    expect(warmup.release).toHaveBeenCalledTimes(1);
 
     await cues.play('next');
     await cues.play('next');
 
-    const [first, second] = createdPlayers();
-    expect(createdPlayers()).toHaveLength(2);
+    const [, first, second] = createdPlayers();
+    expect(createdPlayers()).toHaveLength(3);
     expect(second).not.toBe(first);
     expect(second.play).toHaveBeenCalledTimes(1);
   });
@@ -114,6 +158,36 @@ describe('CueSoundPlayer', () => {
     const [first, second] = createdPlayers();
     expect(first.release).toHaveBeenCalledTimes(1);
     expect(second.release).not.toHaveBeenCalled();
+  });
+
+  it('plays a countdown tick and a step sound without interrupting either', async () => {
+    const cues = newCues();
+    cues.setFamily('chime');
+    await cues.play('repeat');
+    const tick = cues.prepareTick();
+    const [repeat, countdown] = createdPlayers();
+    expect(countdown.play).not.toHaveBeenCalled();
+
+    tick?.play();
+    expect(countdown.play).toHaveBeenCalledTimes(1);
+    expect(repeat.release).not.toHaveBeenCalled();
+
+    await cues.play('next');
+    expect(countdown.release).not.toHaveBeenCalled();
+    expect(repeat.release).toHaveBeenCalledTimes(1);
+  });
+
+  it('switching to Quiet stops the sounding tick and leaves the following seconds silent', () => {
+    const cues = newCues();
+    cues.setFamily('wood');
+    const tick = cues.prepareTick();
+    tick?.play();
+    const [player] = createdPlayers();
+
+    cues.setFamily('quiet');
+
+    expect(player.release).toHaveBeenCalledTimes(1);
+    expect(cues.prepareTick()).toBeNull();
   });
 
   it('keeps Quiet silent and stops a cue that is sounding', async () => {

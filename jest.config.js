@@ -11,7 +11,7 @@ module.exports = {
     '/dist/',
   ],
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo(-[\\w-]+)?|@expo(nent)?(/.*)?|@expo-google-fonts/.*|react-navigation|@react-navigation(/.*)?|@unimodules(/.*)?|unimodules|sentry-expo|native-base|react-native-svg|react-native-reanimated|react-native-worklets|nativewind|uuid)/)',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?|expo(-[\\w-]+)?|@expo(nent)?(/.*)?|@expo-google-fonts/.*|react-navigation|@react-navigation(/.*)?|@unimodules(/.*)?|unimodules|sentry-expo|native-base|react-native-svg|react-native-reanimated|react-native-worklets|nativewind|uuid|@notifee/react-native)/)',
   ],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/$1',

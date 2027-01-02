@@ -14,22 +14,23 @@ The implementation must stay local-first in v1, keep checklist definitions on-de
 
 ### Local Persistence
 - Use `expo-sqlite` as the only persisted data store in v1.
-- Persist checklist definitions only.
+- Persist routine definitions and device preferences, including the Listening choice.
 - Do not persist active run state, transcript text, or completion state across app exits.
 - Store ordered checklist items in SQLite with a contiguous zero-based `position` integer.
 - Allow empty checklists to be saved as drafts, but block playback until at least one item exists, matching `requirements.md`.
 
 ### Audio And Speech
-- Use `expo-audio` for the bundled completion sound.
+- Use `expo-audio` for the bundled run sounds.
+- On Android, the repository patch defers creating an `expo-audio` media session until the playback service needs lock-screen controls. Short countdown ticks and cues avoid the main-thread Binder work of creating a session for every player. Keep `expo.autolinking.android.buildFromSource` set for `expo-audio` so Android builds compile the patched Kotlin. The precompiled module would bypass the patch.
+- When upgrading Expo or `expo-audio`, check whether the upstream player still creates a media session for short cues. Rebase the patch if needed and verify that the Android release build uses the intended source. Check countdown tick and step cue playback in the foreground and on a locked phone. Verify media session creation and release still work when lock-screen controls are enabled.
 - Use `expo-speech` for spoken playback on web, iOS, and Android.
 - Use `expo-speech-recognition` for speech recognition on web, iOS, and Android.
 - Wrap both libraries behind a shared `SpeechPlaybackAdapter` interface and a shared `SpeechRecognitionAdapter` interface so the run logic stays independent of package APIs.
-- Command recognition is intentionally one utterance at a time, not continuous dictation.
-  - After each item is spoken, begin one recognition cycle.
-  - When a final recognition result arrives, handle it, then immediately restart listening for the same item if the run is still active and the result was not a command that changed state.
+- Start recognition after spoken playback when Listening is available. Handle each recognized utterance as a command or non-command speech. Restart a recognizer that ends while the run is still waiting for a command.
 - Normalize recognized text with trim + lowercase exact-token matching.
 - Treat only `next`, `repeat`, and `previous` as commands.
-- Treat any other recognized phrase as non-command speech and display it without changing progress.
+- Treat any other recognized phrase as non-command speech and keep it in run state without changing progress.
+- The live transcript planned in [Non-Command Speech](requirements.md#non-command-speech) remains an open product gap.
 - Use `en-US` as the initial recognition and speech locale in v1.
 
 ## Project Structure
@@ -102,7 +103,7 @@ ON checklist_items (checklist_id, position);
   - `status: 'idle' | 'speaking' | 'listening' | 'manual' | 'completed'`
   - `snapshot`
   - `currentItemIndex`
-  - `voiceControlAvailable`
+  - `listeningAccess: RunListeningAccess` is `off`, `available`, or `unavailable` with a reason. The saved device choice is separate. The run hides its microphone button and voice-command card when Listening is Off.
   - `spokenPlaybackAvailable`
   - `latestRecognizedPhrase`
   - `manual` is an internal implementation-only refinement used when a run is active but neither speaking nor listening because voice features are unavailable.
@@ -150,36 +151,37 @@ The initialization flow below is used only when a checklist run is first launche
 3. If it has zero items, block the run and show the empty-checklist validation message.
 4. Build an in-memory run snapshot.
 5. Initialize the run reducer with `currentItemIndex = 0`, empty transcript, and best-known speech availability.
-6. Check spoken playback availability and voice-recognition availability.
+6. Check spoken playback availability. With Listening On, check recognition and existing grants without prompting. With Listening Off, skip recognition and the listening service.
 7. Start playback of item 0 immediately if spoken playback is available.
-8. If spoken playback is unavailable, keep the item text visible and transition directly to `listening` if voice recognition is available; otherwise enter `manual`.
+8. If spoken playback is unavailable, keep the step text visible. Enter `listening` when Listening is available and `manual` otherwise.
 
 ### Reducer Rules
 - `NEXT`
   - If `currentItemIndex < lastIndex`, increment index, clear transcript, and transition to:
     - `speaking` when spoken playback is available
-    - `listening` when spoken playback is unavailable and voice control is available
+    - `listening` when spoken playback is unavailable and Listening is available
     - `manual` when neither speech path is available
   - If `currentItemIndex == lastIndex`, transition to `completed`.
 - `REPEAT`
   - Keep the same index and transition to:
     - `speaking` when spoken playback is available
-    - `listening` when spoken playback is unavailable and voice control is available
+    - `listening` when spoken playback is unavailable and Listening is available
     - `manual` when neither speech path is available
 - `PREVIOUS`
-  - Set index to `max(0, currentItemIndex - 1)`, clear transcript, and transition to:
+  - Apply the [Previous button rule](requirements.md#manual-controls) or the [spoken Previous rule](requirements.md#command-behavior). Move back one step or restart the current timer as the rule specifies. If there is no previous step and the rule calls for going back, leave the run where it is.
+  - After going back or restarting, clear the transcript and transition to:
     - `speaking` when spoken playback is available
-    - `listening` when spoken playback is unavailable and voice control is available
+    - `listening` when spoken playback is unavailable and Listening is available
     - `manual` when neither speech path is available
 - `RECOGNIZED_PHRASE`
   - Update `latestRecognizedPhrase`.
 - `VOICE_UNAVAILABLE`
-  - Set `voiceControlAvailable = false`.
+  - Mark Listening unavailable with the reason. Retain the saved On choice.
   - Clear `latestRecognizedPhrase`.
   - If the current state is `listening`, transition to `manual`.
 - `PLAYBACK_UNAVAILABLE`
   - Set `spokenPlaybackAvailable = false`.
-  - If the current state is `speaking`, transition to `listening` when voice control is available, otherwise `manual`.
+  - If the current state is `speaking`, transition to `listening` when Listening is available, otherwise `manual`.
 - `COMPLETE`
   - Set `status = 'completed'`, clear transcript, stop listening.
 - `DISCARD_RUN`
@@ -192,23 +194,23 @@ The initialization flow below is used only when a checklist run is first launche
 
 ### Side-Effect Rules
 - Entering `speaking`
-  - Clear displayed transcript whenever the run leaves `listening` and enters `speaking`.
+  - Clear the latest recognized phrase in run state whenever the run leaves `listening` and enters `speaking`.
   - Stop any active recognition session first.
   - Speak the current item text.
 - When speech playback finishes successfully
-  - If the run is still active, enter `listening` if voice recognition is available, otherwise `manual`.
+  - If the run is still active, enter `listening` if Listening is available, otherwise `manual`.
 - Entering `listening`
-  - Start a one-shot recognition request.
+  - Start recognition using the platform behavior described below.
 - If permission is denied or recognition cannot start
   - Dispatch `VOICE_UNAVAILABLE`.
 - If spoken playback becomes unavailable during a run
   - Dispatch `PLAYBACK_UNAVAILABLE`.
 - When a final recognition result arrives
   - Ignore the callback unless the current run state is still `listening`.
-  - Update displayed transcript.
+  - Update the latest recognized phrase in run state.
   - Normalize text and classify command/non-command.
   - For `next`, `repeat`, `previous`: dispatch the corresponding reducer action.
-  - For non-command speech: stay on the same item and start a new listening cycle.
+  - Keep the same step on non-command speech and continue listening.
 - Any manual control press
   - Cancel active speech playback.
   - Cancel active recognition.
@@ -254,11 +256,15 @@ type RecognitionResult = {
   isFinal: boolean;
 };
 
+type RecognitionPermission = 'granted' | 'denied' | 'unavailable';
+
 type SpeechRecognitionAdapter = {
   isAvailable(): Promise<boolean>;
-  requestPermissionsIfNeeded(): Promise<'granted' | 'denied' | 'unavailable'>;
+  checkPermission(): Promise<RecognitionPermission>;
+  requestPermissionsIfNeeded(): Promise<RecognitionPermission>;
   startListening(opts: {
     locale: string;
+    onReady: () => void;
     onResult: (result: RecognitionResult) => void;
     onError: (error: string) => void;
   }): Promise<void>;
@@ -270,15 +276,17 @@ type SpeechRecognitionAdapter = {
 ### Platform Notes
 - Web
   - Guard `expo-speech-recognition` and `expo-speech` usage behind feature detection.
-  - If speech recognition is missing, mark voice control unavailable but keep manual controls active.
+  - If speech recognition is missing, record why Listening is unavailable but keep manual controls active.
   - If spoken playback is missing, mark spoken playback unavailable but keep the item text visible.
 - iOS
-  - Request speech recognition permission only when the user starts a run that will use voice control.
+  - Request speech recognition permission from Settings → Listening.
   - Configure `NSSpeechRecognitionUsageDescription` and `NSMicrophoneUsageDescription` through the `expo-speech-recognition` config plugin.
   - Use `expo-speech` for spoken playback.
 - Android
-  - Request `RECORD_AUDIO` permission at run start through the recognition package flow.
-  - Use one-shot listening instead of continuous recognition.
+  - In Settings, turning Listening On checks microphone access first. On Android 13 and later it requests notifications if needed. On earlier Android versions it checks whether notifications are allowed.
+  - With Listening On, a run checks existing grants and the listening notification channel without prompting.
+  - With Listening Off, a run skips recognition and the foreground service.
+  - Use segmented continuous recognition on Android 13 and later, and restart one-shot recognition on earlier versions while the run is listening.
   - Ensure recognition resources are stopped and released on screen exit.
 
 ## UI Plan
@@ -356,7 +364,7 @@ type SpeechRecognitionAdapter = {
    - recognized phrase update
    - discard run
    - transcript clearing
-   - voice unavailable clearing transcript
+   - loss of Listening clearing the latest recognized phrase
    - playback unavailable transition
    - late recognition callbacks ignored outside `listening`
    - completed state ignoring further voice commands
@@ -372,7 +380,7 @@ type SpeechRecognitionAdapter = {
   - completed state rendering
   - completed-screen Restart resets to item 0 without reloading from SQLite
   - completed-screen Return to Library discards the run and navigates away
-  - voice unavailable and playback unavailable banners
+  - explanations in the voice-command card when Listening or spoken playback is unavailable
   - route leave and app-background teardown
   - recognition not starting while `speaking`
   - stray recognition callbacks during `speaking` do not change run state
@@ -409,7 +417,7 @@ type SpeechRecognitionAdapter = {
 - Command parsing and exact-token matching.
 - Run reducer transitions.
 - `previous` at index 0.
-- Transcript clearing on item change, completion, exit, and voice loss.
+- Transcript clearing on item change, completion, exit, and loss of Listening.
 - Snapshot immutability after the source checklist changes.
 
 ### Integration Tests
@@ -423,7 +431,7 @@ type SpeechRecognitionAdapter = {
 - Route-leave and background teardown behavior.
 - Android hardware-back teardown behavior.
 - Web `pagehide` / `beforeunload` teardown behavior.
-- Voice unavailable and playback unavailable transitions during an active run.
+- Transitions when Listening or spoken playback becomes unavailable during a run.
 - Completed state ignores additional voice input.
 - Completed-screen Restart and Return to Library actions.
 
@@ -433,10 +441,10 @@ type SpeechRecognitionAdapter = {
 - Run a checklist fully with manual controls.
 - Run a checklist fully using voice commands through the deterministic test speech adapter.
 - During a voice run, use `repeat` and `previous` by voice and verify the current item and progress label update correctly.
-- During a voice run, send non-command speech and verify the transcript updates while progress stays on the same item.
+- During a run with Listening On, send non-command speech and verify that progress stays on the same step.
 - Complete a checklist by voice after prior `repeat` / `previous` actions and verify the completed state appears.
 - Use Stop and verify the app returns to the library immediately and the next run starts again from item 1.
-- Show transcript text for command and non-command recognition events using the deterministic test speech adapter.
+- Open verification for the live transcript requirement. When the transcript is visible, use the deterministic test speech adapter to verify that it displays recognized commands and non-command speech.
 - Simulate permission denied and recognition-start failure paths with the web adapter unavailable.
 - Simulate missing spoken playback support and verify the run continues with visible item text and manual controls.
 - Restart after completion.
@@ -446,20 +454,18 @@ type SpeechRecognitionAdapter = {
 
 ### Native Verification
 - iOS simulator/device:
-  - permission prompt at first voice-enabled run
+  - permission prompts when enabling Listening in Settings
   - permission denied fallback
   - recognition-start failure fallback
-  - voice unavailable fallback
-  - voice becoming unavailable mid-run
+  - manual controls if Listening cannot start or becomes unavailable during a run
   - spoken playback unavailable fallback
   - manual controls interrupt speech
 - Android emulator/device:
-  - permission prompt at first voice-enabled run
+  - permission prompts when enabling Listening in Settings
   - permission denied fallback
   - recognition-start failure fallback
-  - one-shot recognition loop
-  - voice unavailable fallback
-  - voice becoming unavailable mid-run
+  - segmented recognition and the one-shot restart path on older Android versions
+  - manual controls if Listening cannot start or becomes unavailable during a run
   - spoken playback unavailable fallback
   - manual controls interrupt speech
 

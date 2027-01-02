@@ -1,0 +1,2 @@
+export const RUNNING_OUT_SECONDS = 10;
+export const RUNNING_OUT_MS = RUNNING_OUT_SECONDS * 1000;

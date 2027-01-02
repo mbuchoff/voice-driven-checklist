@@ -1,0 +1,22 @@
+{
+  "format": "voice-driven-checklist-backup",
+  "version": 1,
+  "exportedAt": "2026-11-22T00:00:00.000Z",
+  "checklists": [
+    {
+      "title": "Countdown and reps",
+      "color": "teal-1",
+      "items": [
+        { "text": "Warm up", "timer": 120 },
+        { "text": "Rest", "timer": 60 },
+        { "text": "Plank", "timer": 12 },
+        { "text": "Side plank", "timer": 10 },
+        { "text": "Hold", "timer": 5 },
+        { "text": "Breathe in", "timer": 3 },
+        { "text": "Breathe out", "timer": 1 },
+        { "text": "Squats", "timer": 14, "reps": 20 },
+        { "text": "Push-ups" }
+      ]
+    }
+  ]
+}

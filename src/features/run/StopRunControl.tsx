@@ -3,6 +3,7 @@ import {
   Text,
   type NativePointerEvent,
   type NativeSyntheticEvent,
+  type ViewStyle,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -10,6 +11,7 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
+  type AnimatedStyle,
   type SharedValue,
 } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
@@ -17,10 +19,12 @@ import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { Icon } from '@/src/components/Icon';
 import type { RunColors } from './sideways/runColors';
+import type { Rect } from './sideways/runLayout';
 
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
-const STOP_CONTROL_REST_SIZE = 46;
+export const STOP_CONTROL_REST_SIZE = 46;
+const STOP_CONTROL_RING_PAD = 4;
 const STOP_CONTROL_MIN_HELD_SIZE = 66;
 const STOP_CONTROL_MAX_HELD_SIZE = 108;
 const STOP_CONTROL_CONTACT_PADDING = 24;
@@ -53,48 +57,70 @@ export function getStopControlPosition(
   size: number,
   pointerX: number,
   pointerY: number,
+  bounds: Rect,
 ) {
   'worklet';
   return {
-    left: pointerX - size / 2,
-    top: pointerY - size / 2,
+    left: Math.max(bounds.left + STOP_CONTROL_RING_PAD, Math.min(
+      pointerX - size / 2,
+      bounds.left + bounds.width - size - STOP_CONTROL_RING_PAD,
+    )),
+    top: Math.max(bounds.top + STOP_CONTROL_RING_PAD, Math.min(
+      pointerY - size / 2,
+      bounds.top + bounds.height - size - STOP_CONTROL_RING_PAD,
+    )),
   };
 }
 
+export type StopHold = {
+  stopHoldProgress: SharedValue<number>;
+  onBeginStopHold: () => void;
+  onReleaseStopHold: () => void;
+  onRequestStop: () => void | Promise<void>;
+};
+
 export function StopRunControl({
+  anchor,
+  bounds,
+  buttonFilter,
+  chromeFilter,
   colors,
+  renderToHardwareTextureAndroid,
   talkBackEnabled,
   holdingStop,
   stopHoldProgress,
   onBeginStopHold,
   onReleaseStopHold,
   onRequestStop,
-}: {
+}: StopHold & {
+  anchor: Pick<Rect, 'left' | 'top'>;
+  /** The visible screen in the gesture target's coordinates. */
+  bounds: Rect;
+  buttonFilter: AnimatedStyle<ViewStyle>;
+  chromeFilter: AnimatedStyle<ViewStyle>;
   /** The run screen's colours. */
   colors: RunColors;
+  renderToHardwareTextureAndroid: boolean;
   talkBackEnabled: boolean;
   holdingStop: boolean;
-  stopHoldProgress: SharedValue<number>;
-  onBeginStopHold: () => void;
-  onReleaseStopHold: () => void;
-  onRequestStop: () => void | Promise<void>;
 }) {
   const stopControlSize = useSharedValue(STOP_CONTROL_REST_SIZE);
   const stopGestureActive = useSharedValue(false);
   const pointerX = useSharedValue(STOP_CONTROL_REST_SIZE / 2);
   const pointerY = useSharedValue(STOP_CONTROL_REST_SIZE / 2);
+  const maxSize = Math.max(0, Math.min(bounds.width, bounds.height) - 2 * STOP_CONTROL_RING_PAD);
   const stopControlPositionStyle = useAnimatedStyle(() =>
     getStopControlPosition(
-      stopControlSize.value,
+      Math.min(stopControlSize.value, maxSize),
       pointerX.value,
       pointerY.value,
+      bounds,
     ),
   );
-  const stopControlSizeStyle = useAnimatedStyle(() => ({
-    width: stopControlSize.value,
-    height: stopControlSize.value,
-    borderRadius: stopControlSize.value / 2,
-  }));
+  const stopControlSizeStyle = useAnimatedStyle(() => {
+    const size = Math.min(stopControlSize.value, maxSize);
+    return { width: size, height: size, borderRadius: size / 2 };
+  });
 
   const sizeForPointerContact = (
     event: NativeSyntheticEvent<NativePointerEvent>,
@@ -158,9 +184,13 @@ export function StopRunControl({
           if (talkBackEnabled) void onRequestStop();
         }}
         style={{
+          position: 'absolute',
+          left: anchor.left,
+          top: anchor.top,
           width: STOP_CONTROL_REST_SIZE,
           height: STOP_CONTROL_REST_SIZE,
           overflow: 'visible',
+          zIndex: 8,
         }}
       >
         <Animated.View
@@ -175,53 +205,57 @@ export function StopRunControl({
             stopControlPositionStyle,
           ]}
         >
+          {/* This moving filter needs room for the ring that extends beyond the circle. */}
           <Animated.View
-            testID="stop-hold-control"
-            style={[
-              {
-                width: STOP_CONTROL_REST_SIZE,
-                height: STOP_CONTROL_REST_SIZE,
-                borderRadius: STOP_CONTROL_REST_SIZE / 2,
-                borderWidth: 1,
-                borderColor: colors.border,
-                backgroundColor: colors.surface,
-                alignItems: 'center',
-                justifyContent: 'center',
-              },
-              stopControlSizeStyle,
-            ]}
+            renderToHardwareTextureAndroid={renderToHardwareTextureAndroid}
+            style={[{ padding: STOP_CONTROL_RING_PAD, margin: -STOP_CONTROL_RING_PAD }, buttonFilter]}
           >
-            {/* The progress ring shows only while held; at rest the ✕ has a thin border. */}
-            {holdingStop ? (
-              <HoldProgressRing
-                progress={stopHoldProgress}
-                color={colors.accent}
-                trackColor={colors.border}
+            <Animated.View
+              testID="stop-hold-control"
+              style={[
+                {
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surface,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                },
+                stopControlSizeStyle,
+              ]}
+            >
+              {holdingStop ? (
+                <HoldProgressRing
+                  progress={stopHoldProgress}
+                  color={colors.accent}
+                  trackColor={colors.border}
+                />
+              ) : null}
+              <Icon
+                name="close"
+                color={colors.text}
+                size={holdingStop ? 26 : 20}
+                testID="stop-run-icon"
               />
-            ) : null}
-            <Icon
-              name="close"
-              color={colors.text}
-              size={holdingStop ? 26 : 20}
-              testID="stop-run-icon"
-            />
+            </Animated.View>
           </Animated.View>
           {holdingStop ? (
-            <Text
-              numberOfLines={1}
-              style={{
-                color: colors.onAccent,
-                backgroundColor: colors.accent,
-                borderRadius: 9,
-                paddingHorizontal: 12,
-                paddingVertical: 6,
-                fontWeight: '800',
-                fontSize: 12,
-                lineHeight: 16,
-              }}
-            >
-              Keep holding
-            </Text>
+            <Animated.View style={chromeFilter}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  color: colors.onAccent,
+                  backgroundColor: colors.accent,
+                  borderRadius: 9,
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  fontWeight: '800',
+                  fontSize: 12,
+                  lineHeight: 16,
+                }}
+              >
+                Keep holding
+              </Text>
+            </Animated.View>
           ) : null}
         </Animated.View>
       </Pressable>
@@ -246,7 +280,13 @@ function HoldProgressRing({
   return (
     <Animated.View
       pointerEvents="none"
-      style={{ position: 'absolute', top: -4, right: -4, bottom: -4, left: -4 }}
+      style={{
+        position: 'absolute',
+        top: -STOP_CONTROL_RING_PAD,
+        right: -STOP_CONTROL_RING_PAD,
+        bottom: -STOP_CONTROL_RING_PAD,
+        left: -STOP_CONTROL_RING_PAD,
+      }}
     >
       <Svg testID="stop-progress-arc" width="100%" height="100%" viewBox="0 0 52 52">
         <Circle

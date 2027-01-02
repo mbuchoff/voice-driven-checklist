@@ -1,6 +1,6 @@
 type ForegroundEvent = {
   type: number;
-  detail: { pressAction?: { id: string } };
+  detail: { pressAction?: { id: string }; blocked?: boolean; channel?: { id: string; blocked: boolean } };
 };
 
 let mockForegroundObserver: ((event: ForegroundEvent) => void) | null = null;
@@ -18,12 +18,14 @@ const mockNotifee = {
     return mockUnsubscribe;
   }),
   registerForegroundService: jest.fn(),
+  getNotificationSettings: jest.fn(async () => ({ authorizationStatus: 1 })),
+  getChannel: jest.fn<Promise<{ blocked: boolean } | null>, [string]>(async () => null),
   requestPermission: jest.fn(async () => ({ authorizationStatus: 1 })),
   stopForegroundService: jest.fn(async () => undefined),
 };
 
 jest.mock('react-native', () => ({
-  Platform: { OS: 'android' },
+  Platform: { OS: 'android', Version: 33 },
 }));
 
 jest.mock('@notifee/react-native', () => ({
@@ -41,6 +43,8 @@ jest.mock('@notifee/react-native', () => ({
   },
   EventType: {
     ACTION_PRESS: 1,
+    APP_BLOCKED: 4,
+    CHANNEL_BLOCKED: 5,
   },
 }));
 
@@ -60,6 +64,8 @@ beforeEach(() => {
   mockNotifee.onBackgroundEvent.mockClear();
   mockNotifee.onForegroundEvent.mockClear();
   mockNotifee.registerForegroundService.mockClear();
+  mockNotifee.getNotificationSettings.mockClear();
+  mockNotifee.getChannel.mockClear();
   mockNotifee.requestPermission.mockClear();
   mockNotifee.stopForegroundService.mockClear();
 });
@@ -81,7 +87,7 @@ describe('foreground speech service', () => {
 
     await startListeningNotification('Morning checklist');
 
-    expect(mockNotifee.requestPermission).toHaveBeenCalledTimes(1);
+    expect(mockNotifee.requestPermission).not.toHaveBeenCalled();
     expect(mockNotifee.createChannel).toHaveBeenCalledWith({
       id: 'voice-checklist-listening',
       name: 'Voice checklist listening',
@@ -101,13 +107,29 @@ describe('foreground speech service', () => {
   });
 
   it('rejects when Android notification permission is denied', async () => {
-    mockNotifee.requestPermission.mockResolvedValueOnce({ authorizationStatus: 0 });
+    mockNotifee.getNotificationSettings.mockResolvedValueOnce({ authorizationStatus: 0 });
     const { startListeningNotification } = await loadService();
 
     await expect(startListeningNotification('Morning checklist')).rejects.toThrow(
-      /notification permission denied/i,
+      /listening notification is unavailable/i,
     );
     expect(mockNotifee.displayNotification).not.toHaveBeenCalled();
+  });
+
+  it('reports blocks of the Listening notification or all app notifications to the active run', async () => {
+    const { registerListeningService, subscribeToListeningNotificationIssues } = await loadService();
+    registerListeningService();
+    const onIssue = jest.fn();
+    const unsubscribe = subscribeToListeningNotificationIssues(onIssue);
+
+    mockForegroundObserver?.({ type: 5, detail: { channel: { id: 'other', blocked: true } } });
+    mockForegroundObserver?.({ type: 5, detail: { channel: { id: 'voice-checklist-listening', blocked: false } } });
+    mockForegroundObserver?.({ type: 5, detail: { channel: { id: 'voice-checklist-listening', blocked: true } } });
+    await mockBackgroundObserver?.({ type: 4, detail: { blocked: true } });
+    unsubscribe();
+    mockForegroundObserver?.({ type: 4, detail: { blocked: true } });
+
+    expect(onIssue.mock.calls).toEqual([['listening-channel'], ['notifications']]);
   });
 
   it('keeps the registered task alive until the notification stops', async () => {
@@ -164,6 +186,83 @@ describe('foreground speech service', () => {
     mockForegroundObserver?.({ type: 1, detail: { pressAction: { id: 'stop' } } });
 
     expect(onStop).toHaveBeenCalledTimes(1);
+  });
+
+  it('a notification Stop arriving during one run’s shutdown leaves the next run’s notification in place', async () => {
+    const { registerListeningService } = loadService();
+    const { createRunListeningSession } = jest.requireActual<typeof import('./runListeningSession')>('./runListeningSession');
+    const { FakeSpeechRecognitionAdapter } = jest.requireActual<typeof import('./fakes')>('./fakes');
+    registerListeningService();
+    const first = createRunListeningSession(new FakeSpeechRecognitionAdapter());
+    const next = createRunListeningSession(new FakeSpeechRecognitionAdapter());
+    const stopFirst = jest.fn(async () => {});
+    const stopNext = jest.fn(async () => {});
+    await first.start('First routine', stopFirst);
+
+    let finishShutdown!: () => void;
+    const started = new Promise<void>((resolve) => {
+      mockNotifee.stopForegroundService.mockImplementationOnce(() => new Promise<undefined>((finish) => {
+        finishShutdown = () => finish(undefined);
+        resolve();
+      }));
+    });
+    const closing = first.stop();
+    await started;
+    let finishLateStop = () => {};
+    mockNotifee.stopForegroundService.mockImplementationOnce(() => new Promise<undefined>((finish) => {
+      finishLateStop = () => finish(undefined);
+    }));
+    const starting = next.start('Next routine', stopNext);
+    const stopEvent = { type: 1, detail: { pressAction: { id: 'stop' } } };
+    const lateStop = mockBackgroundObserver?.(stopEvent);
+    try {
+      finishShutdown();
+      await closing;
+      await expect(starting).resolves.toEqual({ kind: 'ready' });
+      finishLateStop();
+      await lateStop;
+      expect(mockNotifee.displayNotification).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Listening - Next routine' }));
+      expect(mockNotifee.cancelNotification).toHaveBeenCalledTimes(1);
+      expect(stopFirst).not.toHaveBeenCalled();
+      expect(stopNext).not.toHaveBeenCalled();
+
+      await mockBackgroundObserver?.(stopEvent);
+      expect(stopNext).toHaveBeenCalledTimes(1);
+    } finally {
+      // If the late event skipped native cleanup, restore the mock for the new owner's shutdown.
+      mockNotifee.stopForegroundService.mockReset().mockResolvedValue(undefined);
+      await next.stop();
+    }
+  });
+
+  it('a Stop received with no run leaves the new run’s notification alone if that run starts before cleanup', async () => {
+    const { registerListeningService } = loadService();
+    const { createRunListeningSession } = jest.requireActual<typeof import('./runListeningSession')>('./runListeningSession');
+    const { FakeSpeechRecognitionAdapter } = jest.requireActual<typeof import('./fakes')>('./fakes');
+    registerListeningService();
+    const next = createRunListeningSession(new FakeSpeechRecognitionAdapter());
+    const onStop = jest.fn(async () => {});
+
+    const starting = next.start('Next routine', onStop);
+    const orphanStop = mockBackgroundObserver?.({ type: 1, detail: { pressAction: { id: 'stop' } } });
+    try {
+      await expect(starting).resolves.toEqual({ kind: 'ready' });
+      await orphanStop;
+      expect(mockNotifee.cancelNotification).not.toHaveBeenCalled();
+      expect(onStop).not.toHaveBeenCalled();
+    } finally {
+      await next.stop();
+    }
+  });
+
+  it('Stop dismisses a Listening notification left over when no run is active', async () => {
+    const { registerListeningService } = loadService();
+    registerListeningService();
+
+    await mockBackgroundObserver?.({ type: 1, detail: { pressAction: { id: 'stop' } } });
+
+    expect(mockNotifee.stopForegroundService).toHaveBeenCalledTimes(1);
+    expect(mockNotifee.cancelNotification).toHaveBeenCalledWith('voice-checklist-listening');
   });
 
   it('routes the notification Stop action from background events', async () => {

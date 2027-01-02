@@ -1,5 +1,6 @@
-import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { PixelRatio, Platform, StyleSheet, Text, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import { scheduleOnUI } from 'react-native-worklets';
 
@@ -7,11 +8,14 @@ import type { Step } from '@/src/features/routines/types';
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
 import { waitsInCorner, type PreviousMove } from '../runReducer';
-import type { RunStatus, StepMove, StepRunReps } from '../types';
+import { STOP_CONTROL_REST_SIZE, StopRunControl, type StopHold } from '../StopRunControl';
+import type { RunListeningAccess, RunStatus, StepMove, StepRunReps } from '../types';
 import type { StepCountdown } from '../useStepCountdown';
-import { AlarmGlow, MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
+import { MicButton, RunBackground, VoiceCard, type MicState } from './RunChrome';
+import { runFilter, RUN_BLUR_SUPPORTED } from './runBlur';
 import { RUN_COLORS } from './runColors';
 import { RUN_FONT, useRunFonts } from './runFonts';
+import { runButtonBrightness } from './runningOut';
 import { CornerCard, StepReps } from './RunReps';
 import { computeScene, LIFT, splitWords, textsToMeasure } from './runScene';
 import { screenFrame } from './runLayout';
@@ -29,9 +33,7 @@ export type SidewaysRunViewProps = {
   steps: readonly Step[];
   index: number;
   status: RunStatus;
-  voiceAvailable: boolean;
-  /** Voice is off because the microphone was refused. */
-  microphoneRefused: boolean;
+  listeningAccess: RunListeningAccess;
   playbackAvailable: boolean;
   paused: boolean;
   countdown: StepCountdown | null;
@@ -44,7 +46,7 @@ export type SidewaysRunViewProps = {
   /** TalkBack is on: the time's label follows it to the second. */
   talkBack: boolean;
   /** Today's hold-to-stop control, at the top-left. */
-  stopControl: ReactNode;
+  stopControl: StopHold;
   /** While the ✕ is held, its "Keep holding" takes the title's place. */
   holdingStop: boolean;
   /**
@@ -70,19 +72,25 @@ export type SidewaysRunViewProps = {
  * motion on the UI thread at once (moveRef), and React catches up after.
  */
 export function SidewaysRunView(props: SidewaysRunViewProps) {
-  const { steps, index, countdown, paused, scheme } = props;
+  const { steps, index, countdown, paused, scheme, listeningAccess } = props;
+  const listening = listeningAccess.kind !== 'off';
   const colors = RUN_COLORS[scheme];
   const fontsReady = useRunFonts();
   const window = useWindowDimensions();
   // Away from a camera cutout on either side (none outside a safe-area provider).
-  const insets = useContext(SafeAreaInsetsContext) ?? { left: 0, right: 0, top: 0, bottom: 0 };
-  const width = window.width - insets.left - insets.right;
-  const height = window.height;
-  // The screen's areas (inside the insets), and the stage's top left on
-  // screen: every step's layout and motion is in the stage's coordinates.
-  const frame = useMemo(() => screenFrame(width, height), [height, width]);
-  const stage = useMemo(() => ({ left: insets.left + frame.unit.left, top: frame.unit.top }), [frame, insets.left]);
-  const cardAt = useMemo(() => ({ left: insets.left + frame.corner.left, bottom: frame.corner.bottom }), [frame, insets.left]);
+  const { left = 0, right = 0 } = useContext(SafeAreaInsetsContext) ?? {};
+  const { height, width } = window;
+  const frame = useMemo(
+    () => screenFrame(width, height, listening, { left, right }),
+    [height, left, listening, right, width],
+  );
+  const stopBounds = useMemo(() => ({
+    left: left - frame.top.left,
+    top: -frame.top.top,
+    width: width - left - right,
+    height,
+  }), [frame.top, height, left, right, width]);
+  const stage = frame.unit;
   const clock = useRunClock();
   const [widths, setWidths] = useState<Record<string, number> | null>(null);
   const [repsEm, setRepsEm] = useState<number | null>(null);
@@ -94,8 +102,8 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   const measured = !!widths && fontsReady;
   const guessed = useMemo(() => guessWidths(steps), [steps]);
   const scenes = useMemo(
-    () => steps.map((_, stepIndex) => computeScene({ width, height, steps, stepIndex, widths: widths ?? guessed, repsEmHeight: repsEm })),
-    [guessed, height, repsEm, steps, width, widths],
+    () => steps.map((_, stepIndex) => computeScene({ unit: stage, steps, stepIndex, widths: widths ?? guessed, repsEmHeight: repsEm })),
+    [guessed, repsEm, stage, steps, widths],
   );
   const scene = scenes[index];
 
@@ -103,9 +111,47 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   /** The step the screen shows: moved at the press, before React catches up. */
   const shownIndex = useRef(index);
   const stepMotion = useStepMotion({ scenes, reps: props.reps, index });
-  const time = useTimeMotion({ colors, clock, countdown, paused, timed, scenes, stage, shownIndex, lift: stepMotion.lift });
+  const time = useTimeMotion({ colors, clock, countdown, paused, scenes, stage, shownIndex, lift: stepMotion.lift });
+  const { focus, controlsDarkening } = time;
+  const wordMotion = useMemo(() => ({ ...stepMotion.state, lift: time.drawing.lift }), [stepMotion.state, time.drawing.lift]);
+  const web = Platform.OS === 'web';
+  const android = Platform.OS === 'android';
+  // Allocate the Android filter layers while the timer is still at rest.
+  const keepFilterLayers = android && RUN_BLUR_SUPPORTED && time.glyphPixels > 0;
+  const blurSubpixels = Math.round(PixelRatio.get() * 4);
+  // Fabric applies a new render effect when a filter changes. Publish changes
+  // at subpixel and colour-channel precision so the same effect can be reused.
+  const backgroundRadius = useDerivedValue(() => {
+    const { blur } = focus.value;
+    if (!android) return blur;
+    const steppedBlur = Math.round(blur * blurSubpixels) / blurSubpixels;
+    // Android's React Native filter ignores blur at or below 0.5 dp. Omit it
+    // there so the word layer keeps its brightness-only paint.
+    return steppedBlur > 0.5 ? steppedBlur : 0;
+  });
+  const wordBrightness = useDerivedValue(() => {
+    const brightness = 1 - focus.value.darkness;
+    return android ? Math.round(brightness * 255) / 255 : brightness;
+  });
+  const chromeBrightness = useDerivedValue(() => {
+    const brightness = 1 - focus.value.darkness * controlsDarkening.value;
+    return android ? Math.round(brightness * 255) / 255 : brightness;
+  });
+  const backgroundBlur = useAnimatedStyle<ViewStyle>(() => ({
+    filter: runFilter(web, RUN_BLUR_SUPPORTED ? backgroundRadius.value : 0),
+  }));
+  const backgroundShade = useAnimatedStyle(() => ({ opacity: focus.value.darkness }));
+  const wordsFilter = useAnimatedStyle<ViewStyle>(() => ({
+    filter: runFilter(web, RUN_BLUR_SUPPORTED ? backgroundRadius.value : 0, wordBrightness.value),
+  }));
+  const chromeFilter = useAnimatedStyle<ViewStyle>(() => ({
+    filter: runFilter(web, 0, chromeBrightness.value),
+  }));
+  const buttonFilter = useAnimatedStyle<ViewStyle>(() => {
+    const brightness = runButtonBrightness(focus.value.darkness, controlsDarkening.value);
+    return { filter: runFilter(web, 0, android ? Math.round(brightness * 255) / 255 : brightness) };
+  });
   const buttons = useButtonMotion(timed);
-  const buttonsRect = useMemo(() => ({ ...frame.buttons, left: insets.left + frame.buttons.left }), [frame.buttons, insets.left]);
 
   // ---- Where each corner card's label sits (measured by the card), for the
   // step name and "reps" that fly into it.
@@ -121,14 +167,14 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // value waits for the busy UI thread, which delayed the motion).
   const scenesRef = useRef(scenes);
   scenesRef.current = scenes;
-  const beginMove = ({ to, waits }: StepMove) => {
+  const beginMove = ({ to, waits, expiry }: StepMove) => {
     const from = shownIndex.current;
     shownIndex.current = to;
     const toScene = scenesRef.current[to];
     // Reps going to the corner card take the step's name with them, into the card's label.
     const stepPlan = stepMotion.prepare(from, to, waits, waits ? (cardLabelsRef.current[from]?.name ?? null) : null);
-    const timePlan = time.prepare(steps[from], steps[to], toScene);
-    const buttonPlan = buttons.prepare(!!steps[from]?.timerSeconds, timePlan.isTimed);
+    const timePlan = time.prepare(steps[to], toScene, expiry, from === to);
+    const buttonPlan = buttons.prepare(!!steps[from]?.timerSeconds, timePlan.total > 0);
     const { start: startStep } = stepMotion;
     const { start: startButtons } = buttons;
     const { start: startTime } = time;
@@ -163,185 +209,242 @@ export function SidewaysRunView(props: SidewaysRunViewProps) {
   // first measurement, and one taken in the fallback font cuts it off later.
   if (!fontsReady) return <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways" />;
 
-  const stageBox = { position: 'absolute', left: stage.left, top: stage.top, width: frame.unit.width, height: frame.unit.height } as const;
-  const micState: MicState = !props.voiceAvailable ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
+  const stageBox = { position: 'absolute', ...stage } as const;
+  const headerWidth = frame.top.width - (listening ? 0 : frame.buttons.width + 14);
+  // The mic halo extends a little past the header's layout box.
+  const headerPad = listening ? 16 : 0;
+  const micState: MicState = listeningAccess.kind !== 'available' ? 'off' : props.status === 'speaking' ? 'speaking' : 'listening';
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background2 }} testID="run-sideways">
-      <RunBackground width={window.width} height={height} colors={colors} />
-      <AlarmGlow width={window.width} height={height} clock={clock} alarm={time.alarm} />
       {measurer}
-      <View style={{ position: 'absolute', left: 0, top: 0, width: window.width, height, opacity: measured ? 1 : 0 }} pointerEvents="box-none">
+      <View style={[StyleSheet.absoluteFill, { opacity: measured ? 1 : 0 }]} pointerEvents="box-none">
+        <Animated.View
+          pointerEvents="none"
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          renderToHardwareTextureAndroid={keepFilterLayers}
+          style={[StyleSheet.absoluteFill, backgroundBlur]}
+        >
+          <RunBackground width={window.width} height={height} colors={colors} />
+          <View style={stageBox}>
+            {steps.map((s, k) => (
+              <StepLine key={k} step={k} text={wordSets[k].join(' ')} blur={lineIn(scene, k)?.blur ?? 0} state={wordMotion} color={colors.text} />
+            ))}
+          </View>
+        </Animated.View>
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: '#000', zIndex: 1 }, backgroundShade]}
+        />
 
-      {/* Every step's line (the one above the current step, and the list below), under the time. */}
-      <View
-        pointerEvents="none"
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        style={stageBox}
-      >
-        {steps.map((s, k) => (
-          <StepLine key={k} step={k} text={wordSets[k].join(' ')} blur={lineIn(scene, k)?.blur ?? 0} state={stepMotion.state} color={colors.text} />
-        ))}
-      </View>
+        <RunTime
+          drawing={time.drawing}
+          front={time.front}
+          width={width}
+          height={height}
+          timerArea={stage}
+          centerX={stage.left + stage.width / 2}
+          glyphPixels={time.glyphPixels}
+        />
 
-      <RunTime drawing={time.drawing} width={window.width} height={height} glyphPixels={time.glyphPixels} />
+        <Animated.View
+          pointerEvents="none"
+          importantForAccessibility="no-hide-descendants"
+          accessibilityElementsHidden
+          renderToHardwareTextureAndroid={keepFilterLayers}
+          style={[StyleSheet.absoluteFill, { zIndex: 4 }, wordsFilter]}
+        >
+          <View style={stageBox}>
+            {steps.map((s, k) =>
+              wordSets[k] ? (
+                <StepWords
+                  key={k}
+                  step={k}
+                  words={wordSets[k]}
+                  rects={scenes[k].words}
+                  wave={s.timerSeconds ? 0.2 : 1}
+                  state={wordMotion}
+                  clock={clock}
+                  color={colors.text}
+                />
+              ) : null,
+            )}
+          </View>
+        </Animated.View>
 
-      {/* Every step's words, mounted once. */}
-      <View
-        pointerEvents="none"
-        importantForAccessibility="no-hide-descendants"
-        accessibilityElementsHidden
-        style={stageBox}
-      >
-        {steps.map((s, k) =>
-          wordSets[k] ? (
-            <StepWords
-              key={k}
-              step={k}
-              words={wordSets[k]}
-              rects={scenes[k].words}
-              wave={s.timerSeconds ? 0.2 : 1}
-              state={stepMotion.state}
-              clock={clock}
-              color={colors.text}
-            />
-          ) : null,
-        )}
-      </View>
-
-      {/* What TalkBack reads: the step, and the time left. */}
-      <View
-        testID={`run-step-${index}`}
-        accessible
-        accessibilityLabel={step.text}
-        style={{
-          position: 'absolute',
-          left: stage.left + scene.stepBox.left,
-          top: stage.top + scene.stepBox.top - LIFT * (stepMotion.waitingForReps ? 1 : 0),
-          width: scene.stepBox.width,
-          height: scene.stepBox.height,
-        }}
-      />
-      {scene.time && countdown ? (
+        {/* What TalkBack reads: the step, and the time left. */}
         <View
-          testID="run-countdown"
+          testID={`run-step-${index}`}
           accessible
-          // Rewritten every second only for TalkBack: each change is a React
-          // commit, and every commit re-applies all the animated views' props.
-          accessibilityLabel={props.talkBack ? `${formatTimerWords(countdown.remainingSeconds)} left` : 'Time left'}
+          accessibilityLabel={step.text}
           style={{
             position: 'absolute',
-            left: stage.left + scene.time.cx - 120,
-            top: stage.top + scene.time.cy - 60,
-            width: 240,
-            height: 120,
+            left: stage.left + scene.stepBox.left,
+            top: stage.top + scene.stepBox.top - LIFT * (stepMotion.waitingForReps ? 1 : 0),
+            width: scene.stepBox.width,
+            height: scene.stepBox.height,
           }}
         />
-      ) : null}
-
-      {/* Every step's reps and corner card stay mounted, so a step change creates no view (it would hold up React's update, and with it the motion). */}
-      <View pointerEvents="box-none" style={stageBox}>
-        {props.reps.map((reps, k) =>
-          reps ? (
-            <StepReps
-              key={k}
-              stepIndex={k}
-              stepText={steps[k].text}
-              value={reps.value}
-              target={reps.target}
-              confirmed={reps.confirmed}
-              unitWidth={frame.unit.width}
-              colors={colors}
-              state={stepMotion.state}
-              onChange={onSetReps}
-              onConfirm={onConfirm}
-              onReopen={onReopen}
-              onEmHeight={onRepsEm}
-              active={k === index}
-              cardReps={cardLabels[k]?.reps ?? null}
-            />
-          ) : null,
-        )}
-      </View>
-      {props.reps.map((reps, k) =>
-        reps ? (
-          <CornerCard
-            key={k}
-            stepIndex={k}
-            stepText={steps[k].text}
-            value={reps.value}
-            target={reps.target}
-            confirmed={reps.confirmed}
-            stage={stage}
-            cardAt={cardAt}
-            colors={colors}
-            state={stepMotion.state}
-            onChange={onSetReps}
-            onConfirm={onConfirm}
-            onLabel={onCardLabel}
-            active={k === props.waitingIndex}
+        {scene.time && countdown ? (
+          <View
+            testID="run-countdown"
+            accessible
+            // Rewritten every second only for TalkBack: each change is a React
+            // commit, and every commit re-applies all the animated views' props.
+            accessibilityLabel={props.talkBack ? `${formatTimerWords(countdown.remainingSeconds)} left` : 'Time left'}
+            style={{
+              position: 'absolute',
+              left: stage.left + scene.time.cx - 120,
+              top: stage.top + scene.time.cy - 60,
+              width: 240,
+              height: 120,
+            }}
           />
-        ) : null,
-      )}
+        ) : null}
 
-      <SideButtons
-        rect={buttonsRect}
-        colors={colors}
-        motion={buttons.motion}
-        timed={timed}
-        paused={paused}
-        previous={props.previous}
-        onNext={props.onNext}
-        onPause={props.onPause}
-        onPrevious={props.onPrevious}
-      />
-
-      <View
-        testID="run-header"
-        style={{
-          position: 'absolute',
-          left: insets.left + frame.top.left,
-          top: frame.top.top,
-          width: frame.top.width,
-          height: frame.top.height,
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 14,
-        }}
-      >
-        {props.stopControl}
-        {props.holdingStop ? (
-          <View style={{ flex: 1 }} />
-        ) : (
-          <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontFamily: RUN_FONT.text750, fontSize: 15, color: colors.text }}>
-            {props.title}
-          </Text>
-        )}
-        {/* Two texts side by side: Android mis-measures one text that mixes these fonts and cuts it off. */}
-        <View accessible accessibilityLabel={`Step ${index + 1} of ${steps.length}`} style={{ flexDirection: 'row', alignItems: 'baseline' }}>
-          <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] }}>{index + 1}</Text>
-          <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}> of {steps.length}</Text>
+        {/* Every step's reps and corner card stay mounted, so a step change creates no view (it would hold up React's update, and with it the motion). */}
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 7 }]}>
+          <View pointerEvents="box-none" style={stageBox}>
+            {props.reps.map((reps, k) =>
+              reps ? (
+                <StepReps
+                  key={k}
+                  stepIndex={k}
+                  stepText={steps[k].text}
+                  value={reps.value}
+                  target={reps.target}
+                  confirmed={reps.confirmed}
+                  unitWidth={stage.width}
+                  colors={colors}
+                  state={stepMotion.state}
+                  onChange={onSetReps}
+                  onConfirm={onConfirm}
+                  onReopen={onReopen}
+                  onEmHeight={onRepsEm}
+                  active={k === index}
+                  cardReps={cardLabels[k]?.reps ?? null}
+                />
+              ) : null,
+            )}
+          </View>
+          {props.reps.map((reps, k) =>
+            reps ? (
+              <CornerCard
+                key={k}
+                stepIndex={k}
+                stepText={steps[k].text}
+                value={reps.value}
+                target={reps.target}
+                confirmed={reps.confirmed}
+                stage={stage}
+                cardAt={frame.corner}
+                colors={colors}
+                state={stepMotion.state}
+                onChange={onSetReps}
+                onConfirm={onConfirm}
+                onLabel={onCardLabel}
+                active={k === props.waitingIndex}
+              />
+            ) : null,
+          )}
         </View>
-        <MicButton
-          state={micState}
-          readsAloud={props.playbackAvailable}
-          open={voiceOpen}
+
+        {/* Stop travels above the countdown digits. Its filter is local to the moving circle. */}
+        <StopRunControl
+          {...props.stopControl}
+          anchor={frame.top}
+          bounds={stopBounds}
+          buttonFilter={buttonFilter}
+          chromeFilter={chromeFilter}
           colors={colors}
-          clock={clock}
-          onPress={() => setVoiceOpen((open) => !open)}
+          holdingStop={props.holdingStop}
+          talkBackEnabled={props.talkBack}
+          renderToHardwareTextureAndroid={keepFilterLayers}
         />
-      </View>
-      <VoiceCard
-        open={voiceOpen}
-        state={micState}
-        previous={props.previous}
-        voiceAvailable={props.voiceAvailable}
-        microphoneRefused={props.microphoneRefused}
-        playbackAvailable={props.playbackAvailable}
-        colors={colors}
-        insetRight={insets.right}
-      />
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 5 }]}>
+          <SideButtons
+            rect={frame.buttons}
+            style={buttonFilter}
+            renderToHardwareTextureAndroid={keepFilterLayers}
+            colors={colors}
+            motion={buttons.motion}
+            timed={timed}
+            paused={paused}
+            previous={props.previous}
+            onNext={props.onNext}
+            onPause={props.onPause}
+            onPrevious={props.onPrevious}
+          />
+
+          <View
+            testID="run-header"
+            pointerEvents="box-none"
+            style={{
+              position: 'absolute',
+              left: frame.top.left - headerPad,
+              top: frame.top.top - headerPad,
+              width: headerWidth + 2 * headerPad,
+              height: frame.top.height + 2 * headerPad,
+              padding: headerPad,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 14,
+            }}
+          >
+            <View pointerEvents="none" style={{ width: STOP_CONTROL_REST_SIZE }} />
+            <Animated.View
+              pointerEvents="box-none"
+              renderToHardwareTextureAndroid={keepFilterLayers}
+              style={[
+                {
+                  flex: 1,
+                  minWidth: 0,
+                  alignSelf: 'stretch',
+                  margin: -headerPad,
+                  padding: headerPad,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 14,
+                },
+                chromeFilter,
+              ]}
+            >
+              {props.holdingStop ? (
+                <View style={{ flex: 1 }} />
+              ) : (
+                <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontFamily: RUN_FONT.text750, fontSize: 15, color: colors.text }}>
+                  {props.title}
+                </Text>
+              )}
+              {/* Two texts side by side: Android mis-measures one text that mixes these fonts and cuts it off. */}
+              <View accessible accessibilityLabel={`Step ${index + 1} of ${steps.length}`} style={{ flexDirection: 'row', alignItems: 'baseline' }}>
+                <Text style={{ fontFamily: RUN_FONT.text900, fontSize: 18, color: colors.text, fontVariant: ['tabular-nums'] }}>{index + 1}</Text>
+                <Text style={{ fontFamily: RUN_FONT.text700, fontSize: 15, color: colors.muted, fontVariant: ['tabular-nums'] }}> of {steps.length}</Text>
+              </View>
+              {listening ? <MicButton
+                state={micState}
+                readsAloud={props.playbackAvailable}
+                open={voiceOpen}
+                colors={colors}
+                clock={clock}
+                onPress={() => setVoiceOpen((open) => !open)}
+              /> : null}
+            </Animated.View>
+          </View>
+          {listening ? (
+            <VoiceCard
+              open={voiceOpen}
+              state={micState}
+              timed={props.countdown !== null}
+              access={listeningAccess}
+              playbackAvailable={props.playbackAvailable}
+              colors={colors}
+              insetRight={right}
+              brightness={chromeBrightness}
+            />
+          ) : null}
+        </View>
       </View>
     </View>
   );

@@ -9,19 +9,14 @@ export const BLINK_MS = 1800;
 export const LISTEN_MS = 2400;
 
 export type RunClock = {
-  /** Each motion's progress in cycles; only the fractional part matters. */
-  wave: SharedValue<number>;
-  swell: SharedValue<number>;
-  glow: SharedValue<number>;
-  blink: SharedValue<number>;
-  beat: SharedValue<number>;
-  listen: SharedValue<number>;
+  /** Time driving the word wave, swelling digits and ring glow. */
+  elapsed: SharedValue<number>;
+  /** Time driving the blink during this pause. */
+  pauseElapsed: SharedValue<number>;
   /** ms since the screen opened, for motions that never pause (the mic). */
   now: SharedValue<number>;
-  /** Set by the screen: paused, the word wave's cycle and the running-out beat. */
+  /** Set by the screen to hold the motions while paused. */
   paused: SharedValue<boolean>;
-  waveMs: SharedValue<number>;
-  beatMs: SharedValue<number>;
 };
 
 /**
@@ -30,35 +25,25 @@ export type RunClock = {
  * animation-play-state does, and the pause blink runs instead.
  */
 export function useRunClock(): RunClock {
-  const wave = useSharedValue(0);
-  const swell = useSharedValue(0);
-  const glow = useSharedValue(0);
-  const blink = useSharedValue(0);
-  const beat = useSharedValue(0);
-  const listen = useSharedValue(0);
+  const elapsed = useSharedValue(0);
+  const pauseElapsed = useSharedValue(0);
   const now = useSharedValue(0);
   const paused = useSharedValue(false);
-  const waveMs = useSharedValue(WAVE_MS);
-  const beatMs = useSharedValue(1000);
   useFrameCallback((frame) => {
     'worklet';
     const dt = Math.min(100, frame.timeSincePreviousFrame ?? 16);
     now.value += dt;
-    listen.value += dt / LISTEN_MS;
-    beat.value += dt / Math.max(100, beatMs.value);
     if (paused.value) {
-      blink.value += dt / BLINK_MS;
+      pauseElapsed.value += dt;
       return;
     }
-    blink.value = 0;
-    wave.value += dt / Math.max(100, waveMs.value);
-    swell.value += dt / SWELL_MS;
-    glow.value += dt / GLOW_MS;
+    if (pauseElapsed.value !== 0) pauseElapsed.value = 0;
+    elapsed.value += dt;
   });
   // The same object every render: worklets that capture it aren't rebuilt.
   return useMemo(
-    () => ({ wave, swell, glow, blink, beat, listen, now, paused, waveMs, beatMs }),
-    [beat, beatMs, blink, glow, listen, now, paused, swell, wave, waveMs],
+    () => ({ elapsed, pauseElapsed, now, paused }),
+    [elapsed, pauseElapsed, now, paused],
   );
 }
 

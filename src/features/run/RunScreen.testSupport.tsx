@@ -29,8 +29,10 @@ type RunRenderOptions = Partial<
     | 'onCompletion'
     | 'onVoiceRunStart'
     | 'onVoiceRunStop'
+    | 'watchVoiceAccess'
     | 'initialAvailability'
     | 'onCue'
+    | 'prepareTick'
     | 'screenReaderEnabled'
     | 'onSaveReps'
     | 'confirmLeave'
@@ -47,9 +49,9 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
   const onExit = options.onExit ?? jest.fn();
   const onRequestStop = options.onRequestStop ?? jest.fn();
   const onCompletion = options.onCompletion ?? jest.fn();
-  const initialAvailability = options.initialAvailability ?? {
+  const initialAvailability: RunScreenProps['initialAvailability'] = options.initialAvailability ?? {
     spokenPlaybackAvailable: true,
-    voiceControlAvailable: true,
+    listeningAccess: { kind: 'available' },
   };
 
   const utils = render(
@@ -64,9 +66,11 @@ export function setupRunScreen(options: RunRenderOptions = {}) {
         onRequestStop={onRequestStop}
         onCompletion={onCompletion}
         onCue={options.onCue}
+        prepareTick={options.prepareTick}
         screenReaderEnabled={options.screenReaderEnabled}
         onVoiceRunStart={options.onVoiceRunStart}
         onVoiceRunStop={options.onVoiceRunStop}
+        watchVoiceAccess={options.watchVoiceAccess}
         onSaveReps={options.onSaveReps}
         confirmLeave={options.confirmLeave}
       />

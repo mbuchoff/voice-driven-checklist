@@ -51,8 +51,9 @@ Privacy
 • Optional Google sign-in processes your name, email address, and a
   Cognito user ID only for authentication and account management.
 • No advertising, analytics, tracking, or sale of personal data.
-• The microphone is used only while a checklist is running, to pass
-  audio to Android's speech recognition service for the three
+• Listening is off by default. If you turn it on in Settings, the app
+  uses the microphone during a run to pass audio to Android's speech
+  recognition service for the three
   supported voice commands. Audio is not recorded, stored, or sent
   to the developer.
 • Depending on your device and Android version, Android's speech
@@ -60,8 +61,8 @@ Privacy
   that handling is governed by Google's privacy policy.
 
 Permissions used
-• Microphone — required for voice commands; the app works without it
-  if you prefer to use the on-screen buttons.
+• Microphone and notifications — requested when you opt in to Listening.
+  You can run any checklist with the on-screen buttons.
 ```
 
 _(~1450 chars.)_

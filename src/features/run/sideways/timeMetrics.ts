@@ -12,13 +12,13 @@ export const TIME_LETTER_SPACING = -0.015;
 export const TIME_PADDING = 0.08;
 const DIGIT_ADVANCE = 0.7217;
 const COLON_ADVANCE = 0.2588;
-/** One digit's room in the time, per font size: its advance and the letter spacing. */
-export const DIGIT_ROOM = DIGIT_ADVANCE + TIME_LETTER_SPACING;
 /** The font's ascent and descent, per font size. */
 export const TIME_ASCENT = FLEX_ASCENT;
 export const TIME_DESCENT = FLEX_DESCENT;
 /** Where the swell and flips turn, down from the top of the box (CSS transform-origin 50% 55%). */
 export const TIME_ORIGIN_Y = 0.55;
+/** Raise Roboto Flex's colon so its ink is centred on the figures. */
+export const TIME_COLON_RISE = 273 / 2048;
 
 /** The time box's width per font size, digits and padding. */
 export function timeBoxWidth(text: string): number {

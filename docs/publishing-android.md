@@ -197,8 +197,9 @@ Once your Play account is verified, in [Play Console](https://play.google.com/co
    - **Foreground service permissions** — declare **Microphone** for background audio access / voice
      commands without saving. Use this functionality description:
 
-     > Voice Checklist uses a microphone foreground service only during a checklist run explicitly
-     > started by the user. It listens for the commands "next," "repeat," and "previous" and passes
+     > Listening is off by default. Voice Checklist uses a microphone foreground service only
+     > during a checklist run after the user opts in to Listening and grants the microphone
+     > and notification permissions in Settings. It listens for "next," "repeat," and "previous" and passes
      > microphone audio directly to Android's speech recognition service. The app does not record or
      > retain audio. While listening, it displays an ongoing notification with a Stop action. The
      > service stops when the user stops or completes the checklist.
@@ -209,8 +210,8 @@ Once your Play account is verified, in [Play Console](https://play.google.com/co
      > cannot operate the checklist hands-free. If interrupted, active speech recognition stops and
      > spoken commands are missed until the checklist run is restarted.
 
-     Provide a publicly accessible or unlisted demo video that shows selecting a checklist, tapping
-     Start, granting any requested permissions, the ongoing listening notification, the UI responding
+     Provide a publicly accessible or unlisted demo video that shows turning Listening on in
+     Settings, granting the requested permissions, starting a checklist, the ongoing notification, the UI responding
      to "next," "repeat," and "previous," and the notification's Stop action.
    - **Government apps** — No.
    - **News apps** — No.
@@ -235,6 +236,13 @@ Once your Play account is verified, in [Play Console](https://play.google.com/co
 2. The workflow assigns `versionCode`, builds and signs the bundle, preserves
    it as a run artifact, and uploads it to Internal testing.
 3. Confirm the release in **Play Console → Testing → Internal testing**.
+
+On the internal build, start and finish a routine with Listening Off, then
+explicitly opt in and check the permission and notification flow. Leave an
+existing Off choice in place when upgrading. If a rollback is needed after a
+database upgrade, ship a higher-version build that can open the upgraded
+database and read the saved Listening choice. Downgrading to an older schema
+can prevent the app from opening the library.
 
 Do not create a second local build with a separately chosen `versionCode`.
 That would compete with the workflow's run-number sequence and can make later

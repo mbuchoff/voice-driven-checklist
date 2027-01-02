@@ -1,0 +1,45 @@
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+--- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/AudioPlayer.kt
+@@ -81,7 +81,9 @@
+   var isActiveForLockScreen = false
+   internal var metadata: Metadata? = null
+   internal var lockScreenOptions: AudioLockScreenOptions? = null
+-  internal var mediaSession: MediaSession = buildBasicMediaSession(context, ref)
++  // The playback service creates a session when lock-screen controls are enabled.
++  // Creating one for each short cue adds Binder calls to the main thread.
++  internal var mediaSession: MediaSession? = null
+   val serviceConnection = AudioPlaybackServiceConnection(WeakReference(this), appContext)
+
+   private var playerScope = CoroutineScope(Dispatchers.Main)
+@@ -293,7 +295,7 @@
+   }
+
+   internal fun assignBasicMediaSession() {
+-    mediaSession.release()
++    mediaSession?.release()
+     mediaSession = buildBasicMediaSession(context, ref)
+   }
+
+@@ -359,7 +361,7 @@
+     // Run on global scope (not appContext.mainQueue) so that reloading doesn't cancel the release process
+     // https://github.com/expo/expo/blob/cdf592a7fea56fc01b0149e9b2e5dbd294bcdc4c/packages/expo-modules-core/android/src/main/java/expo/modules/kotlin/AppContext.kt#L277-L279
+     GlobalScope.launch(Dispatchers.Main) {
+-      mediaSession.release()
++      mediaSession?.release()
+       if (isActiveForLockScreen) {
+         serviceConnection.playbackServiceBinder?.service?.unregisterPlayer()
+       }
+diff --git a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
+--- a/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
++++ b/node_modules/expo-audio/android/src/main/java/expo/modules/audio/service/AudioControlsService.kt
+@@ -236,8 +236,7 @@
+           .setCallback(AudioMediaSessionCallback())
+           .build()
+
+-        // Replace the basic media session with a session connected to our playback service.
+-        player.mediaSession.release()
++        player.mediaSession?.release()
+         player.mediaSession = session
+
+         addSession(session)

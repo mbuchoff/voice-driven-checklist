@@ -12,15 +12,22 @@ describe('screenFrame', () => {
     expect(screenFrame(915, 412)).toEqual({
       top: { left: 20, top: 12, width: 875, height: 46 },
       unit: { left: 20, top: 0, width: 817, height: 412 },
-      buttons: { left: 855, top: 66, width: 40, height: 330 },
+      buttons: { left: 855, top: 66, width: 40, height: 346 },
       corner: { left: 18, bottom: 12 },
     });
+  });
+
+  it('with Listening Off, the side-button column starts level with the top bar and reaches the bottom of the screen', () => {
+    const height = 412;
+    const frame = screenFrame(915, height, false);
+    expect(frame.buttons.top).toBe(frame.top.top);
+    expect(frame.buttons.top + frame.buttons.height).toBe(height);
   });
 
   it('follows a shorter, narrower screen', () => {
     const frame = screenFrame(740, 360);
     expect(frame.unit).toEqual({ left: 20, top: 0, width: 642, height: 360 });
-    expect(frame.buttons).toEqual({ left: 680, top: 66, width: 40, height: 278 });
+    expect(frame.buttons).toEqual({ left: 680, top: 66, width: 40, height: 294 });
   });
 });
 

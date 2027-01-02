@@ -14,13 +14,10 @@ import { getRoutine, saveConfirmedReps } from '@/src/features/routines/repositor
 import type { ConfirmedReps } from '@/src/features/routines/types';
 import { useDevicePreferences } from '@/src/features/settings/DevicePreferencesProvider';
 import { CueSoundPlayer } from '@/src/services/audio/CueSoundPlayer';
-import type { CueAction } from '@/src/services/audio/cues';
+import type { RunCommand } from '@/src/features/run/commandParser';
 import { createSpeechAdapters } from '@/src/services/speech/createSpeechAdapters';
-import {
-  setListeningNotificationStopHandler,
-  startListeningNotification,
-  stopListeningNotification,
-} from '@/src/services/speech/foregroundService';
+import { checkListening, watchListeningAccess, type ListeningIssue } from '@/src/services/speech/listening';
+import { createRunListeningSession } from '@/src/services/speech/runListeningSession';
 
 type LoadState =
   | { kind: 'loading' }
@@ -44,9 +41,12 @@ export default function RunRoute() {
   const adapters = useMemo(() => createSpeechAdapters(), []);
   const cueSound = useMemo(() => new CueSoundPlayer(), []);
   const stopConfirmationPendingRef = useRef(false);
+  const voiceRun = useMemo(() => createRunListeningSession(adapters.recognition), [adapters]);
+  const listening = preferences.listening;
 
   useEffect(() => {
     cueSound.setFamily(preferences.sound);
+    if (Platform.OS === 'android') cueSound.warmPlaybackEngine();
   }, [cueSound, preferences.sound]);
 
   useEffect(() => () => cueSound.release(), [cueSound]);
@@ -54,17 +54,16 @@ export default function RunRoute() {
   const [loadState, setLoadState] = useState<LoadState>({ kind: 'loading' });
 
   const stopRunResources = useCallback(async () => {
-    await Promise.allSettled([
-      adapters.playback.stop(),
-      adapters.recognition.stopListening(),
-      stopListeningNotification(),
-    ]);
-  }, [adapters]);
+    await Promise.allSettled([adapters.playback.stop(), voiceRun.stop()]);
+  }, [adapters, voiceRun]);
 
   const exitRun = useCallback(async () => {
+    cueSound.release();
     await stopRunResources();
     router.replace('/');
-  }, [router, stopRunResources]);
+  }, [cueSound, router, stopRunResources]);
+  const exitRunRef = useRef(exitRun);
+  exitRunRef.current = exitRun;
 
   const confirmAndExitRun = useCallback(async () => {
     await requestRunStopConfirmation({
@@ -93,29 +92,25 @@ export default function RunRoute() {
         return;
       }
       const snapshot = createSnapshot(routine);
-      const playbackAvail = await adapters.playback.isAvailable();
-      let voiceAvail = await adapters.recognition.isAvailable();
-      let microphoneRefused = false;
-      if (voiceAvail) {
-        const perm = await adapters.recognition.requestPermissionsIfNeeded();
-        if (perm !== 'granted') voiceAvail = false;
-        microphoneRefused = perm === 'denied';
-      }
+      const [playbackAvail, voiceIssue] = await Promise.all([
+        adapters.playback.isAvailable(),
+        listening ? checkListening(adapters.recognition).catch(() => 'recognizer' as const) : null,
+      ]);
       if (cancelled) return;
       setLoadState({
         kind: 'ready',
         snapshot,
         initialAvailability: {
           spokenPlaybackAvailable: playbackAvail,
-          voiceControlAvailable: voiceAvail,
-          microphoneRefused,
+          listeningAccess: !listening ? { kind: 'off' }
+            : voiceIssue ? { kind: 'unavailable', issue: voiceIssue } : { kind: 'available' },
         },
       });
     })();
     return () => {
       cancelled = true;
     };
-  }, [adapters, db, id]);
+  }, [adapters, db, id, listening]);
 
   // Route-leave: dispose adapters when leaving (RunScreen also disposes on
   // unmount, but back-to-back navigations may dispose before unmount fires).
@@ -136,8 +131,6 @@ export default function RunRoute() {
     };
   }, [stopRunResourcesInBackground]);
 
-  useEffect(() => setListeningNotificationStopHandler(exitRun), [exitRun]);
-
   // A run is sideways, either way round, with no status bar; the rest of the app is upright.
   // (Hidden imperatively: the root layout's <StatusBar> entry would override a hidden one here.)
   useEffect(() => {
@@ -152,8 +145,12 @@ export default function RunRoute() {
 
   const routineTitle = loadState.kind === 'ready' ? loadState.snapshot.routineTitle : '';
   const startVoiceRun = useCallback(
-    () => startListeningNotification(routineTitle),
-    [routineTitle],
+    () => voiceRun.start(routineTitle, () => exitRunRef.current()),
+    [routineTitle, voiceRun],
+  );
+  const watchVoiceAccess = useCallback(
+    (onIssue: (issue: ListeningIssue) => void) => watchListeningAccess(adapters.recognition, onIssue),
+    [adapters],
   );
   const playCompletionSound = useCallback(
     async () => {
@@ -170,9 +167,11 @@ export default function RunRoute() {
     [db, routineId],
   );
   const playActionCue = useCallback(
-    (action: Exclude<CueAction, 'complete'>) => cueSound.play(action),
+    (action: RunCommand) => cueSound.play(action),
     [cueSound],
   );
+
+  const prepareTick = useCallback(() => cueSound.prepareTick(), [cueSound]);
 
   if (loadState.kind === 'loading') {
     return (
@@ -200,6 +199,7 @@ export default function RunRoute() {
 
   return (
     <RunScreen
+      key={`${id}:${loadState.initialAvailability.listeningAccess.kind !== 'off'}`}
       snapshot={loadState.snapshot}
       playback={adapters.playback}
       recognition={adapters.recognition}
@@ -209,8 +209,10 @@ export default function RunRoute() {
       onCompletion={playCompletionSound}
       onSaveReps={saveReps}
       onCue={playActionCue}
+      prepareTick={preferences.sound === 'quiet' ? undefined : prepareTick}
       onVoiceRunStart={startVoiceRun}
-      onVoiceRunStop={stopListeningNotification}
+      onVoiceRunStop={voiceRun.stop}
+      watchVoiceAccess={watchVoiceAccess}
     />
   );
 }

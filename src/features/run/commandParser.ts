@@ -1,4 +1,5 @@
-export type ParsedCommand = 'next' | 'repeat' | 'previous' | null;
+export type RunCommand = 'next' | 'repeat' | 'previous';
+export type ParsedCommand = RunCommand | null;
 
 const COMMANDS = new Set(['next', 'repeat', 'previous']);
 const INTERIM_SUFFIXES: Record<Exclude<ParsedCommand, null>, Set<string>> = {

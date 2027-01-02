@@ -12,7 +12,9 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import type { CueAction } from '@/src/services/audio/cues';
+import type { PreparedTick } from '@/src/services/audio/cues';
+import type { ListeningIssue } from '@/src/services/speech/listeningIssue';
+import type { ListeningStartup } from '@/src/services/speech/runListeningSession';
 import type {
   SpeechPlaybackAdapter,
   SpeechRecognitionAdapter,
@@ -21,7 +23,7 @@ import { useTheme } from '@/src/theme/useTheme';
 
 import { formatTimerWords } from '@/src/features/routines/timerFormat';
 
-import { parseCommand, parseInterimCommand } from './commandParser';
+import { parseCommand, parseInterimCommand, type RunCommand } from './commandParser';
 import {
   allRepsConfirmed,
   confirmedRepsToSave,
@@ -38,9 +40,8 @@ import { repsWords } from '@/src/features/routines/reps';
 
 import { AllDone } from './sideways/AllDone';
 import { SidewaysRunView } from './sideways/SidewaysRunView';
-import { RUN_COLORS } from './sideways/runColors';
-import { StopRunControl } from './StopRunControl';
-import type { RoutineRunSnapshot, RunAction, StepMove } from './types';
+import { useRunScreenAwake } from './useRunScreenAwake';
+import type { RoutineRunSnapshot, RunAction, RunAvailability, StepMove } from './types';
 import { useStepCountdown } from './useStepCountdown';
 
 const LOCALE = 'en-US';
@@ -66,8 +67,7 @@ export type RunScreenProps = {
   snapshot: RoutineRunSnapshot;
   playback: SpeechPlaybackAdapter;
   recognition: SpeechRecognitionAdapter;
-  /** Whether steps can be read aloud and voice can be used; and whether voice is off because the microphone was refused. */
-  initialAvailability: { spokenPlaybackAvailable: boolean; voiceControlAvailable: boolean; microphoneRefused?: boolean };
+  initialAvailability: RunAvailability;
   onExit: () => void | Promise<void>;
   onRequestStop: () => void | Promise<void>;
   onCompletion?: () => void | Promise<void>;
@@ -75,17 +75,12 @@ export type RunScreenProps = {
   onSaveReps?: (confirmed: ConfirmedReps[]) => void | Promise<void>;
   /** Asks before leaving "All done" without saving (injected by tests). */
   confirmLeave?: () => Promise<boolean>;
-  onCue?: (
-    action: Exclude<CueAction, 'complete'>,
-  ) => boolean | void | Promise<boolean | void>;
-  onVoiceRunStart?: () => void | Promise<void>;
+  onCue?: (action: RunCommand) => boolean | void | Promise<boolean | void>;
+  prepareTick?: () => PreparedTick | null;
+  onVoiceRunStart?: () => Promise<ListeningStartup>;
   onVoiceRunStop?: () => void | Promise<void>;
+  watchVoiceAccess?: (onIssue: (issue: ListeningIssue) => void) => () => void;
   screenReaderEnabled?: boolean;
-};
-
-type VoiceRunStartup = {
-  token: number;
-  startup: Promise<void>;
 };
 
 export function RunScreen({
@@ -99,22 +94,25 @@ export function RunScreen({
   onSaveReps,
   confirmLeave = askToLeaveWithoutSaving,
   onCue,
+  prepareTick,
   onVoiceRunStart,
   onVoiceRunStop,
+  watchVoiceAccess,
   screenReaderEnabled,
 }: RunScreenProps) {
   const theme = useTheme();
   const [state, dispatch] = useReducer(runReducer, undefined, () =>
     initialRunState(snapshot, initialAvailability),
   );
+  const listening = state.listeningAccess.kind !== 'off';
+  const voiceAvailable = state.listeningAccess.kind === 'available';
+  useRunScreenAwake(isRunActive(state.status) && !state.paused);
   const [voiceServiceReady, setVoiceServiceReady] = useState(!onVoiceRunStart);
   const [talkBackEnabled, setTalkBackEnabled] = useState(
     screenReaderEnabled ?? true,
   );
   const [holdingStop, setHoldingStop] = useState(false);
-  const voiceRunStartupRef = useRef<VoiceRunStartup | null>(null);
-  const voiceRunStartupTokenRef = useRef(0);
-  const voiceRunStopRef = useRef<Promise<void>>(Promise.resolve());
+  const listeningStartupRequested = useRef(false);
   const cueStartedRef = useRef<Promise<boolean> | null>(null);
   const stopHoldGenerationRef = useRef(0);
   const activeStopHoldRef = useRef<number | null>(null);
@@ -125,21 +123,12 @@ export function RunScreen({
   // (and to see where an action is about to lead).
   const stateRef = useRef(state);
   stateRef.current = state;
-
-  const stopVoiceRun = useCallback(() => {
-    const stop = voiceRunStopRef.current
-      .catch(() => undefined)
-      .then(async () => {
-        try {
-          await onVoiceRunStop?.();
-        } catch {
-          // Stopping is best effort; the route-level resource cleanup can converge
-          // with other lifecycle paths.
-        }
-      });
-    voiceRunStopRef.current = stop;
-    return stop;
-  }, [onVoiceRunStop]);
+  const lostVoiceAccess = useRef(false);
+  const onVoiceIssue = useCallback((issue: ListeningIssue) => {
+    if (lostVoiceAccess.current || !isRunActive(stateRef.current.status)) return;
+    lostVoiceAccess.current = true;
+    dispatch({ type: 'VOICE_UNAVAILABLE', issue });
+  }, []);
 
   useEffect(() => {
     if (screenReaderEnabled !== undefined) {
@@ -175,23 +164,39 @@ export function RunScreen({
   // The time left on the step's countdown right now (Previous's rule needs it
   // at the press, not at the countdown's last check); null for an untimed step.
   const remainingNowRef = useRef<(() => number) | null>(null);
+  const firstListeningRef = useRef<{ arrival: number; remainingMs: number } | null>(null);
   // Starts the screen's move to a step at once (filled in by the sideways view).
   const moveRef = useRef<((move: StepMove) => void) | null>(null);
 
   // Returns whether it acted (a command that can't do anything, such as
   // Previous on the first step, leaves everything as it was).
   const runAction = useCallback(
-    (action: 'next' | 'previous' | 'repeat', arrival: number = stateRef.current.arrival): boolean => {
+    (
+      action: RunCommand,
+      { arrival = stateRef.current.arrival, expiry, spoken = false }: {
+        arrival?: number;
+        expiry?: StepMove['expiry'];
+        spoken?: boolean;
+      } = {},
+    ): boolean => {
       if (action !== 'repeat') {
         const { status, arrival: current } = stateRef.current;
         if (!isRunActive(status) || arrival !== current || leftArrivalRef.current === arrival) return false;
       }
-      const runStep: RunAction =
-        action === 'next'
-          ? { type: 'NEXT', arrival }
-          : action === 'previous'
-            ? { type: 'PREVIOUS', arrival, remainingMs: remainingNowRef.current?.() ?? null }
-            : { type: 'REPEAT' };
+      let runStep: RunAction;
+      if (action === 'previous') {
+        const remainingMs = remainingNowRef.current?.() ?? null;
+        const firstListening = firstListeningRef.current;
+        // The countdown's time left already freezes during pauses.
+        const elapsedSinceListeningMs = firstListening?.arrival === arrival && remainingMs !== null
+          ? firstListening.remainingMs - remainingMs
+          : 0;
+        runStep = { type: 'PREVIOUS', arrival, timing: spoken
+          ? { source: 'spoken', elapsedSinceListeningMs }
+          : { source: 'button', remainingMs } };
+      } else {
+        runStep = action === 'next' ? { type: 'NEXT', arrival } : { type: 'REPEAT' };
+      }
       // Where the run is about to be (the reducer is pure): the screen moves
       // there first, on the UI thread, before anything else here.
       const was = stateRef.current;
@@ -200,7 +205,7 @@ export function RunScreen({
       if (action !== 'repeat') leftArrivalRef.current = arrival;
       const completes = next.status === 'completed' && was.status !== 'completed';
       const move = stepMoveFor(was, next);
-      if (move) moveRef.current?.(move);
+      if (move) moveRef.current?.(expiry ? { ...move, expiry } : move);
       dispatch(runStep);
       // The cue starts just after the state update (creating its player
       // takes a moment), and the reading that follows waits for it: whether
@@ -265,7 +270,7 @@ export function RunScreen({
     setHoldingStop(false);
   }, [state.status, stopHoldProgress]);
 
-  const spokenPlaybackReady = !state.voiceControlAvailable || voiceServiceReady;
+  const spokenPlaybackReady = !voiceAvailable || voiceServiceReady;
 
   // Drive spoken playback whenever the run is in the `speaking` state. Bumps
   // to `playbackTick` (e.g. REPEAT) cause the same step to be re-spoken.
@@ -331,13 +336,24 @@ export function RunScreen({
       }, delayMs);
     };
 
+    const markReady = () => {
+      if (cancelled || lostVoiceAccess.current) return;
+      // A recognition retry or Repeat starts listening again on the same arrival.
+      if (firstListeningRef.current?.arrival !== state.arrival) {
+        const remainingMs = remainingNowRef.current?.();
+        if (remainingMs !== undefined) firstListeningRef.current = { arrival: state.arrival, remainingMs };
+      }
+    };
     const startCycle = () => {
-      if (cancelled) return;
+      if (cancelled || lostVoiceAccess.current) return;
       recognition
         .startListening({
           locale: LOCALE,
+          onReady: markReady,
           onResult: (result) => {
-            if (cancelled) return;
+            if (cancelled || lostVoiceAccess.current) return;
+            // A result proves readiness if the recognizer omitted the start event.
+            markReady();
             const cmd = result.isFinal
               ? parseCommand(result.transcript)
               : parseInterimCommand(result.transcript);
@@ -345,12 +361,12 @@ export function RunScreen({
               dispatch({ type: 'RECOGNIZED_PHRASE', phrase: result.transcript });
             }
             // A command that does nothing leaves the session listening.
-            if (!cmd || !runAction(cmd)) return;
+            if (!cmd || !runAction(cmd, { arrival: state.arrival, spoken: true })) return;
             cancelled = true;
             void recognition.stopListening();
           },
           onError: (error) => {
-            if (cancelled) return;
+            if (cancelled || lostVoiceAccess.current) return;
             if (error === 'aborted') {
               // A natural end can be followed by a late result; keep the
               // current subscription alive until the restart replaces it.
@@ -363,12 +379,12 @@ export function RunScreen({
               });
             } else {
               cancelled = true;
-              dispatch({ type: 'VOICE_UNAVAILABLE', microphoneRefused: error === 'not-allowed' });
+              onVoiceIssue(error === 'not-allowed' ? 'microphone' : 'recognizer');
             }
           },
         })
         .catch(() => {
-          if (!cancelled) dispatch({ type: 'VOICE_UNAVAILABLE' });
+          if (!cancelled) onVoiceIssue('recognizer');
         });
     };
 
@@ -380,16 +396,18 @@ export function RunScreen({
     };
   }, [
     state.status,
+    state.arrival,
     state.playbackTick,
     recognition,
     voiceServiceReady,
     runAction,
+    onVoiceIssue,
   ]);
 
   // Start before the first listening window so locking during spoken playback
   // still leaves Android ready to open the mic under a foreground service.
   const voiceRunActive =
-    state.voiceControlAvailable &&
+    voiceAvailable &&
     (state.status === 'speaking' || state.status === 'listening');
 
   // A timed step counts down from the moment the run reaches it; at zero the
@@ -397,20 +415,24 @@ export function RunScreen({
   const currentStep = state.snapshot.steps[state.currentStepIndex];
   const runActionRef = useRef(runAction);
   runActionRef.current = runAction;
+  const isArrivalCurrent = useCallback((arrival: number) => leftArrivalRef.current !== arrival, []);
   const countdown = useStepCountdown({
     timerSeconds: currentStep.timerSeconds ?? null,
     arrival: state.arrival,
     active: isRunActive(state.status),
     keepsRunningInBackground: voiceRunActive,
     paused: state.paused,
-    onExpire: (arrival) => runActionRef.current('next', arrival),
+    publishTimeLeft: talkBackEnabled,
+    onExpire: (arrival, whileAway) => runActionRef.current('next', { arrival, expiry: whileAway ? 'while-away' : 'on-time' }),
+    prepareTick,
+    isArrivalCurrent,
   });
   remainingNowRef.current = countdown?.remainingNow ?? null;
   // What Previous does now, as its button shows it (the reducer applies the same rule at a press).
   const previous = previousMove({
     index: state.currentStepIndex,
     timerSeconds: currentStep.timerSeconds ?? null,
-    remainingMs: countdown ? countdown.remainingNow() : null,
+    timing: { source: 'button', remainingMs: countdown ? countdown.remainingNow() : null },
   });
   // Previous's rule changes 2 s into a timed step: its button is drawn again
   // right then, not at the countdown's next check.
@@ -439,75 +461,46 @@ export function RunScreen({
   }, [state.arrival]);
 
   useEffect(() => {
-    setVoiceServiceReady(!onVoiceRunStart);
-    if (!voiceRunActive) return;
+    if (!voiceRunActive || !onVoiceRunStart) return;
+    setVoiceServiceReady(false);
     let cancelled = false;
-    const token = voiceRunStartupTokenRef.current + 1;
-    voiceRunStartupTokenRef.current = token;
-    const startup = voiceRunStopRef.current
-      .catch(() => undefined)
-      .then(() => {
-        if (cancelled || voiceRunStartupRef.current?.token !== token) return;
-        return onVoiceRunStart?.();
-      });
-    voiceRunStartupRef.current = { token, startup };
-    startup.then(
-      () => {
-        if (cancelled || voiceRunStartupRef.current?.token !== token) return;
-        setVoiceServiceReady(true);
-      },
-      () => {
-        if (!cancelled && voiceRunStartupRef.current?.token === token) {
-          dispatch({ type: 'VOICE_UNAVAILABLE' });
-        }
-      },
-    );
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      listeningStartupRequested.current = true;
+      return onVoiceRunStart();
+    }).then((startup) => {
+      if (cancelled || startup?.kind === 'closed') return;
+      if (startup?.kind === 'unavailable') onVoiceIssue(startup.issue);
+      else setVoiceServiceReady(true);
+    }).catch(() => {
+      if (!cancelled) onVoiceIssue('recognizer');
+    });
     return () => {
       cancelled = true;
-      // On completing, the completion effect stops the service after the chime has started.
-      if (stateRef.current.status === 'completed') return;
-      void startup
-        .catch(() => undefined)
-        .then(() => {
-          if (voiceRunStartupRef.current?.token !== token) return;
-          voiceRunStartupRef.current = null;
-          return stopVoiceRun();
-        });
+      // Completion keeps the service alive long enough for the completion sound.
+      if (stateRef.current.status !== 'completed') void onVoiceRunStop?.();
     };
-  }, [voiceRunActive, onVoiceRunStart, stopVoiceRun]);
+  }, [voiceRunActive, onVoiceIssue, onVoiceRunStart, onVoiceRunStop]);
 
-  // Stop recognition on completion, then stop the Android foreground service
-  // after the completion sound callback has had a chance to start playback.
+  useEffect(() => {
+    if (voiceRunActive) return watchVoiceAccess?.(onVoiceIssue);
+  }, [onVoiceIssue, voiceRunActive, watchVoiceAccess]);
+
   useEffect(() => {
     if (state.status !== 'completed') return;
-    let cancelled = false;
-    const startup = voiceRunStartupRef.current;
-    void recognition.stopListening();
+    const requested = listeningStartupRequested.current;
+    if (voiceAvailable || requested) void recognition.stopListening();
     void Promise.resolve()
       .then(() => onCompletion?.())
       .catch(() => undefined)
-      .then(() => startup?.startup)
-      .catch(() => undefined)
-      .then(() => {
-        if (cancelled) return;
-        if (startup && voiceRunStartupRef.current?.token === startup.token) {
-          voiceRunStartupRef.current = null;
-        }
-        return stopVoiceRun();
-      })
+      .then(() => requested ? onVoiceRunStop?.() : undefined)
       .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [state.status, recognition, onCompletion, stopVoiceRun]);
+  }, [state.status, recognition, onCompletion, onVoiceRunStop, voiceAvailable]);
 
-  // Tear down adapters when the screen unmounts.
-  useEffect(() => {
-    return () => {
-      playback.dispose();
-      recognition.dispose();
-    };
-  }, [playback, recognition]);
+  useEffect(() => () => {
+    void playback.dispose();
+    if (listening && !onVoiceRunStop) void recognition.dispose();
+  }, [listening, onVoiceRunStop, playback, recognition]);
 
   // Stable handlers, so the run screen's parts aren't rebuilt on every tick.
   const onNext = useCallback(() => runAction('next'), [runAction]);
@@ -577,8 +570,7 @@ export function RunScreen({
       steps={state.snapshot.steps}
       index={state.currentStepIndex}
       status={state.status}
-      voiceAvailable={state.voiceControlAvailable}
-      microphoneRefused={state.microphoneRefused}
+      listeningAccess={state.listeningAccess}
       playbackAvailable={state.spokenPlaybackAvailable}
       paused={state.paused}
       countdown={countdown}
@@ -589,17 +581,12 @@ export function RunScreen({
       talkBack={talkBackEnabled}
       holdingStop={holdingStop}
       moveRef={moveRef}
-      stopControl={
-        <StopRunControl
-          colors={RUN_COLORS[scheme]}
-          talkBackEnabled={talkBackEnabled}
-          holdingStop={holdingStop}
-          stopHoldProgress={stopHoldProgress}
-          onBeginStopHold={beginStopHold}
-          onReleaseStopHold={releaseStopHold}
-          onRequestStop={onRequestStop}
-        />
-      }
+      stopControl={{
+        stopHoldProgress,
+        onBeginStopHold: beginStopHold,
+        onReleaseStopHold: releaseStopHold,
+        onRequestStop,
+      }}
       onNext={onNext}
       onPause={onPause}
       onPrevious={onPrevious}

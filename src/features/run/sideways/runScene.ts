@@ -6,11 +6,11 @@ import {
   GHOST_FONT_SIZE,
   GHOST_SPACE,
   layOutWords,
-  screenFrame,
   STEP_LETTER_SPACING,
   STEP_LINE_HEIGHT,
   STEP_SPACE,
   stepTextSize,
+  type Rect,
 } from './runLayout';
 import { measureKey, type TextStyleKey } from './TextMeasurer';
 import { TIME_FONT_SIZE, TIME_LINE_HEIGHT, timeBoxWidth } from './timeMetrics';
@@ -80,8 +80,7 @@ export type Scene = {
 };
 
 export type SceneInput = {
-  width: number;
-  height: number;
+  unit: Pick<Rect, 'width' | 'height'>;
   steps: readonly { text: string; timerSeconds: number | null; targetReps: number | null }[];
   stepIndex: number;
   widths: Record<string, number>;
@@ -103,9 +102,7 @@ function ghostWords(text: string, widths: Record<string, number>, cx: number, cy
 }
 
 /** Lays out the whole sideways run screen for one step. */
-export function computeScene({ width, height, steps, stepIndex, widths, repsEmHeight }: SceneInput): Scene {
-  const frame = screenFrame(width, height);
-  const unit = frame.unit;
+export function computeScene({ unit, steps, stepIndex, widths, repsEmHeight }: SceneInput): Scene {
   const step = steps[stepIndex];
   const fontSize = stepTextSize(step.text);
   const lineHeight = STEP_LINE_HEIGHT * fontSize;

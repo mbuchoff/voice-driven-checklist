@@ -5,9 +5,11 @@ import type {
   RoutineRunSnapshot,
   RoutineRunState,
   RunAction,
+  RunAvailability,
   RunStatus,
   StepMove,
   StepRunReps,
+  PreviousTiming,
 } from './types';
 
 /** Each step with reps starts the run at its target reps, not confirmed. */
@@ -56,9 +58,9 @@ function withReps(state: RoutineRunState, index: number, change: Partial<StepRun
   return { ...state, reps };
 }
 
-function statusForActiveStep(state: Pick<RoutineRunState, 'spokenPlaybackAvailable' | 'voiceControlAvailable'>): RunStatus {
+function statusForActiveStep(state: RunAvailability): RunStatus {
   if (state.spokenPlaybackAvailable) return 'speaking';
-  if (state.voiceControlAvailable) return 'listening';
+  if (state.listeningAccess.kind === 'available') return 'listening';
   return 'manual';
 }
 
@@ -73,14 +75,13 @@ function canAcceptCommand(state: RoutineRunState): boolean {
 
 export function initialRunState(
   snapshot: RoutineRunSnapshot,
-  options: { voiceControlAvailable: boolean; spokenPlaybackAvailable: boolean; microphoneRefused?: boolean },
+  options: RunAvailability,
 ): RoutineRunState {
   return {
     status: statusForActiveStep(options),
     snapshot,
     currentStepIndex: 0,
-    voiceControlAvailable: options.voiceControlAvailable,
-    microphoneRefused: !options.voiceControlAvailable && !!options.microphoneRefused,
+    listeningAccess: options.listeningAccess,
     spokenPlaybackAvailable: options.spokenPlaybackAvailable,
     latestRecognizedPhrase: '',
     playbackTick: 1,
@@ -127,7 +128,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
       const move = previousMove({
         index: state.currentStepIndex,
         timerSeconds: state.snapshot.steps[state.currentStepIndex]?.timerSeconds ?? null,
-        remainingMs: action.remainingMs,
+        timing: action.timing,
       });
       if (move === 'none') return state;
       const arrived = {
@@ -174,10 +175,10 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
     }
 
     case 'VOICE_UNAVAILABLE': {
+      if (state.listeningAccess.kind !== 'available') return state;
       return {
         ...state,
-        voiceControlAvailable: false,
-        microphoneRefused: !!action.microphoneRefused,
+        listeningAccess: { kind: 'unavailable', issue: action.issue },
         latestRecognizedPhrase: '',
         status: state.status === 'listening' ? 'manual' : state.status,
       };
@@ -186,7 +187,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
     case 'PLAYBACK_UNAVAILABLE': {
       const status =
         state.status === 'speaking'
-          ? state.voiceControlAvailable
+          ? state.listeningAccess.kind === 'available'
             ? 'listening'
             : 'manual'
           : state.status;
@@ -195,7 +196,7 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
 
     case 'PLAYBACK_FINISHED': {
       if (state.status !== 'speaking') return state;
-      return { ...state, status: state.voiceControlAvailable ? 'listening' : 'manual' };
+      return { ...state, status: state.listeningAccess.kind === 'available' ? 'listening' : 'manual' };
     }
   }
 }
@@ -203,22 +204,29 @@ export function runReducer(state: RoutineRunState, action: RunAction): RoutineRu
 /** What Previous does now: restart the step's timer, go back a step, or nothing. */
 export type PreviousMove = 'restart' | 'back' | 'none';
 
-/** How long into a timed step Previous still goes back a step instead of restarting it. */
+/** How long into a timed step the Previous button still goes back a step. */
 export const PREVIOUS_RESTART_AFTER_MS = 2000;
+/** How long after first listening a spoken Previous still goes back a step. */
+export const SPOKEN_PREVIOUS_WINDOW_MS = 5000;
 
 /**
- * Previous more than 2 s into a timed step starts its timer over; otherwise it
+ * Once its window elapses, Previous restarts a timed step. Otherwise it
  * goes back a step, or does nothing on the first step.
  */
 export function previousMove({
   index,
   timerSeconds,
-  remainingMs,
+  timing,
 }: {
   index: number;
   timerSeconds: number | null;
-  remainingMs: number | null;
+  timing: PreviousTiming;
 }): PreviousMove {
-  if (timerSeconds && remainingMs != null && timerSeconds * 1000 - remainingMs > PREVIOUS_RESTART_AFTER_MS) return 'restart';
+  if (timerSeconds) {
+    const shouldRestart = timing.source === 'spoken'
+      ? timing.elapsedSinceListeningMs > SPOKEN_PREVIOUS_WINDOW_MS
+      : timing.remainingMs !== null && timerSeconds * 1000 - timing.remainingMs > PREVIOUS_RESTART_AFTER_MS;
+    if (shouldRestart) return 'restart';
+  }
   return index > 0 ? 'back' : 'none';
 }

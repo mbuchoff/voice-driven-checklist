@@ -35,7 +35,9 @@ export async function waitForSettled(driver, element, timeout = 3_000) {
   while (Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 150));
     const rect = await elementRect(driver, element);
-    if (rect.x === last.x && rect.y === last.y) return element;
+    if (rect.x === last.x && rect.y === last.y && rect.width === last.width && rect.height === last.height) {
+      return element;
+    }
     last = rect;
   }
   throw new Error('element kept moving');

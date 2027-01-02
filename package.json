@@ -27,6 +27,7 @@
     "expo-document-picker": "~55.0.13",
     "expo-file-system": "~55.0.22",
     "expo-font": "~55.0.8",
+    "expo-keep-awake": "55.0.6",
     "expo-linking": "~55.0.13",
     "expo-router": "~55.0.12",
     "expo-screen-orientation": "~55.0.20",
@@ -65,6 +66,13 @@
     "patch-package": "^8.0.1",
     "react-test-renderer": "^19.2.0",
     "typescript": "~5.9.2"
+  },
+  "expo": {
+    "autolinking": {
+      "android": {
+        "buildFromSource": ["expo-audio"]
+      }
+    }
   },
   "reanimated": {
     "staticFeatureFlags": {
